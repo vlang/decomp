@@ -34,14 +34,14 @@ fn (live &SlotLiveness) at_entry(block int, slot int) bool {
 	return live.cut_off || bit_has(&live.live_in, block * live.words, slot)
 }
 
-fn observed_slots(site FrameSite, area_end i64, shadow i64) (i64, i64, bool) {
+fn observed_slots(site FrameSite, area_end i64, shadow i64, return_size i64) (i64, i64, bool) {
 	if site.kind == .ret { return 0, 0, false }
 	if site.kind == .indirect_jump {
 		return i64(-9223372036854775807) - 1, i64(9223372036854775807), true
 	}
 	if site.sp.kind == .frame {
 		if site.kind == .tail_call {
-			return site.sp_lo + 8 + shadow, i64(9223372036854775807), false
+			return site.sp_lo + return_size + shadow, i64(9223372036854775807), false
 		}
 		return site.sp_lo + shadow, area_end, false
 	}
@@ -56,9 +56,9 @@ fn live_out(live &SlotLiveness, cfg &ir.Cfg, block int) []u64 {
 	return out
 }
 
-fn (mut live SlotLiveness) mark_site(scan &FrameScan, site_index int, shadow i64, mut row []u64, start int) {
+fn (mut live SlotLiveness) mark_site(scan &FrameScan, site_index int, shadow i64, return_size i64, mut row []u64, start int) {
 	site := scan.sites[site_index]
-	lo, hi, saved_too := observed_slots(site, live.area_end[site_index], shadow)
+	lo, hi, saved_too := observed_slots(site, live.area_end[site_index], shadow, return_size)
 	if lo >= hi { return }
 	for index, slot in scan.slots {
 		if slot.hi <= lo { continue }
@@ -82,7 +82,7 @@ fn (mut live SlotLiveness) solve(f &ir.Function, cfg &ir.Cfg, scan &FrameScan, w
 		start := block * live.words
 		if with_sites && term_site[block] >= 0 {
 			mut row := live.gen[start..start + live.words].clone()
-			live.mark_site(scan, term_site[block], shadow, mut row, 0)
+			live.mark_site(scan, term_site[block], shadow, ir.return_address_size(f.abi), mut row, 0)
 			for word in 0 .. live.words { live.gen[start + word] = row[word] }
 		}
 		for pos := f.blocks[block].instructions.len - 1; pos >= 0; pos-- {
@@ -94,7 +94,7 @@ fn (mut live SlotLiveness) solve(f &ir.Function, cfg &ir.Cfg, scan &FrameScan, w
 				if access.store { bit_set(mut live.kill, start, access.slot, true) }
 			} else if with_sites && site_of[id] >= 0 {
 				mut row := live.gen[start..start + live.words].clone()
-				live.mark_site(scan, site_of[id], shadow, mut row, 0)
+				live.mark_site(scan, site_of[id], shadow, ir.return_address_size(f.abi), mut row, 0)
 				for word in 0 .. live.words { live.gen[start + word] = row[word] }
 			}
 		}

@@ -8,6 +8,7 @@ import ir
 import x86
 
 pub fn function(img &image.Image, program &discover.Program, graph &discover.Function) !ir.Function {
+	if img.arch == .aarch64 { return arm64_function(img, program, graph) }
 	mut f := ir.new_function(if graph.c_name.len > 0 {
 		graph.c_name.clone()
 	} else {

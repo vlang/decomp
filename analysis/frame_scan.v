@@ -121,23 +121,23 @@ fn scan_frame(f &ir.Function, cfg &ir.Cfg, values &[]FrameValue, aligned &[]Alig
 				if i.op == .store { scan.escape(f, values, aligned, id, i.b, false, false) }
 			} else if i.op == .call {
 				call := &f.calls[int(i.imm)]
-				sp := frame_class(values, snapshot_value(&call.state, 4))
+				sp := frame_class(values, snapshot_value(&call.state, ir.stack_register(f.abi)))
 				for index, value in call.args {
 					reg := if index < call.arg_regs.len { call.arg_regs[index] } else { -1 }
-					if reg != 4 {
+					if reg != ir.stack_register(f.abi) {
 						scan.escape(f, values, aligned, id, value, false, saved.contains(reg))
 					}
 				}
 				if call.indirect >= 0 {
 					scan.escape(f, values, aligned, id, call.indirect, true, false)
 				}
-				if 4 in call.written_registers(f.abi) {
+				if ir.stack_register(f.abi) in call.written_registers(f.abi) {
 					scan.escapes << FrameEscape{ inst: id, designates: true }
 				}
 				scan.sites << make_frame_site(id, block, .call, sp, aligned)
 			} else if i.op == .unknown {
 				effect := &f.effects[int(i.imm)]
-				mut stack := 4 in effect.writes
+				mut stack := ir.stack_register(f.abi) in effect.writes
 				for reg in effect.reads {
 					if frame_class(values, snapshot_value(&effect.state, reg)).is_stack() {
 						stack = true
@@ -164,7 +164,7 @@ fn scan_frame(f &ir.Function, cfg &ir.Cfg, values &[]FrameValue, aligned &[]Alig
 		}
 		term := f.blocks[block].term
 		if term.kind in [.ret, .tail_call, .indirect_jump, .invalid] {
-			sp := frame_class(values, snapshot_value(&f.blocks[block].register_out, 4))
+			sp := frame_class(values, snapshot_value(&f.blocks[block].register_out, ir.stack_register(f.abi)))
 			kind := if term.kind == .ret {
 				FrameSiteKind.ret
 			} else if term.kind == .tail_call {
@@ -174,7 +174,7 @@ fn scan_frame(f &ir.Function, cfg &ir.Cfg, values &[]FrameValue, aligned &[]Alig
 			}
 			scan.sites << make_frame_site(-1, block, kind, sp, aligned)
 			if term.kind == .tail_call {
-				for reg in ir.candidate_argument_registers(f.abi) {
+				for reg in ir.call_input_registers(f.abi) {
 					scan.escape(f, values, aligned, -1, snapshot_value(&f.blocks[block].register_out, reg), false, saved.contains(reg))
 				}
 			}

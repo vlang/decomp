@@ -62,7 +62,7 @@ pub fn (mut m Meta) derive() {
 	}
 	m.builds = sorted_unique(&builds)
 	m.toolsets = toolsets_of(&own_builds)
-	m.component = if m.family != 'msvc' || m.libraries.len == 0 {
+	m.component = if m.family !in ['msvc', 'msvc-arm64'] || m.libraries.len == 0 {
 		''
 	} else if all_ucrt {
 		'ucrt'

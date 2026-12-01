@@ -8,40 +8,42 @@ import ir
 // RegisterSet is copyable; analysis facts never own aliases into a function.
 pub struct RegisterSet {
 pub mut:
-	words [3]u64
+	words [4]u64
 }
 
 pub fn (mut set RegisterSet) insert(reg int) {
-	if reg >= 0 && reg < 192 { set.words[reg / 64] |= u64(1) << (reg % 64) }
+	if reg >= 0 && reg < 256 { set.words[reg / 64] |= u64(1) << (reg % 64) }
 }
 
 pub fn (mut set RegisterSet) remove(reg int) {
-	if reg >= 0 && reg < 192 { set.words[reg / 64] &= ~(u64(1) << (reg % 64)) }
+	if reg >= 0 && reg < 256 { set.words[reg / 64] &= ~(u64(1) << (reg % 64)) }
 }
 
 pub fn (set RegisterSet) contains(reg int) bool {
-	return reg >= 0 && reg < 192 && set.words[reg / 64] & (u64(1) << (reg % 64)) != 0
+	return reg >= 0 && reg < 256 && set.words[reg / 64] & (u64(1) << (reg % 64)) != 0
 }
 
 pub fn (set RegisterSet) union(other RegisterSet) RegisterSet {
 	mut result := set
-	for i in 0 .. 3 { result.words[i] |= other.words[i] }
+	for i in 0 .. 4 { result.words[i] |= other.words[i] }
 	return result
 }
 
 pub fn (set RegisterSet) intersection(other RegisterSet) RegisterSet {
 	mut result := set
-	for i in 0 .. 3 { result.words[i] &= other.words[i] }
+	for i in 0 .. 4 { result.words[i] &= other.words[i] }
 	return result
 }
 
 pub fn (set RegisterSet) difference(other RegisterSet) RegisterSet {
 	mut result := set
-	for i in 0 .. 3 { result.words[i] &= ~other.words[i] }
+	for i in 0 .. 4 { result.words[i] &= ~other.words[i] }
 	return result
 }
 
-pub fn (set RegisterSet) empty() bool { return set.words[0] | set.words[1] | set.words[2] == 0 }
+pub fn (set RegisterSet) empty() bool {
+	return set.words[0] | set.words[1] | set.words[2] | set.words[3] == 0
+}
 
 pub fn (set RegisterSet) registers() []int {
 	mut result := []int{}
@@ -51,15 +53,7 @@ pub fn (set RegisterSet) registers() []int {
 
 fn callee_saved(abi ir.Abi) RegisterSet {
 	mut result := RegisterSet{}
-	for reg in [3, 5, 12, 13, 14, 15] { result.insert(reg) }
-	if abi == .win64 {
-		result.insert(6)
-		result.insert(7)
-		for vector in 6 .. 16 {
-			result.insert(70 + vector * 4)
-			result.insert(71 + vector * 4)
-		}
-	}
+	for reg in ir.callee_saved_registers(abi) { result.insert(reg) }
 	return result
 }
 
@@ -329,9 +323,9 @@ pub fn (frame &FrameInfo) private_byte(offset i64) bool {
 fn frame_area(offset i64, abi ir.Abi) FrameArea {
 	return if offset < 0 {
 		.local
-	} else if offset < 8 {
+	} else if offset < ir.return_address_size(abi) {
 		.return_address
-	} else if offset < 8 + shadow_bytes(abi) {
+	} else if offset < ir.stack_argument_offset(abi) {
 		.home
 	} else {
 		.incoming

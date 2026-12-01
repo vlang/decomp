@@ -403,7 +403,7 @@ fn evaluate_recorded(f &Function, registers &[]u64, memory &map[u64]u8, max_step
 					event := call_event(f, site, &values, &defined, &poison, inst.address)!
 					writes := site.written_registers(f.abi)
 					oracle_effect(&event, &writes, &site.clobbers, site.writes_memory, options, immutable, memory, mut trace, mut regs, mut reg_poison, mut mem)
-					values[id] = regs[0] & width_mask(inst.bits)
+					values[id] = regs[result_register(f.abi)] & width_mask(inst.bits)
 					if site.no_return { return error('call does not return') }
 				}
 				.intrinsic {
@@ -457,10 +457,14 @@ fn evaluate_recorded(f &Function, registers &[]u64, memory &map[u64]u8, max_step
 				if term.value >= 0 && !defined[term.value] {
 					return error('return value is undefined')
 				}
-				if (term.value >= 0 && poison[term.value]) || (term.value < 0 && reg_poison[0]) {
+				if (term.value >= 0 && poison[term.value]) || (term.value < 0 && reg_poison[result_register(f.abi)]) {
 					return error('return consumes an undefined value')
 				}
-				value := if term.value >= 0 { values[term.value] } else { regs[0] }
+				value := if term.value >= 0 {
+					values[term.value]
+				} else {
+					regs[result_register(f.abi)]
+				}
 				if trace.enabled {
 					trace.events << end_event(f, block, .return_event, 0, value, &regs, &values, &defined, &poison, &reg_poison)!
 				}

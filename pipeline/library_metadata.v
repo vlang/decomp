@@ -93,7 +93,7 @@ fn recognised_agrees(proto &analysis.Prototype, summary analysis.FunctionContrac
 // Recognised code supplies types only after its actual parameter shape agrees.
 // Its machine read/write contract and noreturn status are never replaced.
 fn (s &Session) recognised_types(mut prepared Prepared) {
-	abi := if s.img.abi == .win64 { ir.Abi.win64 } else { ir.Abi.sysv }
+	abi := image_abi(&s.img)
 	for address, declared in prepared.inputs.recognised {
 		index := prepared.inputs.function_indices[address] or { continue }
 		if index >= prepared.contracts.len || !recognised_agrees(&declared.prototype, prepared.contracts[index], abi) {
@@ -104,6 +104,8 @@ fn (s &Session) recognised_types(mut prepared Prepared) {
 }
 
 fn runtime_helper(name &string, abi ir.Abi) ?analysis.Prototype {
+	// The custom x86 helper contracts are not ARM64 calling conventions.
+	if abi.is_arm64() && *name != '__stack_chk_fail' { return none }
 	mut registers := []int{}
 	mut destroyed := []int{}
 	mut noreturn := false
@@ -130,7 +132,9 @@ fn runtime_helper(name &string, abi ir.Abi) ?analysis.Prototype {
 		}
 	}
 	for reg in destroyed { clobbers.insert(reg) }
-	for reg in 16 .. 22 { clobbers.insert(reg) }
+	for reg in ir.caller_saved_registers(abi) {
+		if ir.is_arithmetic_flag(reg) { clobbers.insert(reg) }
+	}
 	if noreturn {
 		for reg in ir.caller_saved_registers(abi) { clobbers.insert(reg) }
 	}
@@ -138,7 +142,7 @@ fn runtime_helper(name &string, abi ir.Abi) ?analysis.Prototype {
 }
 
 fn (s &Session) runtime_helpers(mut inputs AnalysisInputs) {
-	abi := if s.img.abi == .win64 { ir.Abi.win64 } else { ir.Abi.sysv }
+	abi := image_abi(&s.img)
 	for imported in s.img.imports {
 		name := imported.name.trim_string_left('__imp_').all_before('@')
 		if helper := runtime_helper(&name, abi) {

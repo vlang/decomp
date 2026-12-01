@@ -16,38 +16,42 @@ pub fn simplify(mut f ir.Function) ! {
 	for eliminate_dead_flags(mut f) { ir.optimize(mut f)! }
 }
 
-const arithmetic_flags = u64(0x7f) << 16
+const arithmetic_flags = (u64(0x7f) << 16) | (u64(0xf) << 23)
 const direction_flag = u64(1) << 22
 
 fn flag_reads(f &ir.Function, inst ir.Inst) u64 {
-	if inst.op == .get_reg && inst.reg >= 16 && inst.reg <= 22 { return u64(1) << inst.reg }
+	if inst.op == .get_reg && ir.is_flag_register(inst.reg) { return flag_mask(inst.reg) }
 	mut reads := u64(0)
 	if inst.op == .unknown {
 		for reg in f.effects[int(inst.imm)].reads {
-			if reg >= 16 && reg <= 22 { reads |= u64(1) << reg }
+			if ir.is_flag_register(reg) { reads |= flag_mask(reg) }
 		}
 	} else if inst.op == .call {
 		reads = direction_flag
 		for reg in f.calls[int(inst.imm)].arg_regs {
-			if reg >= 16 && reg <= 22 { reads |= u64(1) << reg }
+			if ir.is_flag_register(reg) { reads |= flag_mask(reg) }
 		}
 	}
 	return reads
 }
 
 fn flag_writes(f &ir.Function, inst ir.Inst) u64 {
-	if inst.op == .set_reg && inst.reg >= 16 && inst.reg <= 22 { return u64(1) << inst.reg }
+	if inst.op == .set_reg && ir.is_flag_register(inst.reg) { return flag_mask(inst.reg) }
 	mut writes := u64(0)
 	if inst.op == .unknown {
 		for reg in f.effects[int(inst.imm)].writes {
-			if reg >= 16 && reg <= 22 { writes |= u64(1) << reg }
+			if ir.is_flag_register(reg) { writes |= flag_mask(reg) }
 		}
 	} else if inst.op == .call {
 		for reg in f.calls[int(inst.imm)].written_registers(f.abi) {
-			if reg >= 16 && reg <= 22 { writes |= u64(1) << reg }
+			if ir.is_flag_register(reg) { writes |= flag_mask(reg) }
 		}
 	}
 	return writes
+}
+
+fn flag_mask(reg int) u64 {
+	return u64(1) << if reg >= 166 { reg - 166 + 23 } else { reg }
 }
 
 fn exit_flag_reads(term ir.Term) u64 {
@@ -135,8 +139,8 @@ fn forward_stack_slots(mut f ir.Function) {
 			id := f.blocks[bid].instructions[pos]
 			inst := f.insts[id]
 			if inst.op == .get_reg && inst.bits == 64 {
-				if inst.reg == 4 { addresses[id] = stack_pointer }
-				if inst.reg == 5 { addresses[id] = frame_pointer }
+				if inst.reg == ir.stack_register(f.abi) { addresses[id] = stack_pointer }
+				if inst.reg == ir.frame_register(f.abi) { addresses[id] = frame_pointer }
 			} else if inst.op == .copy {
 				addresses[id] = addresses[inst.a]
 			} else if inst.op in [.add, .sub] && inst.bits == 64 {
@@ -151,8 +155,8 @@ fn forward_stack_slots(mut f ir.Function) {
 					addresses[id] = shifted_stack(addresses[inst.b], i64(f.insts[inst.a].imm))
 				}
 			} else if inst.op == .set_reg {
-				if inst.reg == 4 { stack_pointer = addresses[inst.a] }
-				if inst.reg == 5 { frame_pointer = addresses[inst.a] }
+				if inst.reg == ir.stack_register(f.abi) { stack_pointer = addresses[inst.a] }
+				if inst.reg == ir.frame_register(f.abi) { frame_pointer = addresses[inst.a] }
 			} else if inst.op == .store {
 				if addresses[inst.b].valid { escaped = true }
 				address := addresses[inst.a]
@@ -189,15 +193,15 @@ fn forward_stack_slots(mut f ir.Function) {
 					if addresses[arg].valid { escaped = true }
 				}
 				for reg in f.calls[int(inst.imm)].writes {
-					if reg == 4 { stack_pointer = StackAddress{} }
-					if reg == 5 { frame_pointer = StackAddress{} }
+					if reg == ir.stack_register(f.abi) { stack_pointer = StackAddress{} }
+					if reg == ir.frame_register(f.abi) { frame_pointer = StackAddress{} }
 				}
 			} else if inst.op == .unknown {
 				site := &f.effects[int(inst.imm)]
 				if site.writes_memory { byte_owner.clear() }
 				for reg in site.writes {
-					if reg == 4 { stack_pointer = StackAddress{} }
-					if reg == 5 { frame_pointer = StackAddress{} }
+					if reg == ir.stack_register(f.abi) { stack_pointer = StackAddress{} }
+					if reg == ir.frame_register(f.abi) { frame_pointer = StackAddress{} }
 				}
 			}
 		}

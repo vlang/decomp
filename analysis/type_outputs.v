@@ -79,7 +79,7 @@ fn type_outputs(f &ir.Function, iface &FunctionInterface, mut work TypeWork, mut
 	if out.result.kind == .int_ { out.result.signed = signed && !unsigned }
 	out.result_sign_known = signed || unsigned
 	out.result_signed = signed && !unsigned
-	if out.result.kind == .unknown && iface.result.shape.kind == .value && iface.result.shape.reg >= 70 {
+	if out.result.kind == .unknown && iface.result.shape.kind == .value && ir.is_vector_register(iface.result.shape.reg) {
 		out.result.kind = .float_
 	}
 }
@@ -160,7 +160,7 @@ fn type_shape(f &ir.Function, iface &FunctionInterface, out &TypeFacts, mut cont
 		shape.set_kind(slot, vt.kind)
 		if vt.signed { shape.signed |= u16(1) << slot }
 		if vt.evidence == .likely && vt.kind != .unknown { shape.likely |= u16(1) << slot }
-		if vt.pointee >= 0 && slot < 6 { shape.tags[slot] = out.views[vt.pointee].tag }
+		if vt.pointee >= 0 && slot < 8 { shape.tags[slot] = out.views[vt.pointee].tag }
 	}
 	if iface.result.shape.kind == .value {
 		shape.result = out.result.kind
@@ -206,7 +206,7 @@ fn type_links(f &ir.Function, iface &FunctionInterface, mut work TypeWork, mut o
 			arg := &iface.args[index]
 			if arg.loc.kind != .register || type_const(f, arg.value) { continue }
 			slot := argument_slot(f.abi, arg.loc.reg)
-			if slot < 0 || slot >= 6 { continue }
+			if slot < 0 || slot >= 8 { continue }
 			tag := type_value_tag(mut work, &out, arg.value)
 			if tag != 0 { out.links << TypeLink{ tag: tag, callee: call.target, slot: slot } }
 		}
@@ -245,7 +245,7 @@ fn type_passes(f &ir.Function, ctx &TypeContext, iface &FunctionInterface, mut w
 			}
 		} else if address := type_constant_offset(f, value) {
 			base := f.insts[address.base]
-			if base.op == .entry_reg && base.reg == 4 && address.offset < 0 && address.offset >= -2147483648 {
+			if base.op == .entry_reg && base.reg == ir.stack_register(f.abi) && address.offset < 0 && address.offset >= -2147483648 {
 				key = ObjectKey{ kind: .frame, offset: address.offset }
 				found = true
 			} else if address.offset != 0 {

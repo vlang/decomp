@@ -391,14 +391,14 @@ fn run_project(a &Args) ! {
 	img := image.parse(bytes.clone())!
 	match action {
 		'check', 'status' {
-			p.validate(img.abi == .win64)!
+			p.validate_for_target(pipeline.image_project_abi(&img))!
 			session := pipeline.open(&a.file, &pipeline.Options{ project_dir: path.clone(), force: a.has('force'), gap_scan: !a.has('no-gap-scan'), no_debug: a.has('no-debug'), pdb_path: a.option('pdb'), no_string_names: a.has('no-strnames'), libsig: pipeline.LibsigOptions{ off: a.has('no-libsig'), files: a.libsig_files.clone(), only_files: a.has('libsig-only') } })!
 			println('project: ${path}\nverified: ${p.verified}\nrecords: ${p.records.len}\ndiagnostics: ${p.diagnostics.len + session.program.diagnostics.len}')
 			for d in p.diagnostics { eprintln(d) }
 			for d in session.program.diagnostics { eprintln(d) }
 		}
 		'compact' {
-			if !a.has('force') { p.validate(img.abi == .win64)! }
+			if !a.has('force') { p.validate_for_target(pipeline.image_project_abi(&img))! }
 			p.compact(a.has('force'))!
 			println('compacted ${path}')
 		}
@@ -420,7 +420,7 @@ fn run_annotate(a &Args) ! {
 		}
 		declaration := a.option('decl')
 		if declaration.len == 0 { return error('types requires --decl') }
-		project.append_types_for_abi(&path, &declaration, img.abi == .win64)!
+		project.append_types_for_target(&path, &declaration, pipeline.image_project_abi(&img))!
 		return
 	}
 	if a.has('decl') { return error('--decl applies only to annotate types') }
@@ -437,7 +437,7 @@ fn run_annotate(a &Args) ! {
 	// invalid old signature by appending a valid replacement.
 	session := pipeline.open(&a.file, &pipeline.Options{ no_project: true, force: a.has('force'), gap_scan: !a.has('no-gap-scan'), no_debug: a.has('no-debug'), pdb_path: a.option('pdb'), no_string_names: a.has('no-strnames'), libsig: pipeline.LibsigOptions{ off: a.has('no-libsig'), files: a.libsig_files.clone(), only_files: a.has('libsig-only') } })!
 	bound := session.bind_annotation(&record)!
-	project.append_checked(&path, &bound, img.abi == .win64)!
+	project.append_checked_for_target(&path, &bound, pipeline.image_project_abi(&img))!
 }
 
 fn annotate_subject(a &Args) !project.Subject {

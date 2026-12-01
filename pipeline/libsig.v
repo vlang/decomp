@@ -135,7 +135,7 @@ fn find_signature_files_into(options &LibsigOptions, project_dir &string, family
 }
 
 pub fn recognize(img &image.Image, program &discover.Program, options &LibsigOptions, project_dir &string, mut messages []string, keep bool) ?Recognition {
-	if options.off || img.arch != .x86_64 { return none }
+	if options.off { return none }
 	mut out := Recognition{}
 	recognize_into(img, program, options, project_dir, mut messages, keep, mut out)
 	if out.report.selection.files.len == 0 { return none }
@@ -230,7 +230,15 @@ fn build_pdb_into(session &Session, path &string, whole &string, own_std bool, o
 		}
 	}
 	sigs := signatures(session)
-	builder.meta = libid.Meta{ family: 'msvc', libraries: libid.runtime_builds(&facts.modules, whole), origin: [origin.clone()] }
+	builder.meta = libid.Meta{
+		family:    if session.img.arch == .aarch64 {
+			'msvc-arm64'
+		} else {
+			'msvc'
+		}
+		libraries: libid.runtime_builds(&facts.modules, whole)
+		origin:    [origin.clone()]
+	}
 	builder.meta.derive()
 	builder.meta.linked = builder.meta.toolsets.clone()
 	builder.add_program(&session.program, &sigs, &labels)!

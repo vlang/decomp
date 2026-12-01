@@ -58,7 +58,7 @@ fn type_slot_load(f &ir.Function, target int) ?TypeSlotLoad {
 
 fn type_stack_pointer(f &ir.Function, value int) bool {
 	address := type_constant_offset(f, value) or { return false }
-	return f.insts[address.base].op == .entry_reg && f.insts[address.base].reg == 4
+	return f.insts[address.base].op == .entry_reg && f.insts[address.base].reg == ir.stack_register(f.abi)
 }
 
 fn type_stored_vptr(f &ir.Function, vptr int, object int, offset i64) u64 {

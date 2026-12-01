@@ -13,6 +13,8 @@ fn stack_offset(frame &FrameInfo, value int) ?i64 {
 }
 
 fn variadic_start(f &ir.Function, frame &FrameInfo) (bool, int, i64) {
+	// The x86 contiguous register-save-area heuristic is not an AAPCS64 va_list.
+	if f.abi.is_arm64() { return false, 0, 0 }
 	ints := ir.argument_registers(f.abi)
 	mut stored := []i64{len: ints.len, init: i64(9223372036854775807)}
 	mut vecs := []i64{len: 8, init: i64(9223372036854775807)}
@@ -82,7 +84,7 @@ fn guarded_vector_saves(f &ir.Function, cfg &ir.Cfg) bool {
 			if i.op in [.nop, .set_reg] { continue }
 			for value in f.value_operands(id) {
 				v := resolved(f, value)
-				if v < 0 || f.insts[v].op != .entry_reg || f.insts[v].reg < 70 || argument_slot(f.abi, f.insts[v].reg) < 0 {
+				if v < 0 || f.insts[v].op != .entry_reg || !ir.is_vector_register(f.insts[v].reg) || argument_slot(f.abi, f.insts[v].reg) < 0 {
 					continue
 				}
 				found = true
@@ -150,6 +152,24 @@ fn params_extra(f &ir.Function, reads RegisterSet, mut out FunctionInterface) {
 	if !extra.difference(found).empty() { out.params_extra_why |= 16 }
 }
 
+fn add_arm64_stack_parameter(mut params []Parameter, offset i64, bytes int) {
+	for part := 0; part < bytes; part += 8 {
+		location := offset + part
+		bits := (if bytes - part < 8 { bytes - part } else { 8 }) * 8
+		mut found := false
+		for index in 0 .. params.len {
+			if params[index].loc.offset == location {
+				if bits > params[index].bits { params[index].bits = bits }
+				found = true
+				break
+			}
+		}
+		if !found {
+			params << Parameter{ loc: Location{ kind: .stack, offset: location }, bits: bits, used: true }
+		}
+	}
+}
+
 fn presented_parameters(f &ir.Function, cfg &ir.Cfg, ctx &InterfaceContext, frame &FrameInfo, marks &Relevance, entry_bits &[]u64, forwarded RegisterSet, positioned RegisterSet, reads RegisterSet, mut out FunctionInterface) {
 	ints := ir.argument_registers(f.abi).len
 	mut used := u16(0)
@@ -215,21 +235,32 @@ fn presented_parameters(f &ir.Function, cfg &ir.Cfg, ctx &InterfaceContext, fram
 			}
 		}
 	}
-	first := 8 + shadow_bytes(f.abi)
+	first := ir.stack_argument_offset(f.abi)
 	mut stack_top := i64(-1)
+	mut arm_stack := []Parameter{}
 	for input in frame.inputs {
 		if input.area == .incoming && input.offset >= first {
 			last := (input.offset + input.size - 1 - first) / 8
 			if last > stack_top { stack_top = last }
+			if f.abi.is_arm64() {
+				add_arm64_stack_parameter(mut arm_stack, input.offset, input.size)
+			}
 		}
 	}
 	for call in out.calls {
 		if !call.tail { continue }
 		for pos in call.args_start .. call.args_start + call.args_len {
 			a := &out.args[pos]
-			if a.value < 0 && a.has_slot && !a.unread && a.slot_offset >= first && (a.slot_offset - first) % 8 == 0 {
+			if a.value < 0 && a.has_slot && !a.unread && a.slot_offset >= first && (f.abi.is_arm64() || (a.slot_offset - first) % 8 == 0) {
 				last := (a.slot_offset - first) / 8
 				if last < 32 && last > stack_top { stack_top = last }
+				if f.abi.is_arm64() {
+					add_arm64_stack_parameter(mut arm_stack, a.slot_offset, if a.slot_size > 0 {
+						a.slot_size
+					} else {
+						8
+					})
+				}
 			}
 		}
 	}
@@ -263,24 +294,34 @@ fn presented_parameters(f &ir.Function, cfg &ir.Cfg, ctx &InterfaceContext, fram
 		}
 	}
 	if !variadic {
-		for slot := i64(0); slot <= stack_top && slot < 256; slot++ {
-			off := first + slot * 8
-			mut extent := 0
-			for input in frame.inputs {
-				if input.offset < off + 8 && input.offset + input.size > off {
-					end := input.offset + input.size
-					bytes := int(if end < off + 8 { end - off } else { i64(8) })
-					if bytes > extent { extent = bytes }
-				}
+		if f.abi.is_arm64() {
+			arm_stack.sort(a.loc.offset < b.loc.offset)
+			if arm_stack.len > 32 {
+				out.notes << 'ARM stack parameter presentation is limited to 32 exact locations'
 			}
-			out.params << Parameter{
-				loc:  Location{ kind: .stack, offset: off }
-				bits: if extent > 0 {
-					round_width(extent * 8)
-				} else {
-					64
+			for index in 0 .. if arm_stack.len > 32 { 32 } else { arm_stack.len } {
+				out.params << arm_stack[index].clone()
+			}
+		} else {
+			for slot := i64(0); slot <= stack_top && slot < 256; slot++ {
+				off := first + slot * 8
+				mut extent := 0
+				for input in frame.inputs {
+					if input.offset < off + 8 && input.offset + input.size > off {
+						end := input.offset + input.size
+						bytes := int(if end < off + 8 { end - off } else { i64(8) })
+						if bytes > extent { extent = bytes }
+					}
 				}
-				used: extent > 0
+				out.params << Parameter{
+					loc:  Location{ kind: .stack, offset: off }
+					bits: if extent > 0 {
+						round_width(extent * 8)
+					} else {
+						64
+					}
+					used: extent > 0
+				}
 			}
 		}
 	}
@@ -312,14 +353,22 @@ fn presented_parameters(f &ir.Function, cfg &ir.Cfg, ctx &InterfaceContext, fram
 }
 
 fn parameter_shape(f &ir.Function, frame &FrameInfo, out &FunctionInterface) ParamShape {
-	mut shape := ParamShape{ variadic: out.variadic, al_guarded: out.al_guarded }
+	mut shape := ParamShape{ variadic: out.variadic, al_guarded: out.al_guarded, stack_exact: f.abi.is_arm64() }
 	for reg in out.params_extra.registers() {
 		slot := argument_slot(f.abi, reg)
 		if slot >= 0 { shape.extra |= u16(1) << slot }
 	}
-	first := 8 + shadow_bytes(f.abi)
+	first := ir.stack_argument_offset(f.abi)
 	for p in out.params {
 		if p.loc.kind == .stack {
+			if shape.stack_exact {
+				if shape.stack_slots < 32 {
+					shape.stack_offsets[shape.stack_slots] = p.loc.offset
+					shape.stack_bits[shape.stack_slots] = u16(if p.bits > 0 { p.bits } else { 64 })
+					shape.stack_slots++
+				}
+				continue
+			}
 			slot := (p.loc.offset - first) / 8 + 1
 			if slot > i64(shape.stack_slots) && slot <= 255 { shape.stack_slots = u8(slot) }
 			continue
@@ -337,10 +386,11 @@ fn parameter_shape(f &ir.Function, frame &FrameInfo, out &FunctionInterface) Par
 	}
 	for slot in 0 .. int(shape.stack_slots) {
 		if slot >= 32 { break }
-		lo := first + 8 * slot
+		lo := shape.stack_offset(f.abi, slot)
+		hi := lo + (shape.stack_width(slot) + 7) / 8
 		mut read := false
 		for input in frame.inputs {
-			if input.offset < lo + 8 && input.offset + input.size > lo {
+			if input.offset < hi && input.offset + input.size > lo {
 				read = true
 				break
 			}

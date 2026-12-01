@@ -44,7 +44,8 @@ with tempfile.TemporaryDirectory(prefix='project-subjects-', dir=root / 'build')
     described = json.loads(run('decompile', binary, '--function', 'list_sum', '--json'))
     assert described['signature']['text'] in described['text'].splitlines()
     assert described['signature']['params'][0]['name'] == 'head'
-    assert described['signature']['params'][0]['location'] == 'rdi'
+    machine = int.from_bytes(binary.read_bytes()[18:20], 'little')
+    assert described['signature']['params'][0]['location'] == {62: 'rdi', 183: 'x0'}[machine]
     assert described['signature']['params'][0]['status'] == 'asserted'
     assert described['signature']['source'] == 'analysis'
     assert described['c_name'] and described['name_source'] in ('symbol', 'dwarf')

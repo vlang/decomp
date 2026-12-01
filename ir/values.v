@@ -81,7 +81,9 @@ pub fn (f &Function) value_operands(value int) []int {
 		site := &f.calls[int(inst.imm)]
 		out << site.args
 		if site.indirect >= 0 { out << site.indirect }
-		for reg, value in site.state { if value >= 0 && reg in [4, 5] { out << value } }
+		for reg, value in site.state {
+			if value >= 0 && reg in [stack_register(f.abi), frame_register(f.abi)] { out << value }
+		}
 	} else if inst.op == .unknown {
 		site := &f.effects[int(inst.imm)]
 		for reg in site.reads {

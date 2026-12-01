@@ -10,7 +10,10 @@ fn load_pe(mut img Image) ! {
 	pe := u64(read32(&img.data, 0x3c)!)
 	check_range(&img.data, pe, 24)!
 	if read32(&img.data, pe)! != 0x4550 { return error('MZ executable has no PE signature') }
-	if read16(&img.data, pe + 4)! != 0x8664 { return error('only x86-64 PE images are supported') }
+	machine := read16(&img.data, pe + 4)!
+	if machine !in [u16(0x8664), 0xaa64] {
+		return error('only x86-64 and ARM64 PE images are supported')
+	}
 	count := u64(read16(&img.data, pe + 6)!)
 	symbols_off := u64(read32(&img.data, pe + 12)!)
 	symbol_count := u64(read32(&img.data, pe + 16)!)
@@ -20,8 +23,8 @@ fn load_pe(mut img Image) ! {
 	check_range(&img.data, opt, opt_size)!
 	if read16(&img.data, opt)! != 0x20b { return error('only PE32+ (64-bit) images are supported') }
 	img.format = .pe
-	img.arch = .x86_64
-	img.abi = .win64
+	img.arch = if machine == 0xaa64 { Arch.aarch64 } else { Arch.x86_64 }
+	img.abi = if machine == 0xaa64 { Abi.windows_arm64 } else { Abi.win64 }
 	img.image_base = read64(&img.data, opt + 24)!
 	entry_rva := u64(read32(&img.data, opt + 16)!)
 	section_align := read32(&img.data, opt + 32)!
@@ -114,6 +117,13 @@ fn load_pe(mut img Image) ! {
 	if dirs[10].address != 0 { pe_load_config(mut img, dirs[10]) or { img.warnings << err.msg() } }
 	if dirs[9].address != 0 { pe_tls(mut img, dirs[9]) or { img.warnings << err.msg() } }
 	if dirs[6].address != 0 { pe_debug(mut img, dirs[6]) or { img.warnings << err.msg() } }
+	if img.arch == .aarch64 {
+		for i in 0 .. img.mappings.len {
+			if img.mappings[i].executable {
+				arm64_scan_stubs(mut img, img.mappings[i].va, img.mappings[i].file_size)
+			}
+		}
+	}
 	if symbols_off != 0 {
 		pe_coff_symbols(mut img, symbols_off, symbol_count) or { img.warnings << err.msg() }
 	}
@@ -213,6 +223,10 @@ fn pe_exports(mut img Image, dir PeDirectory) ! {
 }
 
 fn pe_pdata(mut img Image, dir PeDirectory) ! {
+	if img.arch == .aarch64 {
+		pe_arm64_pdata(mut img, dir)!
+		return
+	}
 	if dir.size / 12 > u64(img.data.len / 12) { return error('oversized PE exception table') }
 	mut handlers := []HandlerRecord{}
 	for i in u64(0) .. dir.size / 12 {

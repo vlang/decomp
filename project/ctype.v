@@ -1,6 +1,21 @@
 // Native V translation of fast-decomp's project C type model.
 module project
 
+// Target data models differ even where both use LP64 (notably long double).
+pub enum TargetAbi {
+	sysv_amd64
+	win64
+	aapcs64
+	darwin_arm64
+	windows_arm64
+}
+
+pub fn (abi TargetAbi) is_windows() bool { return abi in [.win64, .windows_arm64] }
+
+fn legacy_type_abi(windows bool) TargetAbi {
+	return if windows { TargetAbi.win64 } else { TargetAbi.sysv_amd64 }
+}
+
 pub enum CTypeKind {
 	void_type
 	boolean
@@ -73,14 +88,15 @@ pub mut:
 
 pub struct TypeLibrary implements IClone {
 pub mut:
-	windows   bool
-	types     []CType
-	records   []CRecord
-	enums     []CEnum
-	names     map[string]int
-	constants map[string]i64
-	typedefs  []string
-	warnings  []string
+	target_abi TargetAbi
+	windows    bool
+	types      []CType
+	records    []CRecord
+	enums      []CEnum
+	names      map[string]int
+	constants  map[string]i64
+	typedefs   []string
+	warnings   []string
 }
 
 pub struct CParameter implements IClone {
@@ -119,8 +135,9 @@ pub:
 	kind    CTypeKind
 }
 
-fn new_type_library(windows bool) TypeLibrary {
-	mut lib := TypeLibrary{ windows: windows }
+fn new_type_library_for_target(abi TargetAbi) TypeLibrary {
+	windows := abi.is_windows()
+	mut lib := TypeLibrary{ target_abi: abi, windows: windows }
 	lib.add_builtin('void', .void_type, 0, false)
 	for name in ['bool', '_Bool'] { lib.add_builtin(name, .boolean, 8, false) }
 	for name in ['char', 'signed char', 'int8_t'] { lib.add_builtin(name, .integer, 8, true) }
@@ -158,7 +175,12 @@ fn new_type_library(windows bool) TypeLibrary {
 	lib.add_builtin('wchar_t', .integer, if windows { 16 } else { 32 }, !windows)
 	lib.add_builtin('float', .floating, 32, true)
 	lib.add_builtin('double', .floating, 64, true)
-	lib.add_builtin('long double', .floating, if windows { 64 } else { 80 }, true)
+	extended_bits := match abi {
+		.sysv_amd64 { 80 }
+		.aapcs64 { 128 }
+		.win64, .darwin_arm64, .windows_arm64 { 64 }
+	}
+	lib.add_builtin('long double', .floating, extended_bits, true)
 	return lib
 }
 

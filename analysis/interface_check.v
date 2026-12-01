@@ -137,7 +137,9 @@ fn first_observable_read(f &ir.Function, ctx &InterfaceContext, contract &Functi
 		}
 		if t.kind == .ret {
 			for reg, value in b.register_out {
-				if value < 0 || (reg != 4 && !contract.writes.contains(reg)) { continue }
+				if value < 0 || (reg != ir.stack_register(f.abi) && !contract.writes.contains(reg)) {
+					continue
+				}
 				if entry_copy(f, value) == reg { continue }
 				if taint_at(&masks, value) != 0 { return -block - 2 }
 			}
@@ -163,7 +165,9 @@ fn first_observable_read(f &ir.Function, ctx &InterfaceContext, contract &Functi
 pub fn check_contract(f &ir.Function, ctx &InterfaceContext, frame &FrameInfo, contract &FunctionContract) ! {
 	if !contract.known { return }
 	for id, i in f.insts {
-		if i.op != .entry_reg || i.reg == 4 || i.reg in [16, 17, 18, 19, 20, 21, 22] { continue }
+		if i.op != .entry_reg || i.reg == ir.stack_register(f.abi) || ir.is_flag_register(i.reg) {
+			continue
+		}
 		bits := if contract.reads.contains(i.reg) {
 			~ir.width_mask(contract.read_bits(f.abi, i.reg))
 		} else {

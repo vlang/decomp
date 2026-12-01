@@ -260,7 +260,7 @@ fn end_event(f &Function, block int, kind EvalEventKind, target u64, result u64,
 	}
 	for reg in roots {
 		if reg in event.regs { continue }
-		if kind == .tail_call && term.site >= 0 && reg in candidate_argument_registers(f.abi) {
+		if kind == .tail_call && term.site >= 0 && reg in call_input_registers(f.abi) {
 			continue
 		}
 		value := if kind == .tail_call && f.form != .registers && reg < f.blocks[block].register_out.len {

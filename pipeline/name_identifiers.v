@@ -5,12 +5,17 @@ module pipeline
 import image
 import ir
 import metadata
+import x86
 
 struct CNameRules {
 	exact map[string]bool
 }
 
 fn c_name_rules() CNameRules {
+	return c_name_rules_for_arch(.x86_64)
+}
+
+fn c_name_rules_for_arch(arch image.Arch) CNameRules {
 	mut exact := map[string]bool{}
 	for word in ['auto', 'break', 'case', 'char', 'const', 'continue', 'default', 'do', 'double',
 		'else', 'enum', 'extern', 'float', 'for', 'goto', 'if', 'inline', 'int', 'long', 'register',
@@ -31,7 +36,9 @@ fn c_name_rules() CNameRules {
 		'__unknown_target', '__unset_stack', '__urem', '__urem_wide', '__width_mask'] {
 		exact[word] = true
 	}
-	for reg in 0 .. ir.register_count { exact[ir.register_name(reg)] = true }
+	first := if arch == .aarch64 { x86.arm_x0 } else { 0 }
+	last := if arch == .aarch64 { ir.register_count } else { x86.arm_x0 }
+	for reg in first .. last { exact[ir.register_name(reg)] = true }
 	for stem in ['__entry_register', '__unknown_register', '__clobbered_register', '__call_result'] {
 		exact[stem] = true
 		for bits in [80, 128, 512] { exact['${stem}${bits}'] = true }
@@ -131,7 +138,11 @@ fn identifier_groups(chosen &[]string) [][]int {
 // Independent of addresses and input order. ELF versions of the same raw name
 // share an entity; genuine overloads get parameter suffixes before numeric ones.
 fn assign_name_identifiers(names &[]metadata.Name, format image.Format) []string {
-	rules := c_name_rules()
+	return assign_name_identifiers_for_arch(names, format, .x86_64)
+}
+
+fn assign_name_identifiers_for_arch(names &[]metadata.Name, format image.Format, arch image.Arch) []string {
+	rules := c_name_rules_for_arch(arch)
 	mut canonical := []string{cap: names.len}
 	mut fixed := []bool{cap: names.len}
 	mut chosen := []string{cap: names.len}

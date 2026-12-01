@@ -6,14 +6,14 @@ module analysis
 
 import ir
 
-fn type_slots_of(params &[8]int, value int) u8 {
+fn type_slots_of(params &[10]int, value int) u16 {
 	if value < 0 { return 0 }
-	mut bits := u8(0)
-	for index in 0 .. 8 { if params[index] == value { bits |= u8(1) << index } }
+	mut bits := u16(0)
+	for index in 0 .. 10 { if params[index] == value { bits |= u16(1) << index } }
 	return bits
 }
 
-fn type_flow_cells(f &ir.Function, cfg &ir.Cfg, mut work TypeWork, mut out TypeFacts, mut covered []bool, mut params [8]int) {
+fn type_flow_cells(f &ir.Function, cfg &ir.Cfg, mut work TypeWork, mut out TypeFacts, mut covered []bool, mut params [10]int) {
 	for id, inst in f.insts {
 		if inst.op !in [.load, .store] { continue }
 		write := inst.op == .store
@@ -97,7 +97,7 @@ fn type_flow_cells(f &ir.Function, cfg &ir.Cfg, mut work TypeWork, mut out TypeF
 	}
 }
 
-fn type_flow_calls(f &ir.Function, ctx &TypeContext, iface &FunctionInterface, mut work TypeWork, mut out TypeFacts, mut covered []bool, params &[8]int, mut shape TypeShape) {
+fn type_flow_calls(f &ir.Function, ctx &TypeContext, iface &FunctionInterface, mut work TypeWork, mut out TypeFacts, mut covered []bool, params &[10]int, mut shape TypeShape) {
 	for call in iface.calls {
 		result := type_call_def(f, call.call, call.results[0])
 		if call.target == 0 {
@@ -205,7 +205,7 @@ fn type_flow_calls(f &ir.Function, ctx &TypeContext, iface &FunctionInterface, m
 	}
 }
 
-fn type_flow_fields(f &ir.Function, ctx &TypeContext, mut work TypeWork, mut out TypeFacts, mut covered []bool, params &[8]int, mut shape TypeShape) {
+fn type_flow_fields(f &ir.Function, ctx &TypeContext, mut work TypeWork, mut out TypeFacts, mut covered []bool, params &[10]int, mut shape TypeShape) {
 	mut vtables := []ClassedValue{}
 	for access in work.accesses {
 		if access.stride != 0 || access.bits != 64 || access.offset < 0 || access.offset >= type_max_offset || type_candidate(f, mut work, access.root) < 0 {
@@ -278,7 +278,7 @@ fn type_flow_unknown(f &ir.Function, mut work TypeWork, mut out TypeFacts, mut c
 			} else {
 				unknown_call
 			}
-		} else if inst.op == .entry_reg && inst.reg != 4 {
+		} else if inst.op == .entry_reg && inst.reg != ir.stack_register(f.abi) {
 			why = unknown_entry
 		}
 		if why >= 0 {
@@ -398,9 +398,9 @@ fn type_flow_locals(f &ir.Function, mut work TypeWork, mut out TypeFacts) {
 fn type_record_flow(f &ir.Function, ctx &TypeContext, iface &FunctionInterface, mut work TypeWork, mut out TypeFacts, mut shape TypeShape) {
 	mut covered := []bool{len: f.insts.len}
 	type_frame_objects(f, ctx, iface, mut work, mut out, mut covered)
-	mut params := [-1, -1, -1, -1, -1, -1, -1, -1]!
+	mut params := [-1, -1, -1, -1, -1, -1, -1, -1, -1, -1]!
 	for slot, reg in ir.argument_registers(f.abi) {
-		if slot >= 6 { break }
+		if slot >= 8 { break }
 		value := type_entry(&work, reg)
 		local := type_candidate(f, mut work, value)
 		if local >= 0 {

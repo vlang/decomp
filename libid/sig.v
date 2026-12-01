@@ -4,6 +4,7 @@ module libid
 import discover
 import image
 import x86
+import arm64
 
 pub const no_function = ~u32(0)
 
@@ -117,14 +118,15 @@ fn sign_blocks(img &image.Image, program &discover.Program, entries &map[u64]u32
 		span := img.file_span(start) or { continue }
 		size := if block.end - start < u64(span.size) { int(block.end - start) } else { span.size }
 		mut masked := img.data[span.offset..span.offset + size].clone()
+		mut addresses := arm64.AddressTracker{}
 		mut pos := 0
 		for pos < size {
 			ip := start + u64(pos)
 			remaining := &img.data[span.offset + pos..span.offset + size]
 			mut length := 1
-			if ins := x86.decode(remaining, ip) {
+			if ins := signature_decode(img, remaining, ip) {
 				length = ins.length
-				mask_instruction(img, program, entries, blocks, &ins, pos, mut masked, mut work)
+				mask_instruction(img, program, entries, blocks, &ins, pos, mut addresses, mut masked, mut work)
 			}
 			// Relocations can overlap instructions; each covered byte is masked as upstream.
 			low := if ip >= 7 { ip - 7 } else { u64(0) }
@@ -147,6 +149,29 @@ fn sign_blocks(img &image.Image, program &discover.Program, entries &map[u64]u32
 	}
 }
 
+fn signature_decode(img &image.Image, bytes &[]u8, address u64) !x86.Instruction {
+	return if img.arch == .aarch64 {
+		arm64.decode(bytes, address)
+	} else {
+		x86.decode(bytes, address)
+	}
+}
+
+// A64 immediates share bytes with opcodes and registers, so mask their bits,
+// retaining the instruction identity and never removing a whole instruction.
+fn mask_arm64_bits(mut bytes []u8, pos int, mask u32) u32 {
+	if pos < 0 || pos > bytes.len - 4 { return 0 }
+	mut count := u32(0)
+	for byte in 0 .. 4 {
+		part := u8(mask >> (8 * byte))
+		if part != 0 {
+			bytes[pos + byte] &= ~part
+			count++
+		}
+	}
+	return count
+}
+
 fn block_contains(blocks &[]BlockRange, address u64) bool {
 	for block in blocks { if address >= block.start && address < block.end { return true } }
 	return false
@@ -163,7 +188,31 @@ fn add_ref(mut work SignatureWork, informative bool) {
 	if informative && work.refs < 65535 { work.refs++ }
 }
 
-fn mask_instruction(img &image.Image, program &discover.Program, entries &map[u64]u32, blocks &[]BlockRange, ins &x86.Instruction, pos int, mut bytes []u8, mut work SignatureWork) {
+fn mask_instruction(img &image.Image, program &discover.Program, entries &map[u64]u32, blocks &[]BlockRange, ins &x86.Instruction, pos int, mut addresses arm64.AddressTracker, mut bytes []u8, mut work SignatureWork) {
+	if ins.is_arm64 {
+		relocation := addresses.observe(ins)
+		if ins.has_target && ins.flow in [.call, .jump, .conditional_jump] && (ins.flow == .call || !block_contains(blocks, ins.target)) {
+			mask := if ins.mnemonic in ['b', 'bl'] {
+				u32(0x03ffffff)
+			} else if ins.mnemonic in ['tbz', 'tbnz'] {
+				u32(0x0007ffe0)
+			} else {
+				u32(0x00ffffe0)
+			}
+			work.masked += mask_arm64_bits(mut bytes, pos, mask)
+			informative := code_reference(img, program, entries, ins.target, 6, mut work)
+			add_ref(mut work, informative)
+		}
+		work.masked += mask_arm64_bits(mut bytes, pos, relocation.mask)
+		// ADRP names only a page; the completed ADD/load/store names its
+		// object. Hashing unrelated bytes at the page start is not evidence.
+		if relocation.has_target && !relocation.page {
+			informative := data_reference(img, program, entries, relocation.target, relocation.size, mut work)
+			add_ref(mut work, informative)
+		}
+		return
+	}
+
 	if ins.has_target && ins.flow in [.call, .jump, .conditional_jump] && (ins.flow == .call || !block_contains(blocks, ins.target)) {
 		work.masked += zero_field(mut bytes, pos + ins.immediate_offset, ins.immediate_size)
 		informative := code_reference(img, program, entries, ins.target, 6, mut work)

@@ -83,7 +83,7 @@ pub fn emit_ast(ast &AstProgram, supplied &Presentation) string {
 	out.writeln('{')
 	call_observed := referenced_call_registers(f)
 	mut registers := []bool{len: register_count}
-	if presentation.frame_aliases.len > 0 { registers[4] = true }
+	if presentation.frame_aliases.len > 0 { registers[stack_register(f.abi)] = true }
 	for inst in f.insts {
 		if inst.op == .nop { continue }
 		if inst.op in [.get_reg, .set_reg, .entry_reg] { registers[inst.reg] = true }
@@ -98,7 +98,9 @@ pub fn emit_ast(ast &AstProgram, supplied &Presentation) string {
 		}
 	}
 	for block in f.blocks {
-		if block.term.kind == .ret && block.term.value < 0 { registers[0] = true }
+		if block.term.kind == .ret && block.term.value < 0 {
+			registers[result_register(f.abi)] = true
+		}
 	}
 	for reg in presentation.result_regs {
 		if reg >= 0 && reg < registers.len { registers[reg] = true }
@@ -134,8 +136,8 @@ pub fn emit_ast(ast &AstProgram, supplied &Presentation) string {
 			out.writeln('    const ${register_type(inst.reg)} entry_${register_name(inst.reg)} = ${register_name(inst.reg)};')
 		}
 	}
-	if presentation.frame_aliases.len > 0 && !entry_snapshots[4] {
-		out.writeln('    const uint64_t entry_rsp = rsp;')
+	if presentation.frame_aliases.len > 0 && !entry_snapshots[stack_register(f.abi)] {
+		out.writeln('    const uint64_t entry_${register_name(stack_register(f.abi))} = ${register_name(stack_register(f.abi))};')
 	}
 	for alias in presentation.frame_aliases {
 		delta := if alias.offset < 0 {
@@ -145,7 +147,7 @@ pub fn emit_ast(ast &AstProgram, supplied &Presentation) string {
 		} else {
 			''
 		}
-		out.writeln('    uint8_t *const ${alias.name} = (uint8_t *)(uintptr_t)(entry_rsp${delta}); /* asserted frame name */')
+		out.writeln('    uint8_t *const ${alias.name} = (uint8_t *)(uintptr_t)(entry_${register_name(stack_register(f.abi))}${delta}); /* asserted frame name */')
 	}
 	if registers.any(it) || f.live_instructions() > 0 { out.writeln('') }
 	tree := &ast.regions
@@ -171,7 +173,9 @@ fn referenced_call_registers(f &Function) []bool {
 		}
 	}
 	for block in f.blocks {
-		if block.term.kind == .ret && block.term.value < 0 { observed[0] = true }
+		if block.term.kind == .ret && block.term.value < 0 {
+			observed[result_register(f.abi)] = true
+		}
 		if block.term.kind in [.tail_call, .indirect_jump, .invalid, .unset, .trap] {
 			for reg in 0 .. register_count { observed[reg] = true }
 		}
@@ -253,17 +257,21 @@ fn emit_body(mut out strings.Builder, f &Function, bid int, inline_value &[]bool
 				callee := call_target_text(f, id, site, site.indirect, inline_value, presentation)
 				mark := if site.likely { ' /* likely arguments */' } else { '' }
 				shown := presentation.calls[id].clone()
-				result_reg := if id in presentation.calls { shown.result_reg } else { 0 }
+				result_reg := if id in presentation.calls {
+					shown.result_reg
+				} else {
+					result_register(f.abi)
+				}
 				call_text := '${callee}(${call_args.join(', ')})'
 				if shown.result.kind == .void_ {
 					out.writeln('${indent}${call_text};${mark}')
 				} else {
 					out.writeln('${indent}uint64_t call_result_${id} = ${hint_to_bits(&shown.result, &call_text)};${mark}')
 				}
-				if result_reg == 0 && shown.result.kind != .void_ {
+				if result_reg == result_register(f.abi) && shown.result.kind != .void_ {
 					out.writeln('${indent}v${id} = call_result_${id};')
 				} else {
-					out.writeln('${indent}v${id} = __call_result("rax");')
+					out.writeln('${indent}v${id} = __call_result("${register_name(result_register(f.abi))}");')
 				}
 				writes := site.written_registers(f.abi)
 				for reg in writes {
@@ -336,7 +344,7 @@ fn emit_term(mut out strings.Builder, f &Function, bid int, inline_value &[]bool
 			} else if term.value >= 0 {
 				expression(f, term.value, inline_value, 0, presentation)
 			} else {
-				'rax'
+				register_name(result_register(f.abi))
 			}
 			out.writeln('${indent}return ${hint_from_bits(&presentation.result, &value)};')
 		}

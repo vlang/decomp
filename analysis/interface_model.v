@@ -22,11 +22,27 @@ pub mut:
 	double       u16
 	stack_slots  u8
 	stack_unread u32
-	variadic     bool
-	al_guarded   bool
-	extra        u16
-	int_widths   u32
-	unused       u16
+	// ARM stack parameters can be packed or contain sub-eight-byte HFA parts.
+	// These bounded presentation facts retain their actual offsets and widths;
+	// stack_bytes in the sound contract still describes the entire read area.
+	stack_exact   bool
+	stack_offsets [32]i64
+	stack_bits    [32]u16
+	variadic      bool
+	al_guarded    bool
+	extra         u16
+	int_widths    u32
+	unused        u16
+}
+
+pub fn (shape ParamShape) stack_offset(abi ir.Abi, slot int) i64 {
+	if shape.stack_exact && slot >= 0 && slot < 32 { return shape.stack_offsets[slot] }
+	return ir.stack_argument_offset(abi) + 8 * slot
+}
+
+pub fn (shape ParamShape) stack_width(slot int) int {
+	if shape.stack_exact && slot >= 0 && slot < 32 { return int(shape.stack_bits[slot]) }
+	return 64
 }
 
 pub fn argument_slot(abi ir.Abi, reg int) int {
@@ -60,7 +76,9 @@ pub fn (shape ParamShape) ordered(abi ir.Abi) []int {
 			}
 		}
 	} else {
-		for slot in 0 .. 14 { if shape.present & (u16(1) << slot) != 0 { result << slot } }
+		for slot in 0 .. ir.candidate_argument_registers(abi).len {
+			if shape.present & (u16(1) << slot) != 0 { result << slot }
+		}
 	}
 	return result
 }
@@ -106,7 +124,7 @@ pub fn (contract FunctionContract) read_bits(abi ir.Abi, reg int) int {
 	slot := argument_slot(abi, reg)
 	if slot < 0 { return 64 }
 	code := int(contract.read_widths >> (slot * 2)) & 3
-	if reg >= 70 { return [64, 64, 32, 32][code] }
+	if ir.is_vector_register(reg) { return [64, 64, 32, 32][code] }
 	return [64, 32, 16, 8][code]
 }
 
@@ -119,7 +137,7 @@ pub fn opaque_contract(abi ir.Abi) FunctionContract {
 	mut writes := RegisterSet{}
 	mut clobbers := RegisterSet{}
 	for reg in ir.caller_saved_registers(abi) {
-		if reg >= 16 && reg <= 22 {
+		if ir.is_flag_register(reg) {
 			clobbers.insert(reg)
 		} else {
 			reads.insert(reg)

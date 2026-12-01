@@ -86,8 +86,8 @@ fn describe_exits(f &ir.Function, cfg &ir.Cfg, scan &FrameScan, values &[]FrameV
 			continue
 		}
 		state := &f.blocks[site.block].register_out
-		sp := frame_class(values, snapshot_value(state, 4))
-		expected := if site.kind == .tail_call { i64(0) } else { i64(8) }
+		sp := frame_class(values, snapshot_value(state, ir.stack_register(f.abi)))
+		expected := if site.kind == .tail_call { i64(0) } else { ir.return_address_size(f.abi) }
 		balance := if sp.kind == .frame && sp.base == 0 {
 			if sp.offset == expected { StackBalance.balanced } else { StackBalance.offset }
 		} else {
@@ -169,7 +169,7 @@ fn relative_address(f &ir.Function, address int, base int) ?i64 {
 	return none
 }
 
-fn reaching_stack_store(f &ir.Function, cfg &ir.Cfg, scan &FrameScan, site FrameSite, position i64, relative int) ReachingStore {
+fn reaching_stack_store(f &ir.Function, cfg &ir.Cfg, scan &FrameScan, site FrameSite, position i64, size int, relative int) ReachingStore {
 	mut work := [StoreWalk{site.block, site.inst}]
 	mut seen := []bool{len: f.blocks.len}
 	mut result := ReachingStore{}
@@ -215,8 +215,9 @@ fn reaching_stack_store(f &ir.Function, cfg &ir.Cfg, scan &FrameScan, site Frame
 			} else {
 				continue
 			}
-			if hi <= position || lo >= position + 8 { continue }
-			found = if exact && lo == position && hi - lo <= 8 {
+			if hi <= position || lo >= position + size { continue }
+			width_matches := if f.abi.is_arm64() { hi - lo == size } else { hi - lo <= size }
+			found = if exact && lo == position && width_matches {
 				ReachingStore{ kind: .store, inst: id }
 			} else {
 				ReachingStore{ kind: .partial }
@@ -239,6 +240,46 @@ fn reaching_stack_store(f &ir.Function, cfg &ir.Cfg, scan &FrameScan, site Frame
 		}
 	}
 	return result
+}
+
+struct StackStoreCandidate {
+	offset i64
+	size   int
+}
+
+// Darwin packs narrow stack arguments, and AAPCS64 homogeneous aggregates can
+// have adjacent four-byte members. Probe the bytes actually written rather than
+// treating each argument as an eight-byte slot: a neighboring STRB must not
+// invalidate an otherwise complete argument. The reaching-store walk still
+// rejects partial overwrites of any candidate's own byte range.
+fn arm_stack_store_candidates(f &ir.Function, cfg &ir.Cfg, scan &FrameScan, relative int) []StackStoreCandidate {
+	mut candidates := []StackStoreCandidate{}
+	if relative < 0 {
+		for access in scan.accesses {
+			if access.store && access.base == 0 && access.size > 0 && access.size <= 8 && f.insts[access.inst].op == .store {
+				candidates << StackStoreCandidate{access.lo, access.size}
+			}
+		}
+	} else {
+		for block in cfg.order {
+			for id in f.blocks[block].instructions {
+				i := f.insts[id]
+				if i.op != .store || i.bits < 8 || i.bits > 64 { continue }
+				if offset := relative_address(f, i.a, relative) {
+					candidates << StackStoreCandidate{offset, i.bits / 8}
+				}
+			}
+		}
+	}
+	candidates.sort_with_compare(fn (a &StackStoreCandidate, b &StackStoreCandidate) int {
+		if a.offset != b.offset { return if a.offset < b.offset { -1 } else { 1 } }
+		return a.size - b.size
+	})
+	mut unique := []StackStoreCandidate{cap: candidates.len}
+	for candidate in candidates {
+		if unique.len == 0 || candidate != unique.last() { unique << candidate }
+	}
+	return unique
 }
 
 fn only_stack_argument(scan &FrameScan, offset i64) bool {
@@ -265,22 +306,40 @@ fn describe_call_frames(f &ir.Function, cfg &ir.Cfg, scan &FrameScan, live &Slot
 		tail := site.kind == .tail_call && site.sp.kind == .frame && site.sp.base == 0 && site.sp.offset == 0
 		if site.kind != .call && !tail { continue }
 		sp_known := tail || (site.sp.kind == .frame && site.sp_lo == site.sp_hi)
-		sp := if tail { i64(8) } else { site.sp_lo }
-		area_end := if tail { i64(8) + shadow + 8 * 32 } else { live.area_end[site_index] }
+		sp := if tail { ir.return_address_size(f.abi) } else { site.sp_lo }
+		area_end := if tail {
+			ir.return_address_size(f.abi) + shadow + 8 * 32
+		} else {
+			live.area_end[site_index]
+		}
 		mut relative := -1
 		if !sp_known && site.inst >= 0 {
-			relative = snapshot_value(&f.calls[int(f.insts[site.inst].imm)].state, 4)
+			relative = snapshot_value(&f.calls[int(f.insts[site.inst].imm)].state, ir.stack_register(f.abi))
 		}
 		start := if sp_known { sp + shadow } else { shadow }
 		first := frame.stack_args.len
 		mut written := u32(0)
-		if sp_known || relative >= 0 {
+		if (sp_known || relative >= 0) && f.abi.is_arm64() {
+			for candidate in arm_stack_store_candidates(f, cfg, scan, relative) {
+				delta := candidate.offset - start
+				if candidate.offset < start || delta < 0 || delta >= 128 { continue }
+				if sp_known && (candidate.offset >= area_end || candidate.size > area_end - candidate.offset) {
+					continue
+				}
+				if sp_known { written |= u32(1) << int(delta / 8) }
+				if frame.stack_args.len - first >= 32 { continue }
+				reach := reaching_stack_store(f, cfg, scan, site, candidate.offset, candidate.size, relative)
+				if reach.kind != .store { continue }
+				store := f.insts[reach.inst]
+				frame.stack_args << StackArgument{ offset: candidate.offset, size: candidate.size, value: store.b, store: reach.inst, only_argument: relative < 0 && only_stack_argument(scan, candidate.offset) }
+			}
+		} else if sp_known || relative >= 0 {
 			for position in 0 .. 16 {
 				offset := start + i64(position) * 8
 				if sp_known && offset >= area_end { break }
 				if sp_known && offset !in stored { continue }
 				if sp_known { written |= u32(1) << position }
-				reach := reaching_stack_store(f, cfg, scan, site, offset, relative)
+				reach := reaching_stack_store(f, cfg, scan, site, offset, 8, relative)
 				if reach.kind != .store { continue }
 				store := f.insts[reach.inst]
 				frame.stack_args << StackArgument{ offset: offset, size: store.bits / 8, value: store.b, store: reach.inst, only_argument: relative < 0 && only_stack_argument(scan, offset) }

@@ -16,6 +16,10 @@ fn elf_import_stubs(mut img Image) {
 }
 
 fn elf_scan_plt(mut img Image, address u64, size u64) {
+	if img.arch == .aarch64 {
+		arm64_scan_stubs(mut img, address, size)
+		return
+	}
 	span := img.file_span(address) or { return }
 	length := int(if size < u64(span.size) { size } else { u64(span.size) })
 	mut slots := map[u64]int{}

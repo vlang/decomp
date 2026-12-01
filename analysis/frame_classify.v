@@ -77,9 +77,9 @@ fn classify_frame(f &ir.Function, cfg &ir.Cfg, mut aligned []AlignedBase) []Fram
 			for id in f.blocks[block].instructions {
 				i := f.insts[id]
 				mut value := FrameValue{}
-				if i.op == .entry_reg && i.reg == 4 {
+				if i.op == .entry_reg && i.reg == ir.stack_register(f.abi) {
 					value = FrameValue{ kind: .frame }
-				} else if i.op == .get_reg && i.reg == 4 {
+				} else if i.op == .get_reg && i.reg == ir.stack_register(f.abi) {
 					value = FrameValue{ kind: .derived }
 				} else if i.op == .phi {
 					value = FrameValue{ kind: .top }

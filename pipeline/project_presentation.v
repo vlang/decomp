@@ -25,7 +25,7 @@ fn project_pointee(types &project.TypeLibrary, id int) ?int {
 
 fn (s &Session) project_type_anchors(mut records []analysis.TypeRecord) {
 	if !s.has_project { return }
-	abi := if s.img.abi == .win64 { ir.Abi.win64 } else { ir.Abi.sysv }
+	abi := image_abi(&s.img)
 	registers := ir.argument_registers(abi)
 	mut anchors := analysis.TypeRecord{}
 	for function in s.program.functions {
@@ -67,7 +67,7 @@ fn placed_hint(types &project.TypeLibrary, parameter &PlacedParam) ir.TypeHint {
 		part := if parameter.part >= 0 { parameter.part } else { 0 }
 		for leaf in types.leaves(typ.record) {
 			if leaf.offset == u64(part * 8) && leaf.bits in [8, 16, 32, 64] {
-				if parameter.loc.kind == .register && parameter.loc.reg >= 70 && leaf.kind == .floating {
+				if parameter.loc.kind == .register && ir.is_vector_register(parameter.loc.reg) && leaf.kind == .floating {
 					return asserted_hint(types, leaf.type_id, ir.TypeHint{ bits: leaf.bits })
 				}
 			}

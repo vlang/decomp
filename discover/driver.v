@@ -53,7 +53,9 @@ fn source_priority(source &string) int {
 }
 
 fn (mut d DiscoveryDriver) add(img &image.Image, address u64, name &string, source string, evidence Evidence) bool {
-	if address == 0 || !img.is_executable(address) { return false }
+	if address == 0 || !img.is_executable(address) || (img.arch == .aarch64 && address & 3 != 0) {
+		return false
+	}
 	if evidence == .strong {
 		d.ctx.strong[address] = true
 		d.ctx.entry_depth.delete(address)
@@ -146,6 +148,7 @@ fn (mut d DiscoveryDriver) find_noreturn_thunks(img &image.Image) {
 	for imp in img.imports {
 		if imp.slot in d.ctx.noreturn && imp.stub != 0 { d.ctx.noreturn[imp.stub] = true }
 	}
+	if img.arch == .aarch64 { return }
 	for range in d.ctx.code {
 		mut at := range.start
 		for at < range.end && range.end - at >= 6 {
@@ -268,9 +271,6 @@ fn (mut d DiscoveryDriver) settle(img &image.Image, options &Options) {
 }
 
 pub fn discover(img &image.Image, options &Options) !Program {
-	if img.arch != .x86_64 {
-		return error('function discovery supports x86-64; image architecture is ${img.arch}')
-	}
 	mut driver := DiscoveryDriver{ ctx: new_context(img, options) }
 	driver.find_noreturn_thunks(img)
 	driver.find_pointer_targets(img)

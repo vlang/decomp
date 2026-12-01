@@ -1,6 +1,7 @@
 // fd-classes/code.rs: bounded CFG interpretation of this/new/table values.
 module metadata
 
+import arm64
 import discover
 import image
 import x86
@@ -85,12 +86,13 @@ struct ClassCodeReference {
 struct ClassConvention {
 	arg0     int
 	arg1     int
-	volatile u16
+	clobbers x86.RegSet
+	result   int
 }
 
 struct ClassState {
 mut:
-	regs  [16]ClassValue
+	regs  [x86.num_roots]ClassValue
 	known bool
 }
 
@@ -132,10 +134,16 @@ struct ClassThunk {
 }
 
 fn class_convention(img &image.Image) ClassConvention {
+	if img.arch == .aarch64 {
+		mut clobbers := x86.RegSet{}
+		for reg in 134 .. 153 { clobbers.insert(reg) }
+		clobbers.insert(164)
+		return ClassConvention{ arg0: 134, arg1: 135, result: 134, clobbers: clobbers }
+	}
 	return if img.abi == .win64 {
-		ClassConvention{1, 2, 0x0f07}
+		ClassConvention{ arg0: 1, arg1: 2, clobbers: x86.RegSet{ lo: 0x0f07 } }
 	} else {
-		ClassConvention{7, 6, 0x0fc7}
+		ClassConvention{ arg0: 7, arg1: 6, clobbers: x86.RegSet{ lo: 0x0fc7 } }
 	}
 }
 
@@ -196,6 +204,21 @@ fn class_prescan(img &image.Image, program &discover.Program, aps &[]u64) []Clas
 	absolute := source_absolute_addresses(img)
 	for id, f in program.functions {
 		mut found := map[int]bool{}
+		if img.arch == .aarch64 {
+			for reference in f.references {
+				if t := class_table_index(aps, reference.target) { found[t] = true }
+				if value := class_pointer_slot(img, reference.target) {
+					if t := class_table_index(aps, value) { found[t] = true }
+					if value <= ~u64(0) - 16 {
+						if t := class_table_index(aps, value + 16) { found[t] = true }
+					}
+				}
+			}
+			mut keys := found.keys()
+			keys.sort()
+			for k in keys { out << ClassCodeReference{id, k} }
+			continue
+		}
 		for b in f.blocks {
 			span := img.file_span(b.address) or { continue }
 			if b.end_address <= b.address { continue }
@@ -331,7 +354,7 @@ fn class_pass(img &image.Image, program &discover.Program, f &discover.Function,
 			mut merged := state
 			if w.states[target].known {
 				merged = w.states[target]
-				for r in 0 .. 16 {
+				for r in 0 .. x86.num_roots {
 					if merged.regs[r] != state.regs[r] { merged.regs[r] = ClassValue{} }
 				}
 			}
@@ -420,6 +443,7 @@ fn class_address_ok(img &image.Image, ins &x86.Instruction, absolute bool) bool 
 fn class_value(img &image.Image, ins &x86.Instruction, op &x86.Operand, state &ClassState, aps &[]u64, absolute bool) ClassValue {
 	if op.kind == .reg && op.reg.is_gpr() {
 		r := op.reg.root()
+		if r < 0 || r >= x86.num_roots { return ClassValue{} }
 		if op.reg.width() == 64 { return state.regs[r] }
 		if op.reg.width() == 32 && state.regs[r].kind == .constant {
 			return ClassValue{ kind: .constant, offset: state.regs[r].offset & 0xffffffff }
@@ -471,15 +495,19 @@ fn class_step(img &image.Image, program &discover.Program, f &discover.Function,
 		number := if tail { u16(65535) } else { class_call_number(f, ins.address) }
 		events << ClassEvent{ kind: .call, site: ins.address, call: number, target: class_call_target(program, ins, calls), tail: tail, arg0: state.regs[conv.arg0], arg1: state.regs[conv.arg1] }
 		if !tail {
-			for r in 0 .. 16 {
-				if conv.volatile & (u16(1) << r) != 0 { state.regs[r] = ClassValue{} }
+			for r in 0 .. x86.num_roots {
+				if conv.clobbers.contains(r) { state.regs[r] = ClassValue{} }
 			}
-			state.regs[0] = ClassValue{ kind: .new_, call: number }
+			state.regs[conv.result] = ClassValue{ kind: .new_, call: number }
 		}
 		return
 	}
 	if ins.flow == .ret {
-		events << ClassEvent{ kind: .return_, returns_this: state.regs[0].kind == .this_ && state.regs[0].offset == 0 }
+		events << ClassEvent{ kind: .return_, returns_this: state.regs[conv.result].kind == .this_ && state.regs[conv.result].offset == 0 }
+		return
+	}
+	if ins.is_arm64 {
+		class_arm64_step(img, ins, block, aps, absolute, mut state, mut events)
 		return
 	}
 	if ins.visible_count >= 2 && ins.operands.len >= 2 && ins.mnemonic == 'mov' && ins.operands[0].kind == .memory && ins.operands[0].width == 64 {
@@ -565,7 +593,7 @@ fn class_step(img &image.Image, program &discover.Program, f &discover.Function,
 			value = ClassValue{ kind: .constant }
 		}
 	}
-	for r in 0 .. 16 { if ins.write_regs.contains(r) { state.regs[r] = ClassValue{} } }
+	for r in 0 .. x86.num_roots { if ins.write_regs.contains(r) { state.regs[r] = ClassValue{} } }
 	if modeled && dst >= 0 {
 		if value.kind == .address {
 			if t := class_table_index(aps, value.address) {
@@ -580,20 +608,43 @@ fn class_step(img &image.Image, program &discover.Program, f &discover.Function,
 fn class_this_thunk(img &image.Image, program &discover.Program, address u64) ?ClassThunk {
 	span := img.file_span(address)?
 	len := int(min64(u64(span.size), 24))
-	this_reg := if img.abi == .win64 { x86.Register.rcx } else { x86.Register.rdi }
+	this_reg := if img.arch == .aarch64 {
+		x86.Register.x0
+	} else if img.abi == .win64 {
+		x86.Register.rcx
+	} else {
+		x86.Register.rdi
+	}
 	mut at := 0
 	mut adjust := i64(0)
 	for _ in 0 .. 4 {
 		if at >= len { return none }
-		ins := x86.decode(&img.data[span.offset + at..span.offset + len], address + u64(at)) or { return none }
+		ins := if img.arch == .aarch64 {
+			arm64.decode(&img.data[span.offset + at..span.offset + len], address + u64(at)) or { return none }
+		} else {
+			x86.decode(&img.data[span.offset + at..span.offset + len], address + u64(at)) or { return none }
+		}
 		at += ins.length
-		if ins.mnemonic == 'jmp' && ins.has_target {
+		if ins.flow == .jump && ins.has_target {
 			if ins.target != address {
 				for f in program.functions {
 					if f.address == ins.target { return ClassThunk{ins.target, adjust} }
 				}
 			}
 			return none
+		}
+		if ins.is_arm64 && ins.mnemonic == 'bti' { continue }
+		if ins.is_arm64 && ins.mnemonic in ['add', 'sub'] && ins.visible_count == 3 && ins.operands[0].reg == this_reg && ins.operands[1].reg == this_reg && ins.operands[2].kind == .imm {
+			delta := i64(ins.operands[2].immediate)
+			if delta < 0 { return none }
+			v := ClassValue{ kind: .constant, offset: adjust }.plus(if ins.mnemonic == 'sub' {
+				-delta
+			} else {
+				delta
+			})
+			if v.kind == .unknown { return none }
+			adjust = v.offset
+			continue
 		}
 		if ins.visible_count < 2 || ins.operands.len < 2 { return none }
 		dst := ins.operands[0]

@@ -58,17 +58,23 @@ fn scalar_type(abi Abi, letter u8) !DataType {
 		`s`, `t` { 16 }
 		`i`, `u`, `f` { 32 }
 		`l`, `m` {
-			if abi == .win64 { 32 } else { 64 }
+			if abi.is_windows() { 32 } else { 64 }
 		}
 		`w` {
-			if abi == .win64 { 16 } else { 32 }
+			if abi.is_windows() { 16 } else { 32 }
 		}
 		`e` {
-			if abi == .sysv_amd64 { 80 } else { 64 }
+			if abi == .sysv_amd64 {
+				80
+			} else if abi == .aapcs64 {
+				128
+			} else {
+				64
+			}
 		}
 		else { 64 }
 	}
-	signed := letter in [`c`, `a`, `s`, `i`, `l`, `q`, `j`, `y`] || (letter == `w` && abi != .win64)
+	signed := letter in [`c`, `a`, `s`, `i`, `l`, `q`, `j`, `y`] || (letter == `w` && !abi.is_windows())
 	size := u64(if bits == 80 { 16 } else { bits / 8 })
 	return DataType{ kind: kind, bits: bits, signed: signed, spelling: name.clone(), size: size, alignment: size, pattern: name + ' $', function_pointer: letter == `p` }
 }

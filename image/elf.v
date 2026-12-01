@@ -37,10 +37,11 @@ fn load_elf(mut img Image) ! {
 	if kind !in [u16(2), 3] {
 		return error('ELF input must be a linked executable or shared object')
 	}
-	if read16(&img.data, 18)! != 62 { return error('only x86-64 ELF is supported') }
+	machine := read16(&img.data, 18)!
+	if machine !in [u16(62), 183] { return error('only x86-64 and AArch64 ELF are supported') }
 	img.format = .elf
-	img.arch = .x86_64
-	img.abi = .sysv
+	img.arch = if machine == 183 { Arch.aarch64 } else { Arch.x86_64 }
+	img.abi = if machine == 183 { Abi.aapcs64 } else { Abi.sysv }
 	img.entry = read64(&img.data, 24)!
 	phoff := read64(&img.data, 32)!
 	shoff := read64(&img.data, 40)!
@@ -385,14 +386,22 @@ fn elf_relocations(mut img Image, va u64, size u64, table ElfSymbols, versions &
 		addend := read64(&img.data, p + 16)!
 		kind := u32(info)
 		index := info >> 32
-		if kind == 8 || kind == 37 {
-			img.pointers << PointerSlot{ slot: slot, target: addend, ifunc: kind == 37 }
-			if kind == 37 { img.add_function(addend, 0, '', 'ifunc') }
+		relative := if img.arch == .aarch64 { u32(1027) } else { u32(8) }
+		ifunc := if img.arch == .aarch64 { u32(1032) } else { u32(37) }
+		copy_relocation := if img.arch == .aarch64 { u32(1024) } else { u32(5) }
+		if kind == relative || kind == ifunc {
+			img.pointers << PointerSlot{ slot: slot, target: addend, ifunc: kind == ifunc }
+			if kind == ifunc { img.add_function(addend, 0, '', 'ifunc') }
 			continue
 		}
-		if kind !in [u32(1), 5, 6, 7] || index == 0 { continue }
+		supported := if img.arch == .aarch64 {
+			kind in [u32(257), 1024, 1025, 1026]
+		} else {
+			kind in [u32(1), 5, 6, 7]
+		}
+		if !supported || index == 0 { continue }
 		sym := elf_symbol(&img, table, index) or { continue }
-		if sym.section != 0 && kind != 5 {
+		if sym.section != 0 && kind != copy_relocation {
 			img.pointers << PointerSlot{ slot: slot, target: sym.address + addend }
 			continue
 		}

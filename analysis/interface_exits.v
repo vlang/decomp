@@ -29,7 +29,7 @@ fn callee_view(ctx &InterfaceContext, address u64, raw_target u64) CalleeView {
 fn unknown_sets(abi ir.Abi, ctx &InterfaceContext) (RegisterSet, RegisterSet) {
 	if ctx.has_unknown_sets { return ctx.unknown_writes, ctx.unknown_clobbers }
 	mut writes := RegisterSet{}
-	for reg in if abi == .sysv { [0, 2, 70, 71, 74, 75] } else { [0, 70, 71] } {
+	for reg in ir.result_registers(abi) {
 		writes.insert(reg)
 	}
 	mut clobbers := RegisterSet{}
@@ -40,7 +40,7 @@ fn unknown_sets(abi ir.Abi, ctx &InterfaceContext) (RegisterSet, RegisterSet) {
 fn tracked_registers(abi ir.Abi) RegisterSet {
 	mut regs := callee_saved(abi)
 	for reg in ir.caller_saved_registers(abi) {
-		if reg != 4 && !(reg >= 16 && reg <= 22) { regs.insert(reg) }
+		if reg != ir.stack_register(abi) && !ir.is_flag_register(reg) { regs.insert(reg) }
 	}
 	return regs
 }
@@ -90,7 +90,7 @@ fn projection_call(f &ir.Function, value int) int {
 fn projection_register(f &ir.Function, value int) int {
 	id := resolved(f, value)
 	if id < 0 { return -1 }
-	return if f.insts[id].op == .call { 0 } else { f.insts[id].reg }
+	return if f.insts[id].op == .call { ir.result_register(f.abi) } else { f.insts[id].reg }
 }
 
 fn exit_kind(f &ir.Function, cfg &ir.Cfg, value int, reg int) ExitValue {
@@ -243,6 +243,6 @@ fn tail_sets(f &ir.Function, ctx &InterfaceContext, block int) (RegisterSet, Reg
 	}
 	writes, clobbers := unknown_sets(f.abi, ctx)
 	mut reads := RegisterSet{}
-	for reg in ir.candidate_argument_registers(f.abi) { reads.insert(reg) }
+	for reg in ir.call_input_registers(f.abi) { reads.insert(reg) }
 	return reads, all.difference(writes).difference(clobbers), true
 }

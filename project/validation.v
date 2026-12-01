@@ -5,7 +5,11 @@ import os
 // validate checks declaration layout and only the effective typed assertions.
 // Superseded or retracted signatures do not prevent a project from being repaired.
 pub fn (p &Project) validate(windows bool) ! {
-	_ := p.bound_types(windows)!
+	p.validate_for_target(legacy_type_abi(windows))!
+}
+
+pub fn (p &Project) validate_for_target(abi TargetAbi) ! {
+	_ := p.bound_types_for_target(abi)!
 }
 
 // Accept either header-only or already bound libraries; applying identical
@@ -39,6 +43,10 @@ fn (p &Project) validate_bound_types(types &TypeLibrary) ! {
 }
 
 pub fn check_types_for_abi(path &string, declaration &string, windows bool) ! {
+	check_types_for_target(path, declaration, legacy_type_abi(windows))!
+}
+
+pub fn check_types_for_target(path &string, declaration &string, abi TargetAbi) ! {
 	if declaration.len > 65536 { return error('declaration exceeds 64 KiB') }
 	if !declaration.trim_space().ends_with(';') {
 		return error('C declaration must end in a semicolon')
@@ -47,21 +55,29 @@ pub fn check_types_for_abi(path &string, declaration &string, windows bool) ! {
 	combined := previous + '\n' + *declaration + '\n'
 	mut p := Project{ path: path.clone(), types: combined }
 	p.read_annotations()!
-	p.validate(windows)!
+	p.validate_for_target(abi)!
 }
 
 pub fn append_types_for_abi(path &string, declaration &string, windows bool) ! {
-	check_types_for_abi(path, declaration, windows)!
+	append_types_for_target(path, declaration, legacy_type_abi(windows))!
+}
+
+pub fn append_types_for_target(path &string, declaration &string, abi TargetAbi) ! {
+	check_types_for_target(path, declaration, abi)!
 	append_line(os.join_path(*path, 'types.h'), declaration)!
 }
 
 pub fn append_checked(path &string, record &Annotation, windows bool) ! {
+	append_checked_for_target(path, record, legacy_type_abi(windows))!
+}
+
+pub fn append_checked_for_target(path &string, record &Annotation, abi TargetAbi) ! {
 	line := encode_record(record)
 	parsed := parse_record(&line)!
 	mut p := Project{ path: path.clone(), types: read_bounded(os.join_path(*path, 'types.h'), 4 * 1024 * 1024, true)! }
 	p.read_annotations()!
 	p.records << parsed
 	p.record_lines << p.next_line
-	p.validate(windows)!
+	p.validate_for_target(abi)!
 	append_line(os.join_path(*path, 'annotations.jsonl'), &line)!
 }

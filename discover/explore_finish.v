@@ -119,6 +119,7 @@ fn finish_exploration(img &image.Image, ctx &DiscoveryContext, mut f Function, w
 }
 
 fn fill_is_code(img &image.Image, w &WalkState, target u64) bool {
+	if img.arch == .aarch64 { return target < 4 || w.covered.get(target - 4) }
 	if target < 16 { return true }
 	mut address := target
 	for address > target - 16 {

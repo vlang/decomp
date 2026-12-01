@@ -6,7 +6,7 @@ fast-decomp commit `b64727aded1f6bcd60d866de425a349978522f7b`; see `NOTICE.md` f
 their sources and notices.
 
 `builtin(abi)` builds an owned, immutable-after-construction catalogue for SysV
-AMD64, Windows x64, or Darwin ARM64. Lookup borrows the catalogue. Use
+AMD64, Windows x64, Darwin ARM64, ELF AAPCS64, or Windows ARM64. Lookup borrows the catalogue. Use
 `lookup_index` to borrow a prototype directly from `catalogue.prototypes`, or
 `lookup` to obtain an independent clone. Function and data declarations, scalar
 type widths, typedefs, callback types, format/allocator flags, explicit noreturn
@@ -26,6 +26,16 @@ The bundled catalogue contains these distinct `(family, name)` declarations:
 
 Each ABI has the 64 curated constant sets; names unavailable in that ABI are
 excluded when a set is rendered.
+
+ELF AAPCS64 inherits the SysV scalar declarations, library identities, and
+typedefs with the AAPCS64 scalar widths. Windows ARM64 similarly inherits Windows
+declarations and DLL identities with LLP64 scalar widths. These fallbacks do
+not import x86-64 record layouts or constant values. The bundled tables do not
+yet provide ELF AAPCS64 or Windows ARM64 record layouts and constant values;
+record parameters such as Windows `CONTEXT` remain incomplete. Additional
+sources can provide exact `!records aapcs64`, `!constants aapcs64`,
+`!records windows-arm64`, and `!constants windows-arm64` sections. The existing
+Darwin ARM64 catalogue retains its own layouts and constants.
 
 When a container supplies a library identity, that identity selects admissible
 families. Without a library, known ELF version nodes select glibc or the C++

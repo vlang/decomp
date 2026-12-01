@@ -497,8 +497,8 @@ fn remove_dead_values(mut f Function) {
 		}
 		if block.term.cond >= 0 { pending << block.term.cond }
 		if block.term.value >= 0 { pending << block.term.value }
-		if block.term.kind !in [.jump, .branch, .unreachable] && block.register_out.len > 4 && block.register_out[4] >= 0 {
-			pending << block.register_out[4]
+		if block.term.kind !in [.jump, .branch, .unreachable] && block.register_out.len > stack_register(f.abi) && block.register_out[stack_register(f.abi)] >= 0 {
+			pending << block.register_out[stack_register(f.abi)]
 		}
 	}
 	for pending.len > 0 {

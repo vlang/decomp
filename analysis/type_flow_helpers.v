@@ -5,7 +5,7 @@ module analysis
 
 import ir
 
-pub const flow_slots = 8
+pub const flow_slots = 10
 pub const flow_stack_slots = 2
 pub const unknown_element = 0
 pub const unknown_caller_frame = 1
@@ -16,7 +16,7 @@ pub const unknown_call = 5
 pub const unknown_entry = 6
 
 fn type_is_frame(f &ir.Function, value int) bool {
-	return value >= 0 && value < f.insts.len && f.insts[value].op == .entry_reg && f.insts[value].reg == 4
+	return value >= 0 && value < f.insts.len && f.insts[value].op == .entry_reg && f.insts[value].reg == ir.stack_register(f.abi)
 }
 
 fn type_frame_object(f &ir.Function, work &TypeWork, value int) int {
@@ -40,14 +40,18 @@ fn type_candidate(f &ir.Function, mut work TypeWork, value int) int {
 }
 
 fn type_flow_stack_slot(abi ir.Abi, offset i64) int {
-	at := offset - 8 - shadow_bytes(abi)
-	return if at >= 0 && at % 8 == 0 && at / 8 < flow_stack_slots { 6 + int(at / 8) } else { -1 }
+	at := offset - ir.stack_argument_offset(abi)
+	return if at >= 0 && at % 8 == 0 && at / 8 < flow_stack_slots {
+		(if abi.is_arm64() { 8 } else { 6 }) + int(at / 8)
+	} else {
+		-1
+	}
 }
 
 fn type_flow_slot(abi ir.Abi, loc Location) int {
 	if loc.kind == .stack { return type_flow_stack_slot(abi, loc.offset) }
 	slot := argument_slot(abi, loc.reg)
-	return if slot >= 0 && slot < ir.argument_registers(abi).len && slot < 6 { slot } else { -1 }
+	return if slot >= 0 && slot < ir.argument_registers(abi).len && slot < 8 { slot } else { -1 }
 }
 
 struct TypeFrameRange {
@@ -167,7 +171,9 @@ fn type_reaching_store(f &ir.Function, cfg &ir.Cfg, load int, offset i64) TypeRe
 			} else if i.op == .call {
 				site := &f.calls[int(i.imm)]
 				for index, value in site.args {
-					if index < site.arg_regs.len && site.arg_regs[index] == 4 { continue }
+					if index < site.arg_regs.len && site.arg_regs[index] == ir.stack_register(f.abi) {
+						continue
+					}
 					if type_frame_reaches(f, value, lowest, offset) { return TypeReach{} }
 				}
 			}
@@ -183,8 +189,8 @@ fn type_reaching_store(f &ir.Function, cfg &ir.Cfg, load int, offset i64) TypeRe
 fn type_callee_param(work &TypeWork, call CallArguments, slot int) (TypeKind, bool, bool) {
 	for item in work.call_shapes {
 		if item.call == call.call && item.block == call.block {
-			bit := u8(1) << if slot > 7 { 7 } else { slot }
-			return if slot < 6 { item.shape.kind(slot) } else { TypeKind.unknown }, item.shape.points & bit != 0, item.shape.writes & bit != 0
+			bit := u16(1) << if slot > 9 { 9 } else { slot }
+			return if slot < 8 { item.shape.kind(slot) } else { TypeKind.unknown }, item.shape.points & bit != 0, item.shape.writes & bit != 0
 		}
 	}
 	return .unknown, true, true

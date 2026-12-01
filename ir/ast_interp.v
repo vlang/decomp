@@ -103,10 +103,14 @@ fn run_ast(ast &AstProgram, max_steps int, immutable &ConstMemory, mut machine A
 			.return_value {
 				id := statement.value
 				if id >= 0 && !machine.defined[id] { return error('return value is undefined') }
-				if (id >= 0 && machine.poison[id]) || (id < 0 && machine.reg_poison[0]) {
+				if (id >= 0 && machine.poison[id]) || (id < 0 && machine.reg_poison[result_register(ast.function.abi)]) {
 					return error('return consumes an undefined value')
 				}
-				value := if id >= 0 { machine.values[id] } else { machine.registers[0] }
+				value := if id >= 0 {
+					machine.values[id]
+				} else {
+					machine.registers[result_register(ast.function.abi)]
+				}
 				if machine.trace.enabled {
 					machine.trace.events << end_event(&ast.function, statement.block, .return_event, 0, value, &machine.registers, &machine.values, &machine.defined, &machine.poison, &machine.reg_poison)!
 				}
@@ -244,7 +248,7 @@ fn evaluate_statement(f &Function, id int, immutable &ConstMemory, mut state Ast
 			event := call_event(f, site, &state.values, &state.defined, &state.poison, inst.address)!
 			writes := site.written_registers(f.abi)
 			oracle_effect(&event, &writes, &site.clobbers, site.writes_memory, state.options, immutable, &state.initial_memory, mut state.trace, mut state.registers, mut state.reg_poison, mut state.memory)
-			state.values[id] = state.registers[0] & width_mask(inst.bits)
+			state.values[id] = state.registers[result_register(f.abi)] & width_mask(inst.bits)
 			if site.no_return { return error('call does not return') }
 		}
 		.intrinsic {

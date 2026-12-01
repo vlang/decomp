@@ -34,8 +34,30 @@ fn new_context(img &image.Image, options &Options) DiscoveryContext {
 			ctx.hints << CodeRange{ start: s.address, end: s.address + s.size }
 		}
 	}
+	if img.arch == .aarch64 {
+		mut mapping_marks := map[u64]bool{}
+		for symbol in img.symbols {
+			if symbol.name.len < 2 || symbol.name[0] != `$` || symbol.name[1] !in [
+				`d`,
+				`x`,
+			] || (symbol.name.len > 2 && symbol.name[2] != `.`) {
+				continue
+			}
+			mapping_marks[symbol.address] = symbol.name[1] == `d` || mapping_marks[symbol.address]
+		}
+		mut addresses := mapping_marks.keys()
+		addresses.sort()
+		for i, address in addresses {
+			if !mapping_marks[address] { continue }
+			mapping := img.mapping_at(address) or { continue }
+			if !mapping.executable { continue }
+			mut end := mapping.va + mapping.size
+			if i + 1 < addresses.len && addresses[i + 1] < end { end = addresses[i + 1] }
+			ctx.data << CodeRange{ start: address, end: end }
+		}
+	}
 	for h in img.functions {
-		if h.source == 'pdata' { ctx.leaf_unwinding = img.abi == .win64 }
+		if h.source == 'pdata' { ctx.leaf_unwinding = img.abi in [.win64, .windows_arm64] }
 		if h.size > 0 && h.size <= ~u64(0) - h.address {
 			range := CodeRange{ start: h.address, end: h.address + h.size }
 			ctx.hints << range
@@ -94,6 +116,11 @@ fn import_index(img &image.Image, target u64, slot u64) int {
 }
 
 fn follows_fill(img &image.Image, address u64) bool {
+	if img.arch == .aarch64 {
+		if address < 4 || address & 3 != 0 { return false }
+		word := img.read_u32(address - 4) or { return false }
+		return word == 0 || word == 0xd503201f || word & 0xffe0001f == 0xd4200000
+	}
 	if address == 0 || address & 15 != 0 { return false }
 	return (img.read_u8(address - 1) or { u8(0) }) == 0xcc
 }

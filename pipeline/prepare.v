@@ -109,7 +109,7 @@ fn (s &Session) fill_prepared(mut prepared Prepared) {
 	families := s.virtual_slot_families(&prepared)
 	mut demands := result_demands(&s.program, &s.img, &prepared.records, &prepared.prints, &prepared.proven_void, false, &families)
 	demands.extra = []u16{len: prepared.contracts.len}
-	abi := if s.img.abi == .win64 { ir.Abi.win64 } else { ir.Abi.sysv }
+	abi := image_abi(&s.img)
 	for index in 0 .. demands.kinds.len {
 		demands.kinds[index] = new_kind_demands(abi, prepared.contracts[index], demands.kinds[index])
 	}
@@ -177,11 +177,7 @@ fn (s &Session) tail_fixpoint(unit int, mut prepared Prepared) {
 			prepared.fixpoints.passes++
 			address := s.program.functions[index].address
 			analyzed := s.analyze_function(index, &prepared, false, false) or {
-				next[address] = analysis.opaque_contract(if s.img.abi == .win64 {
-					ir.Abi.win64
-				} else {
-					ir.Abi.sysv
-				})
+				next[address] = analysis.opaque_contract(image_abi(&s.img))
 				changed[index] = true
 				continue
 			}
@@ -207,11 +203,7 @@ fn (s &Session) tail_fixpoint(unit int, mut prepared Prepared) {
 	} else {
 		prepared.fixpoints.unconverged++
 		for index in members {
-			prepared.tail_assumptions[s.program.functions[index].address] = analysis.opaque_contract(if s.img.abi == .win64 {
-				ir.Abi.win64
-			} else {
-				ir.Abi.sysv
-			})
+			prepared.tail_assumptions[s.program.functions[index].address] = analysis.opaque_contract(image_abi(&s.img))
 		}
 		prepared.notes << 'tail cycle ${unit} did not converge within 32 rounds; using opaque ABI contracts'
 	}
@@ -328,9 +320,8 @@ fn (s &Session) analyze_function(index int, prepared &Prepared, presentation boo
 	ctx := s.function_context(index, prepared, &f, presentation)
 	apply_call_contracts(mut f, &ctx.interface)
 	before := if verify { f.clone() } else { ir.Function{} }
-	entry_values := {
-		22: u64(0)
-	} // SysV and Win64 require DF clear at function entry.
+	mut entry_values := map[int]u64{}
+	if !f.abi.is_arm64() { entry_values[22] = 0 } // x86 ABIs require DF clear at entry.
 	ir.optimize_with_entry_values(mut f, &s.img, &entry_values)!
 	mut verification := if verify {
 		check_equivalence_with_memory(&before, &f, s.verify_runs, &s.img)!

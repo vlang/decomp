@@ -57,10 +57,10 @@ fn scalar_library_type(cat &libdata.Catalogue, typ &libdata.DataType, records &m
 
 fn place_prototype(abi ir.Abi, name &string, params &[]ScalarParameter, result analysis.ResultShape, result_class analysis.ValueClass, result_type analysis.CType, variadic bool, rule analysis.VariadicRule, rule_parameter int, noreturn bool, identity bool) PlacedPrototype {
 	ints := ir.argument_registers(abi)
-	vec_count := if abi == .win64 { 4 } else { 8 }
+	vec_count := ir.vector_argument_count(abi)
 	mut integer_count := 0
 	mut vector_count := 0
-	mut stack := i64(8 + if abi == .win64 { 32 } else { 0 })
+	mut stack := ir.stack_argument_offset(abi)
 	mut placed := []analysis.ProtoParam{}
 	mut ctypes := []analysis.CType{}
 	mut reads := analysis.RegisterSet{}
@@ -71,27 +71,53 @@ fn place_prototype(abi ir.Abi, name &string, params &[]ScalarParameter, result a
 			integer_count = position + 1
 			vector_count = position + 1
 			if position < 4 {
-				reg = if param.class == .float_ { 70 + 4 * position } else { ints[position] }
+				reg = if param.class == .float_ {
+					ir.vector_register(abi, position)
+				} else {
+					ints[position]
+				}
 			}
-		} else if param.class == .float_ {
-			if vector_count < vec_count { reg = 70 + 4 * vector_count }
+		} else if param.class == .float_ && !(abi == .windows_arm64 && variadic) {
+			if vector_count < vec_count { reg = ir.vector_register(abi, vector_count) }
 			vector_count++
 		} else {
 			if integer_count < ints.len { reg = ints[integer_count] }
 			integer_count++
+		}
+		if reg < 0 && abi == .darwin_arm64 {
+			alignment := i64(if param.bits >= 64 {
+				8
+			} else if param.bits >= 32 {
+				4
+			} else if param.bits >= 16 {
+				2
+			} else {
+				1
+			})
+			stack = (stack + alignment - 1) & ~(alignment - 1)
 		}
 		loc := if reg >= 0 {
 			analysis.Location{ reg: reg }
 		} else {
 			analysis.Location{ kind: .stack, offset: stack }
 		}
-		if reg >= 0 { reads.insert(reg) } else { stack += 8 }
+		if reg >= 0 {
+			reads.insert(reg)
+		} else {
+			stack += if abi == .darwin_arm64 { i64((param.bits + 7) / 8) } else { i64(8) }
+		}
 		placed << analysis.ProtoParam{ loc: loc, bits: param.bits, class: param.class, name: param.name.clone() }
 		ctypes << param.type_
 	}
 	if variadic {
-		for i := integer_count; i < ints.len; i++ { reads.insert(ints[i]) }
-		for i := vector_count; i < vec_count; i++ { reads.insert(70 + 4 * i) }
+		if abi != .darwin_arm64 {
+			for i := integer_count; i < ints.len; i++ { reads.insert(ints[i]) }
+			if abi != .windows_arm64 {
+				for i := vector_count; i < vec_count; i++ {
+					reads.insert(ir.vector_register(abi, i))
+				}
+			}
+		}
 		if abi == .sysv { reads.insert(0) }
 	}
 	defaults := analysis.opaque_contract(abi)
@@ -110,8 +136,10 @@ fn place_prototype(abi ir.Abi, name &string, params &[]ScalarParameter, result a
 			variadic:       variadic
 			rule:           rule
 			rule_parameter: rule_parameter
-			flags_mask:     if abi == .win64 {
+			flags_mask:     if abi in [.win64, .windows_arm64] {
 				u64(0x100)
+			} else if abi == .darwin_arm64 {
+				u64(0x200)
 			} else {
 				u64(0x40 | 0x410000)
 			}
@@ -153,7 +181,11 @@ fn library_prototype(cat &libdata.Catalogue, proto &libdata.Prototype, records &
 		class, bits, ctype := scalar_library_type(cat, &proto.return_type, records)?
 		result = analysis.ResultShape{
 			kind:     .value
-			reg:      if class == .float_ { 70 } else { 0 }
+			reg:      if class == .float_ {
+				ir.vector_result_register(abi)
+			} else {
+				ir.result_register(abi)
+			}
 			bits:     bits
 			evidence: if identity {
 				analysis.Evidence.proven
@@ -207,7 +239,7 @@ fn (s &Session) analysis_inputs() !AnalysisInputs {
 
 fn (s &Session) fill_analysis_inputs(mut inputs AnalysisInputs) ! {
 	for index, function in s.program.functions { inputs.function_indices[function.address] = index }
-	abi := if s.img.abi == .win64 { ir.Abi.win64 } else { ir.Abi.sysv }
+	abi := image_abi(&s.img)
 	// Project record IDs remain the first IDs, followed by the library records
 	// that selected prototypes actually reference. Both use one type-tag arena.
 	for record in s.types.records {

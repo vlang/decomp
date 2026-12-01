@@ -7,15 +7,15 @@ import image
 import x86
 
 struct SourceConvention {
-	registers      [6]int
+	registers      [8]int
 	register_count int
 	first_stack    int
-	volatile       u16
+	clobbers       x86.RegSet
 }
 
 struct SourceState {
 mut:
-	regs  [16]SourceArg
+	regs  [x86.num_roots]SourceArg
 	stack [12]SourceArg
 }
 
@@ -119,6 +119,7 @@ fn source_absolute_addresses(img &image.Image) bool {
 
 fn source_references_path(img &image.Image, start u64, end u64, paths &[]SourceRange, absolute bool) bool {
 	if paths.len == 0 || end <= start { return false }
+	if img.arch == .aarch64 { return source_arm64_references(img, start, end, paths) }
 	span := img.file_span(start) or { return false }
 	len := int(math.min(u64(span.size), end - start))
 	for offset in 0 .. len {
@@ -153,10 +154,12 @@ fn source_candidates(img &image.Image, program &discover.Program, paths &[]Sourc
 }
 
 fn source_walk(img &image.Image, program &discover.Program, paths &[]SourceRange, index &SourceCallIndex, candidates &[]int) []SourceSite {
-	conv := if img.abi == .win64 {
-		SourceConvention{ registers: [1, 2, 8, 9, 0, 0]!, register_count: 4, first_stack: 4, volatile: 0x0f07 }
+	conv := if img.arch == .aarch64 {
+		SourceConvention{ registers: [134, 135, 136, 137, 138, 139, 140, 141]!, register_count: 8, clobbers: class_convention(img).clobbers }
+	} else if img.abi == .win64 {
+		SourceConvention{ registers: [1, 2, 8, 9, 0, 0, 0, 0]!, register_count: 4, first_stack: 4, clobbers: x86.RegSet{ lo: 0x0f07 } }
 	} else {
-		SourceConvention{ registers: [7, 6, 2, 1, 8, 9]!, register_count: 6, volatile: 0x0fc7 }
+		SourceConvention{ registers: [7, 6, 2, 1, 8, 9, 0, 0]!, register_count: 6, clobbers: x86.RegSet{ lo: 0x0fc7 } }
 	}
 	absolute := source_absolute_addresses(img)
 	mut sites := []SourceSite{}
@@ -250,7 +253,7 @@ fn source_operand(img &image.Image, state &SourceState, ins &x86.Instruction, op
 	if op.kind == .imm { return source_immediate(img, ins, op.immediate, absolute) }
 	if op.kind != .reg || !op.reg.is_gpr() { return SourceArg{} }
 	root := op.reg.root()
-	if root < 0 || root >= 16 { return SourceArg{} }
+	if root < 0 || root >= x86.num_roots { return SourceArg{} }
 	value := state.regs[root]
 	if op.reg.width() == 64 { return value }
 	if op.reg.width() == 32 {
@@ -261,7 +264,7 @@ fn source_operand(img &image.Image, state &SourceState, ins &x86.Instruction, op
 }
 
 fn source_stack_slot(memory &x86.Memory) ?int {
-	if memory.base != .rsp || memory.index != .none || memory.displacement < 0 || memory.displacement >= 96 || memory.displacement % 8 != 0 {
+	if memory.base !in [.rsp, .arm_sp] || memory.index != .none || memory.writeback || memory.displacement < 0 || memory.displacement >= 96 || memory.displacement % 8 != 0 {
 		return none
 	}
 	return int(memory.displacement / 8)
@@ -291,12 +294,16 @@ fn source_record(function int, ins &x86.Instruction, tail bool, paths &[]SourceR
 fn source_step(img &image.Image, function int, ins &x86.Instruction, last bool, paths &[]SourceRange, index &SourceCallIndex, conv SourceConvention, absolute bool, mut state SourceState, mut sites []SourceSite) {
 	if ins.flow in [.call, .indirect_call] {
 		source_record(function, ins, false, paths, index, conv, &state, mut sites)
-		for r in 0 .. 16 { if conv.volatile & (u16(1) << r) != 0 { state.regs[r] = SourceArg{} } }
+		for r in 0 .. x86.num_roots { if conv.clobbers.contains(r) { state.regs[r] = SourceArg{} } }
 		state.stack = [12]SourceArg{}
 		return
 	}
 	if ins.flow in [.jump, .indirect_jump] {
 		if last { source_record(function, ins, true, paths, index, conv, &state, mut sites) }
+		return
+	}
+	if ins.is_arm64 {
+		source_arm64_step(img, ins, absolute, mut state)
 		return
 	}
 	if ins.visible_count >= 2 && ins.operands.len >= 2 {
@@ -315,7 +322,7 @@ fn source_step(img &image.Image, function int, ins &x86.Instruction, last bool, 
 		}
 		if ins.visible_count == 2 && dst.kind == .reg && dst.reg.is_gpr() {
 			d := dst.reg.root()
-			if d < 0 || d >= 16 {
+			if d < 0 || d >= x86.num_roots {
 				source_clobber(ins, mut state)
 				return
 			}
@@ -367,14 +374,14 @@ fn source_step(img &image.Image, function int, ins &x86.Instruction, last bool, 
 }
 
 fn source_clobber(ins &x86.Instruction, mut state SourceState) {
-	for root in 0 .. 16 {
+	for root in 0 .. x86.num_roots {
 		if !ins.write_regs.contains(root) { continue }
 		state.regs[root] = SourceArg{}
-		if root == 4 { state.stack = [12]SourceArg{} }
+		if root in [4, 165] { state.stack = [12]SourceArg{} }
 	}
 	for operand in ins.operands {
 		if operand.kind != .memory || (!operand.write && !operand.conditional_write) { continue }
-		if operand.mem.base == .rsp && operand.mem.index == .none {
+		if operand.mem.base in [.rsp, .arm_sp] && operand.mem.index == .none {
 			disp := operand.mem.displacement
 			if disp < 0 || disp >= 96 { continue }
 			first := int(disp / 8)

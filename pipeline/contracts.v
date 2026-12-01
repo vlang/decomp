@@ -58,10 +58,14 @@ fn contract_registers(prototype &libdata.Prototype, abi ir.Abi) ?[]int {
 		if param.typ.kind == .integer && param.typ.bits > 64 { return none }
 		if abi == .win64 {
 			if index >= integer_args.len { return none }
-			result << if param.typ.kind == .floating { 70 + 4 * index } else { integer_args[index] }
+			result << if param.typ.kind == .floating {
+				ir.vector_register(abi, index)
+			} else {
+				integer_args[index]
+			}
 		} else if param.typ.kind == .floating {
 			if float_index >= 8 { return none }
-			result << 70 + 4 * float_index
+			result << ir.vector_register(abi, float_index)
 			float_index++
 		} else {
 			if integer_index >= integer_args.len { return none }

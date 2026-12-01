@@ -6,6 +6,7 @@ import discover
 import image
 import project
 import x86
+import arm64
 
 fn annotation_owner(img &image.Image, program &discover.Program, subject &project.Subject, has_name bool) !int {
 	if subject.kind in [.func, .param, .frame] {
@@ -47,8 +48,8 @@ fn fingerprint_word(before u64, word u64) u64 {
 
 fn address_like(value u64) bool { return value >= 0x10000 && u64(0) - value >= 0x10000 }
 
-// The hash is relocation independent. Its opcode vocabulary is the pinned
-// Zydis model, so it is stable across links but not byte-identical to iced's hash.
+// The hash normalizes decoded relocation fields. AMD64 uses the pinned Zydis
+// model; ARM64 also retains opcode/arrangement bits and proven low-12 partners.
 pub fn function_fingerprint(function &discover.Function) (string, u64) {
 	mut hash := u64(0xcbf29ce484222325)
 	mut size := u64(0)
@@ -66,23 +67,44 @@ pub fn function_fingerprint(function &discover.Function) (string, u64) {
 	})
 	mut previous := u64(0)
 	mut have_previous := false
+	mut block_entries := map[u64]bool{}
+	for block in function.blocks { block_entries[block.address] = true }
+	for ins in function.instructions {
+		if ins.has_target && ins.flow in [.jump, .conditional_jump] {
+			block_entries[ins.target] = true
+		}
+	}
+	mut addresses := arm64.AddressTracker{}
 	for id in order {
 		ins := &function.instructions[id]
 		if have_previous && ins.address == previous { continue }
 		previous = ins.address
 		have_previous = true
+		if ins.is_arm64 && ins.address in block_entries { addresses.reset() }
+		relocation := if ins.is_arm64 {
+			addresses.observe(ins)
+		} else {
+			arm64.AddressRelocation{}
+		}
 		size += u64(ins.length)
 		for byte in ins.mnemonic.bytes() { hash = (hash ^ u64(byte)) * u64(0x100000001b3) }
 		hash = fingerprint_word(hash, u64(ins.encoding))
 		hash = fingerprint_word(hash, u64(ins.operand_width) | (u64(ins.address_width) << 16))
 		hash = fingerprint_word(hash, u64(ins.rep) | (u64(ins.repne) << 1) | (u64(ins.locked) << 2))
 		hash = fingerprint_word(hash, u64(ins.operands.len))
-		for operand in ins.operands {
+		if ins.is_arm64 {
+			hash = fingerprint_word(hash, u64(ins.arm_condition + 1) | (u64(ins.sets_flags) << 8))
+			hash = fingerprint_word(hash, u64(arm64.semantic_opcode(ins)))
+		}
+		for index, operand in ins.operands {
 			hash = fingerprint_word(hash, u64(operand.kind) | (u64(operand.width) << 8))
+			if ins.is_arm64 {
+				hash = fingerprint_word(hash, u64(operand.shift_kind) | (u64(operand.shift) << 8) | (u64(operand.extend) << 16))
+			}
 			match operand.kind {
 				.reg { hash = fingerprint_word(hash, u64(operand.reg)) }
 				.imm, .pointer {
-					hash = fingerprint_word(hash, if operand.is_relative || address_like(operand.immediate) {
+					hash = fingerprint_word(hash, if index == relocation.operand || operand.is_relative || address_like(operand.immediate) {
 						u64(0)
 					} else {
 						operand.immediate
@@ -92,7 +114,14 @@ pub fn function_fingerprint(function &discover.Function) (string, u64) {
 					mem := operand.mem
 					hash = fingerprint_word(hash, u64(mem.base) | (u64(mem.index) << 16) | (u64(mem.segment) << 32))
 					hash = fingerprint_word(hash, u64(mem.scale))
-					masked := mem.base in [x86.Register.rip, .eip, .none] || address_like(u64(mem.displacement))
+					if ins.is_arm64 {
+						hash = fingerprint_word(hash, u64(mem.writeback) | (u64(mem.post_index) << 1) | (u64(mem.index_shift) << 8) | (u64(mem.index_extend) << 16))
+					}
+					masked := index == relocation.operand || mem.base in [
+						x86.Register.rip,
+						.eip,
+						.none,
+					] || address_like(u64(mem.displacement))
 					hash = fingerprint_word(hash, if masked {
 						u64(0)
 					} else {

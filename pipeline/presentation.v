@@ -219,7 +219,7 @@ fn call_hint(f &ir.Function, call &analysis.CallArguments, prepared &Prepared) (
 	}
 	if index := prepared.inputs.function_indices[target] {
 		contract := prepared.contracts[index]
-		if !contract.known { return ir.TypeHint{ bits: 64 }, 0 }
+		if !contract.known { return ir.TypeHint{ bits: 64 }, ir.result_register(f.abi) }
 		kind := if contract.result.kind == .void_ {
 			ir.HintKind.void_
 		} else if contract.types.result == .float_ {
@@ -231,8 +231,15 @@ fn call_hint(f &ir.Function, call &analysis.CallArguments, prepared &Prepared) (
 		}
 		return ir.TypeHint{ kind: kind, bits: contract.result.bits, signed: contract.types.result_signed }, contract.result.reg
 	}
-	reg := if call.results[0] >= 0 { call.results[0] } else { 0 }
-	return ir.TypeHint{ kind: if reg == 70 { ir.HintKind.float_ } else { ir.HintKind.bits }, bits: 64 }, reg
+	reg := if call.results[0] >= 0 { call.results[0] } else { ir.result_register(f.abi) }
+	return ir.TypeHint{
+		kind: if ir.is_vector_register(reg) {
+			ir.HintKind.float_
+		} else {
+			ir.HintKind.bits
+		}
+		bits: 64
+	}, reg
 }
 
 fn call_argument_hint(f &ir.Function, call &analysis.CallArguments, arg &analysis.Argument, shown &ir.Presentation, prepared &Prepared) ir.TypeHint {

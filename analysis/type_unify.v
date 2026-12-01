@@ -258,7 +258,7 @@ pub fn unify_types_classes(records &[]TypeRecord, shapes &map[u64]TypeShape, cla
 
 fn unify_shape_tag(shape TypeShape, slot int) u64 {
 	if slot == type_result_slot { return shape.result_tag }
-	return if slot >= 0 && slot < 6 { shape.tags[slot] } else { u64(0) }
+	return if slot >= 0 && slot < 8 { shape.tags[slot] } else { u64(0) }
 }
 
 fn build_type_table(records &[]TypeRecord, shapes &map[u64]TypeShape, class_sizes &map[int]u32, mut table TypeTable) {

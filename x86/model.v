@@ -31,6 +31,26 @@ pub enum Encoding {
 	mvex
 }
 
+pub enum ShiftKind {
+	none
+	lsl
+	lsr
+	asr
+	ror
+}
+
+pub enum ExtendKind {
+	none
+	uxtb
+	uxth
+	uxtw
+	uxtx
+	sxtb
+	sxth
+	sxtw
+	sxtx
+}
+
 pub struct Memory {
 pub:
 	segment      Register
@@ -45,6 +65,11 @@ pub:
 	has_constant_offset bool
 	address_width       int
 	address_only        bool
+	// AArch64 address update and register-offset semantics.
+	writeback    bool
+	post_index   bool
+	index_shift  int
+	index_extend ExtendKind
 }
 
 pub struct Operand {
@@ -61,11 +86,20 @@ pub:
 	conditional_read  bool
 	conditional_write bool
 	visible           bool
+	shift_kind        ShiftKind
+	shift             int
+	extend            ExtendKind
 }
 
 // Instruction owns its textual representation and operands. Analysis borrows it with &Instruction.
 pub struct Instruction implements IClone {
 pub:
+	// Common instruction transport; architecture-specific metadata is explicit.
+	is_arm64        bool
+	arm_unknown     bool
+	word            u32
+	arm_condition   int = -1
+	sets_flags      bool
 	address         u64
 	length          int
 	mnemonic        string

@@ -88,7 +88,7 @@ fn present_call_results(f &ir.Function, cfg &ir.Cfg, ctx &InterfaceContext, mark
 			continue
 		}
 		callee := callee_view(ctx, call.address, call.target)
-		mut candidates := [0, 70]
+		mut candidates := [ir.result_register(f.abi), ir.vector_result_register(f.abi)]
 		if callee.kind != .unknown && !callee.opaque {
 			candidates.clear()
 			if callee.contract.result.kind == .value { candidates << callee.contract.result.reg }
@@ -107,7 +107,7 @@ fn present_call_results(f &ir.Function, cfg &ir.Cfg, ctx &InterfaceContext, mark
 			} else if returned {
 				out.calls[index].forwards_result = true
 			}
-			if reg in [0, 70] {
+			if reg in [ir.result_register(f.abi), ir.vector_result_register(f.abi)] {
 				level := if semantic && marks.marked(id, relevant_semantic) && direct[id] != 0 {
 					ResultUse.semantic
 				} else if semantic {
@@ -117,7 +117,7 @@ fn present_call_results(f &ir.Function, cfg &ir.Cfg, ctx &InterfaceContext, mark
 				} else {
 					ResultUse.none_
 				}
-				position := if reg == 0 { 0 } else { 1 }
+				position := if reg == ir.result_register(f.abi) { 0 } else { 1 }
 				if int(level) > int(out.calls[index].result_use[position]) {
 					out.calls[index].result_use[position] = level
 				}
@@ -144,7 +144,7 @@ fn parameter_computation(f &ir.Function, value int, params RegisterSet) bool {
 		if id < 0 || steps > 32 || pending.len > 16 { return false }
 		i := f.insts[id]
 		if i.op == .entry_reg {
-			if i.reg != 4 && !params.contains(i.reg) { return false }
+			if i.reg != ir.stack_register(f.abi) && !params.contains(i.reg) { return false }
 		} else if i.op in [.constant, .load] || projection_call(f, id) >= 0 {
 			continue
 		} else if f.instruction_is_pure(id) && i.op != .phi {
@@ -215,7 +215,7 @@ fn tail_calls_pass_parameters(f &ir.Function, mut out FunctionInterface) {
 		mut position_regs := ints.clone()
 		mut top := -1
 		for pos, reg in ints {
-			vector := 70 + 4 * pos
+			vector := ir.vector_register(f.abi, pos)
 			if f.abi == .win64 && !tail_own_parameter(f, &out, call.block, reg) && tail_own_parameter(f, &out, call.block, vector) {
 				position_regs[pos] = vector
 			}
@@ -296,7 +296,7 @@ pub fn analyze_interface(mut f ir.Function, frame &FrameInfo, ctx &InterfaceCont
 	mut sound := relevance_for(&f)
 	reads, widths := sound_relevance(&f, &cfg, ctx, frame, &exits, mut sound)
 	mut bytes := i64(0)
-	first := 8 + shadow_bytes(f.abi)
+	first := ir.stack_argument_offset(f.abi)
 	for input in frame.inputs {
 		if input.offset >= first && input.offset + input.size - first > bytes {
 			bytes = input.offset + input.size - first
@@ -382,7 +382,7 @@ pub fn analyze_interface(mut f ir.Function, frame &FrameInfo, ctx &InterfaceCont
 		t := f.blocks[block].term
 		if t.kind == .ret {
 			for reg, value in f.blocks[block].register_out {
-				if value >= 0 && reg != 4 && !facts.contract.writes.contains(reg) {
+				if value >= 0 && reg != ir.stack_register(f.abi) && !facts.contract.writes.contains(reg) {
 					f.blocks[block].register_out[reg] = -1
 					facts.stats.return_operands_removed++
 				}
@@ -392,7 +392,7 @@ pub fn analyze_interface(mut f ir.Function, frame &FrameInfo, ctx &InterfaceCont
 			if callee.kind != .summary || callee.opaque { continue }
 			gone := callee.contract.writes.union(callee.contract.clobbers).union(callee.contract.params.registers(f.abi)).difference(callee.contract.reads)
 			for reg, value in f.blocks[block].register_out {
-				if value >= 0 && reg != 4 && gone.contains(reg) {
+				if value >= 0 && reg != ir.stack_register(f.abi) && gone.contains(reg) {
 					f.blocks[block].register_out[reg] = -1
 					facts.stats.tail_operands_removed++
 				}

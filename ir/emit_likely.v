@@ -29,7 +29,7 @@ fn likely_frame_address(f &Function, value int) bool {
 	for _ in 0 .. 32 {
 		if at < 0 || at >= f.insts.len { return false }
 		inst := f.insts[at]
-		if inst.op in [.entry_reg, .get_reg] { return inst.reg == 4 }
+		if inst.op in [.entry_reg, .get_reg] { return inst.reg == stack_register(f.abi) }
 		if inst.op in [.copy, .zext] {
 			at = inst.a
 			continue
@@ -60,7 +60,7 @@ fn proven_call(f &Function, key int, shown &PresentedCall) PresentedCall {
 	mut args := []PresentedArgument{}
 	if shown.likely || shown.open {
 		ints := argument_registers(f.abi)
-		vectors := []int{len: if f.abi == .win64 { 4 } else { 8 }, init: 70 + 4 * index}
+		vectors := []int{len: vector_argument_count(f.abi), init: vector_register(f.abi, index)}
 		for index, value in site.args {
 			if index >= site.arg_regs.len { continue }
 			reg := site.arg_regs[index]
@@ -117,8 +117,8 @@ fn fill_proven_presentation(f &Function, shown &Presentation, mut result Present
 	}
 	if shown.result_likely {
 		result.result = TypeHint{ bits: 64 }
-		result.result_reg = 0
-		result.result_regs = [0, 70]
+		result.result_reg = result_register(f.abi)
+		result.result_regs = [result_register(f.abi), vector_result_register(f.abi)]
 		result.result_likely = false
 	}
 }
@@ -243,7 +243,7 @@ fn likely_decisions(f &Function, shown &Presentation) LikelyCheck {
 		mut starts := []int{}
 		for block in f.blocks {
 			if block.term.kind != .ret { continue }
-			for reg in [0, 70] {
+			for reg in [result_register(f.abi), vector_result_register(f.abi)] {
 				if reg < block.register_out.len && block.register_out[reg] >= 0 {
 					starts << block.register_out[reg]
 				}

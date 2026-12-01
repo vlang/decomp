@@ -344,3 +344,105 @@ fn test_intrinsic_stack_address_operands_prevent_private_slot_promotion() {
 		assert frame.stats.stores_removed == 0 && frame.stats.loads_replaced == 0
 	}
 }
+
+fn arm_frame_return(mut f ir.Function, sp int, value int) {
+	f.append(0, ir.Inst{ op: .set_reg, reg: ir.stack_register(f.abi), a: sp })
+	f.append(0, ir.Inst{ op: .set_reg, reg: ir.result_register(f.abi), a: value })
+	f.set_term(0, ir.Term{ kind: .ret, value: value })
+}
+
+fn test_arm64_frame_recovers_adjacent_narrow_stack_arguments() {
+	for abi in [ir.Abi.aapcs64, .darwin_arm64, .windows_arm64] {
+		for size in [1, 4] {
+			mut f := frame_function('packed_arguments', abi)
+			sp := f.append(0, ir.Inst{ op: .get_reg, reg: ir.stack_register(abi) })
+			call_sp := foffset(mut f, 0, sp, -32)
+			second_address := foffset(mut f, 0, call_sp, size)
+			first := f.append(0, ir.Inst{ op: .constant, bits: size * 8, imm: 17 })
+			second := f.append(0, ir.Inst{ op: .constant, bits: size * 8, imm: 29 })
+			f.append(0, ir.Inst{ op: .store, bits: size * 8, a: call_sp, b: first })
+			f.append(0, ir.Inst{ op: .store, bits: size * 8, a: second_address, b: second })
+			f.append(0, ir.Inst{ op: .set_reg, reg: ir.stack_register(abi), a: call_sp })
+			site := f.add_call(ir.CallSite{ target: 0x2000, writes: [ir.result_register(abi)] })
+			result := f.append(0, ir.Inst{ op: .call, imm: u64(site) })
+			arm_frame_return(mut f, sp, result)
+			before := f.clone()
+			frame := analyze_stack(mut f, &StackContext{})!
+			assert frame.calls.len == 1 && frame.calls[0].args_len == 2
+			assert frame.calls[0].sp_known && frame.calls[0].sp == -32
+			assert frame.calls[0].written == 1
+			assert frame.stack_args.len == 2
+			for index, arg in frame.stack_args {
+				assert arg.offset == -32 + index * size
+				assert arg.size == size && arg.only_argument
+				assert f.insts[arg.value].imm == if index == 0 { u64(17) } else { u64(29) }
+				assert f.insts[arg.store].op == .store
+			}
+			assert frame.balanced
+			checked := check_frame(&before, &f, &frame, &FrameCheckOptions{ runs: 4 })!
+			assert checked.runs == 4 && checked.unsupported_runs == 0
+		}
+	}
+}
+
+fn test_arm64_frame_rejects_partially_overwritten_wide_argument() {
+	mut f := frame_function('overlapping_arguments', .darwin_arm64)
+	sp := f.append(0, ir.Inst{ op: .get_reg, reg: ir.stack_register(f.abi) })
+	call_sp := foffset(mut f, 0, sp, -32)
+	second_address := foffset(mut f, 0, call_sp, 1)
+	wide := fconstant(mut f, 0, 0x123456789abcdef0)
+	byte := f.append(0, ir.Inst{ op: .constant, bits: 8, imm: 99 })
+	f.append(0, ir.Inst{ op: .store, a: call_sp, b: wide })
+	f.append(0, ir.Inst{ op: .store, bits: 8, a: second_address, b: byte })
+	f.append(0, ir.Inst{ op: .set_reg, reg: ir.stack_register(f.abi), a: call_sp })
+	site := f.add_call(ir.CallSite{ target: 0x2000, writes: [ir.result_register(f.abi)] })
+	result := f.append(0, ir.Inst{ op: .call, imm: u64(site) })
+	arm_frame_return(mut f, sp, result)
+	frame := analyze_stack(mut f, &StackContext{})!
+	assert frame.calls.len == 1 && frame.calls[0].args_len == 1
+	assert frame.stack_args.len == 1
+	assert frame.stack_args[0].offset == -31 && frame.stack_args[0].size == 1
+	assert f.insts[frame.stack_args[0].value].imm == 99
+	assert frame.slots[frame.slot_at(-32)].reason == .shape
+}
+
+fn test_arm64_frame_recovers_packed_arguments_relative_to_dynamic_sp() {
+	mut f := frame_function('dynamic_packed_arguments', .darwin_arm64)
+	sp := f.append(0, ir.Inst{ op: .get_reg, reg: ir.stack_register(f.abi) })
+	count := f.append(0, ir.Inst{ op: .get_reg, reg: ir.result_register(f.abi) })
+	call_sp := f.append(0, ir.Inst{ op: .sub, a: sp, b: count })
+	second_address := foffset(mut f, 0, call_sp, 1)
+	first := f.append(0, ir.Inst{ op: .constant, bits: 8, imm: 17 })
+	second := f.append(0, ir.Inst{ op: .constant, bits: 8, imm: 29 })
+	f.append(0, ir.Inst{ op: .store, bits: 8, a: call_sp, b: first })
+	f.append(0, ir.Inst{ op: .store, bits: 8, a: second_address, b: second })
+	f.append(0, ir.Inst{ op: .set_reg, reg: ir.stack_register(f.abi), a: call_sp })
+	site := f.add_call(ir.CallSite{ target: 0x2000, writes: [ir.result_register(f.abi)] })
+	result := f.append(0, ir.Inst{ op: .call, imm: u64(site) })
+	arm_frame_return(mut f, sp, result)
+	frame := analyze_stack(mut f, &StackContext{})!
+	assert frame.dynamic
+	assert frame.calls.len == 1 && !frame.calls[0].sp_known && frame.calls[0].relative
+	assert frame.stack_args.len == 2
+	for index, arg in frame.stack_args {
+		assert arg.offset == index && arg.size == 1 && !arg.only_argument
+	}
+}
+
+fn test_arm64_frame_recovers_packed_tail_call_arguments() {
+	mut f := frame_function('packed_tail_arguments', .darwin_arm64)
+	sp := f.append(0, ir.Inst{ op: .get_reg, reg: ir.stack_register(f.abi) })
+	second_address := foffset(mut f, 0, sp, 1)
+	first := f.append(0, ir.Inst{ op: .constant, bits: 8, imm: 17 })
+	second := f.append(0, ir.Inst{ op: .constant, bits: 8, imm: 29 })
+	f.append(0, ir.Inst{ op: .store, bits: 8, a: sp, b: first })
+	f.append(0, ir.Inst{ op: .store, bits: 8, a: second_address, b: second })
+	f.set_term(0, ir.Term{ kind: .tail_call, target_address: 0x2000 })
+	frame := analyze_stack(mut f, &StackContext{})!
+	assert frame.tail_calls.len == 1 && frame.tail_calls[0].args_len == 2
+	assert frame.calls.len == 0 && frame.stack_args.len == 2
+	assert frame.tail_calls[0].sp == 0 && frame.balanced
+	for index, arg in frame.stack_args {
+		assert arg.offset == index && arg.size == 1
+	}
+}

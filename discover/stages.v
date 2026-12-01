@@ -21,7 +21,7 @@ fn (mut d DiscoveryDriver) freeze() {
 }
 
 fn (d &DiscoveryDriver) open_candidate(img &image.Image, address u64) bool {
-	if !img.is_executable(address) || address in d.ctx.entries || d.ctx.frozen.get(address) || d.junk.get(address) {
+	if (img.arch == .aarch64 && address & 3 != 0) || !img.is_executable(address) || address in d.ctx.entries || d.ctx.frozen.get(address) || d.junk.get(address) {
 		return false
 	}
 	if _ := range_at(&d.ctx.data, address) { return false }
@@ -30,6 +30,7 @@ fn (d &DiscoveryDriver) open_candidate(img &image.Image, address u64) bool {
 }
 
 fn (d &DiscoveryDriver) plausible_start(img &image.Image, address u64) bool {
+	if img.arch == .aarch64 { return address & 3 == 0 }
 	if img.pointers.len > 0 || address & 15 == 0 || address == 0 || !img.is_executable(address - 1) {
 		return true
 	}
@@ -104,8 +105,13 @@ fn (mut d DiscoveryDriver) gap_stage(img &image.Image, options &Options) {
 		gaps := d.gaps()
 		mut accepted := []u64{}
 		for gap in gaps {
+			step := if img.arch == .aarch64 { u64(4) } else { u64(1) }
 			mut at := gap.start
 			for at < gap.end {
+				if img.arch == .aarch64 && at & 3 != 0 {
+					at += 4 - (at & 3)
+					continue
+				}
 				if d.ctx.frozen.get(at) {
 					at = d.ctx.frozen.next(at, gap.end, false) or { gap.end }
 					continue
@@ -119,7 +125,7 @@ fn (mut d DiscoveryDriver) gap_stage(img &image.Image, options &Options) {
 					continue
 				}
 				if d.junk.get(at) || d.dead.get(at) {
-					at++
+					at += step
 					continue
 				}
 				padding := padding_len(img, at, gap.end)
@@ -138,7 +144,7 @@ fn (mut d DiscoveryDriver) gap_stage(img &image.Image, options &Options) {
 					}
 					if !dead { accepted << at }
 				} else {
-					mut skip := at + 1
+					mut skip := at + step
 					if probe.blocks.len > 0 && probe.blocks[0].address == at && probe.blocks[0].end_address > skip {
 						skip = probe.blocks[0].end_address
 					}

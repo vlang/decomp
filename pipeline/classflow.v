@@ -95,7 +95,7 @@ struct FlowLocalRec {
 	slots         u32
 	virtual_calls int
 mut:
-	params u8
+	params u16
 }
 
 struct FlowFactRec {
@@ -265,7 +265,7 @@ fn flow_records(facts &[]analysis.TypeFacts, ctx &ClassFlowContext) []FlowRecord
 				records[index].sinks << item
 			}
 			if fact.kind == .parameter && local >= 0 && records[index].locals[local].class_id < 0 {
-				records[index].locals[local].params |= u8(1) << fact.slot
+				records[index].locals[local].params |= u16(1) << fact.slot
 			}
 			if fact.kind in [.return_, .forward] { records[index].returns = true }
 			if fact.kind in [.frame_store, .frame_store_other, .argument_frame] {
@@ -317,8 +317,8 @@ fn flow_derefs(records &[]FlowRecord) [][]FlowDeref {
 			if fact.kind !in [.load, .store, .store_other] || fact.object < 0 || fact.offset < 0 || fact.offset > 0xffffffff {
 				continue
 			}
-			for slot in 0 .. 8 {
-				if r.locals[fact.object].params & (u8(1) << slot) != 0 {
+			for slot in 0 .. analysis.flow_slots {
+				if r.locals[fact.object].params & (u16(1) << slot) != 0 {
 					result[f] << FlowDeref{slot, u32(fact.offset)}
 				}
 			}
@@ -337,8 +337,8 @@ fn flow_derefs(records &[]FlowRecord) [][]FlowDeref {
 				from := result[fact.callee].clone()
 				for item in from {
 					if item.slot != fact.slot { continue }
-					for slot in 0 .. 8 {
-						if r.locals[fact.local].params & (u8(1) << slot) != 0 {
+					for slot in 0 .. analysis.flow_slots {
+						if r.locals[fact.local].params & (u16(1) << slot) != 0 {
 							result[f] << FlowDeref{slot, item.offset + u32(fact.offset)}
 						}
 					}
@@ -388,8 +388,8 @@ fn (mut state ClassFlowState) object_read(ctx &ClassFlowContext, f int, r &FlowR
 			state.stats.beyond++
 		}
 	}
-	for slot in 0 .. 8 {
-		if r.locals[local].params & (u8(1) << slot) == 0 { continue }
+	for slot in 0 .. analysis.flow_slots {
+		if r.locals[local].params & (u16(1) << slot) == 0 { continue }
 		if f < ctx.known_callers.len && ctx.known_callers[f] {
 			value = flow_join(ctx, value, state.read(FlowCell{ kind: 4, owner: f, slot: slot, offset: offset }))
 		}
@@ -405,8 +405,8 @@ fn (mut state ClassFlowState) object_write(ctx &ClassFlowContext, f int, r &Flow
 			state.write(ctx, FlowCell{ kind: 2, owner: owner, offset: offset }, value)
 		}
 	}
-	for slot in 0 .. 8 {
-		if r.locals[local].params & (u8(1) << slot) != 0 {
+	for slot in 0 .. analysis.flow_slots {
+		if r.locals[local].params & (u16(1) << slot) != 0 {
 			state.write(ctx, FlowCell{ kind: 5, owner: f, slot: slot, offset: offset }, value)
 		}
 	}

@@ -133,7 +133,11 @@ pub fn (p &Project) bind_fields(types &TypeLibrary) !TypeLibrary {
 // bound_types parses declarations, applies field assertions, and checks the
 // remaining effective signatures and scalar/object types against that library.
 pub fn (p &Project) bound_types(windows bool) !TypeLibrary {
-	base := parse_types(&p.types, windows)!
+	return p.bound_types_for_target(legacy_type_abi(windows))
+}
+
+pub fn (p &Project) bound_types_for_target(abi TargetAbi) !TypeLibrary {
+	base := parse_types_for_target(&p.types, abi)!
 	bound := p.bind_fields(&base)!
 	p.validate_bound_types(&bound)!
 	return bound

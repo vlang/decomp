@@ -101,17 +101,13 @@ pub fn open(path &string, options &Options) !Session {
 	} else {
 		'${*path}.fdproj'
 	}
-	library := if img.format == .macho {
+	library := if img.format == .macho && img.arch == .x86_64 {
 		libdata.Catalogue{ abi: .sysv_amd64 }
 	} else {
-		libdata.builtin(if img.abi == .win64 { libdata.Abi.win64 } else { libdata.Abi.sysv_amd64 })!
+		libdata.builtin(image_library_abi(&img))!
 	}
 	runtime := runtime_evidence(&img, &library)
-	mut program := if img.arch == .x86_64 {
-		discover.discover(&img, &discover.Options{ gap_scan: options.gap_scan, extra_entries: options.extra_entries.clone(), noreturn_addresses: runtime.noreturn.clone() })!
-	} else {
-		discover.Program{}
-	}
+	mut program := discover.discover(&img, &discover.Options{ gap_scan: options.gap_scan, extra_entries: options.extra_entries.clone(), noreturn_addresses: runtime.noreturn.clone() })!
 	mut recognition := Recognition{}
 	mut has_recognition := false
 	mut recognition_messages := []string{}
@@ -157,7 +153,7 @@ pub fn open(path &string, options &Options) !Session {
 			}
 		}
 	}
-	apply_function_names(mut program, &metadata_index, img.format)
+	apply_function_names_for_arch(mut program, &metadata_index, img.format, img.arch)
 	mut p := project.Project{}
 	mut has_project := false
 	mut annotations := map[string]project.Facts{}
@@ -167,7 +163,7 @@ pub fn open(path &string, options &Options) !Session {
 		has_project = true
 		annotations = p.effective()
 		program.diagnostics << bind_annotations(&img, &program, &p, mut annotations)
-		name_rules := c_name_rules()
+		name_rules := c_name_rules_for_arch(img.arch)
 		for i in 0 .. program.functions.len {
 			facts := annotations['func:0x${program.functions[i].address:x}'].clone()
 			if facts.name.len > 0 {
@@ -188,7 +184,7 @@ pub fn open(path &string, options &Options) !Session {
 			}
 		}
 	}
-	types := p.bound_types(img.abi == .win64)!
+	types := p.bound_types_for_target(image_project_abi(&img))!
 	if has_project { p.validate_with_types(&types)! }
 	mut used := map[string]bool{}
 	for i in 0 .. program.functions.len {
@@ -205,11 +201,7 @@ pub fn open(path &string, options &Options) !Session {
 		}
 		program.functions[i].c_name = candidate
 	}
-	summaries := analysis.summarize(&program, if img.abi == .win64 {
-		ir.Abi.win64
-	} else {
-		ir.Abi.sysv
-	})
+	summaries := analysis.summarize(&program, image_abi(&img))
 	data_statics := dataindex.statics(&img)
 	return Session{ data_statics: data_statics, options: options.clone(), path: path.clone(), img: img, metadata: metadata_index, summaries: summaries, jobs: options.jobs, verify_runs: options.verify_runs, addresses: options.addresses, types: types, annotations: annotations, name_replacements: name_replacements, library: library, contract_targets: runtime.contracts.clone(), fp_environment_writers: runtime.fp_writers.clone(), recognition: recognition, has_recognition: has_recognition, debug: debug, source_names: source_names, program: program, project: p, has_project: has_project }
 }

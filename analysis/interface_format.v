@@ -123,7 +123,7 @@ pub fn place_variadic(abi ir.Abi, proto &Prototype, classes &[]ValueClass) []Loc
 	mut ints := 0
 	mut vecs := 0
 	mut stack := i64(0)
-	first := 8 + shadow_bytes(abi)
+	first := ir.stack_argument_offset(abi)
 	for p in proto.params {
 		if p.loc.kind == .stack {
 			next := (p.loc.offset - first) / 8 + 1
@@ -143,11 +143,13 @@ pub fn place_variadic(abi ir.Abi, proto &Prototype, classes &[]ValueClass) []Loc
 	mut out := []Location{}
 	for class in *classes {
 		mut reg := -1
-		if abi == .win64 || class != .float_ {
+		if abi == .darwin_arm64 {
+			// Apple places unnamed arguments in eight-byte stack slots.
+		} else if abi in [.win64, .windows_arm64] || class != .float_ {
 			if ints < integers.len { reg = integers[ints] }
 			ints++
 		} else {
-			if vecs < 8 { reg = 70 + 4 * vecs }
+			if vecs < 8 { reg = ir.vector_register(abi, vecs) }
 			vecs++
 		}
 		if reg >= 0 {
@@ -174,7 +176,10 @@ fn variadic_read_set(f &ir.Function, ctx &InterfaceContext, call int, block int,
 			}
 		} else {
 			for reg in args {
-				if f.abi != .sysv || reg < 70 || u64((reg - 70) / 4) < (al & 0xff) {
+				if f.abi == .darwin_arm64 || (f.abi == .windows_arm64 && ir.is_vector_register(reg)) {
+					continue
+				}
+				if f.abi != .sysv || !ir.is_vector_register(reg) || u64((reg - 70) / 4) < (al & 0xff) {
 					keep.insert(reg)
 				}
 			}
@@ -182,7 +187,7 @@ fn variadic_read_set(f &ir.Function, ctx &InterfaceContext, call int, block int,
 		return keep
 	}
 	if callee.kind == .summary && callee.contract.params.al_guarded && al & 0xff == 0 {
-		for reg in args { if reg < 70 { keep.insert(reg) } }
+		for reg in args { if !ir.is_vector_register(reg) { keep.insert(reg) } }
 		return keep
 	}
 	return none

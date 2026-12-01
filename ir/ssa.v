@@ -54,7 +54,7 @@ pub fn build_ssa_with(mut f Function, entry_values &map[int]u64) ! {
 	}
 	cfg = control_flow(&f)
 	mut s := SsaBuild{ cfg: cfg, defs: []int{len: f.blocks.len * register_count, init: -1}, unfilled: []int{len: f.blocks.len}, waiting: [][]SsaWaiting{len: f.blocks.len}, entry_values: []int{len: register_count, init: -1}, written: []bool{len: register_count}, active: []bool{len: register_count}, fixed: (*entry_values).clone() }
-	s.active[4] = true
+	s.active[stack_register(f.abi)] = true
 	for bid in s.cfg.order {
 		s.unfilled[bid] = s.cfg.predecessors[bid].len
 		if f.blocks[bid].term.kind == .tail_call {

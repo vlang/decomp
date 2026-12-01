@@ -1,7 +1,8 @@
 # decomp
 
-An experimental V port of [fast-decomp](https://github.com/DimitriFourny/fast-decomp),
-an x86-64 static decompiler. It loads an executable, discovers functions, lifts
+An experimental static decompiler for **x86-64 (AMD64) and ARM64 (AArch64)**,
+written in V and started as a port of [fast-decomp](https://github.com/DimitriFourny/fast-decomp).
+It loads an executable, discovers functions, lifts
 instructions to a checked intermediate representation, and prints C-like
 pseudocode. The implementation uses **V ownership mode** for its application
 code, with owning aggregates, explicit borrows, and independent clones where
@@ -17,8 +18,9 @@ not describe this implementation.
 ## Build
 
 Requirements: a recent V compiler with aggregate ownership support, a C compiler,
-and Make. Tests additionally use Python 3, a C++ compiler, and `strip`. Linux
-x86-64 is the tested host. The pinned compiler revision is
+and Make. Tests additionally use Python 3, a C++ compiler, and `strip`. CI covers
+Linux x86-64 and ARM64 hosts. Both hosts can decompile either target architecture.
+The pinned compiler revision is
 [`bcc7f9b287e07a8f2dbaaeed4b01c659445840a4`](https://github.com/vlang/v/commit/bcc7f9b287e07a8f2dbaaeed4b01c659445840a4).
 
 ```sh
@@ -35,13 +37,14 @@ the ownership checker also handles owned cleanup in application code. See
 [OWNERSHIP.md](docs/OWNERSHIP.md) for the distinction and the concrete borrowing
 boundaries.
 
-The instruction decoder is the vendored MIT-licensed **Zydis 4.1.1** C library.
-V implements the loaders, discovery, IR, lifting, analyses, metadata, project
-handling, services, and emitter. Zydis supplies instruction lengths, operands,
-register effects, and assembly text. Its adapter retains no V pointers. The
-decoder builds locally; an installed decoder library or a Rust toolchain is not
-required. [Dependency provenance](thirdparty/zydis/README.md) includes exact
-revisions and regeneration instructions.
+The x86-64 instruction decoder is the vendored MIT-licensed **Zydis 4.1.1** C
+library. The **ARM64 decoder is native V** and has no additional dependency.
+V also implements the loaders, discovery, IR, lifting, analyses, metadata,
+project handling, services, and emitter. Zydis supplies x86 instruction lengths,
+operands, register effects, and assembly text; its adapter retains no V pointers.
+Both decoders build locally. An installed decoder library or a Rust toolchain
+is not required. [Dependency provenance](thirdparty/zydis/README.md) includes
+exact Zydis revisions and regeneration instructions.
 
 ## Try it
 
@@ -56,6 +59,15 @@ cc -O2 -g tests/fixtures/project_fixture.c -o build/demo
 ./bin/decomp decompile build/demo --function list_sum
 ./bin/decomp decompile build/demo --function list_weight --verify --json
 ./bin/decomp export build/demo --out build/demo-decomp --jobs 4
+```
+
+The checked-in ARM64 fixture can be used on either host without a cross compiler:
+
+```sh
+./bin/decomp info tests/fixtures/arm64_fixture.elf
+./bin/decomp disasm tests/fixtures/arm64_fixture.elf --function arm_sum
+./bin/decomp decompile tests/fixtures/arm64_fixture.elf --function arm_nine --verify
+./bin/decomp selfcheck tests/fixtures/arm64_fixture.elf --jobs 4
 ```
 
 `--address 0x...` selects a function by its image virtual address. Addresses are
@@ -74,10 +86,10 @@ text; the writer emits results in address order in bounded batches.
 
 | Area | Current implementation |
 | --- | --- |
-| Images | Checked ELF64/PE64/Mach-O/fat, immutable/RELRO reads, relocations, actual PLT targets, symbols/imports/exports, unwind, LSDA/SEH/EH3/EH4 and funclets |
+| Images | Checked AMD64 and ARM64 ELF64/PE64/Mach-O/fat, immutable/RELRO reads, relocations, actual import-stub targets, symbols/imports/exports; target-specific unwind ranges and exception metadata |
 | Debug data | Native DWARF 2–5 and PDB/MSF/CodeView readers, validated identities, ranges, names, types and signatures |
 | Discovery | Staged recovery, boundaries and stack depth, direct/tail/import calls, thunks, guarded jump-table proofs and bounded fallbacks |
-| Instructions | Integer/flag operations, scalar extensions, REP strings, SSE/AVX lanes, conversions/shuffles and explicit intrinsic effects |
+| Instructions | AMD64 integer/flags, REP strings and SSE/AVX; ARM64 integer/NZCV, addressing/writeback, scalar FP and NEON; conversions, shuffles and explicit intrinsic effects |
 | SSA and optimization | Global SSA, phi simplification, unthreading, known bits, width narrowing, arithmetic/magic-division rewrites, immutable folding, CSE/DCE and checked control recovery |
 | Analysis | Frame lattice, escape/liveness, slot promotion, canaries, balance, stack/register parameters, variadics and returns; SCC summaries, caller demand, type unification and class flow |
 | Output | Region forest, loops/switches/short circuits, phi destruction, local coalescing, independent statement AST, typed fields/locals/globals, enums/constants, virtual calls and explicit fallback |
@@ -87,10 +99,18 @@ text; the writer emits results in address order in bounded batches.
 | Projects | Binary/fingerprint binding, function/global/line/parameter/frame/field assertions, C declarations and ABI layouts, validation, retraction and provenance-preserving compaction |
 | Automation | Structured decompilation JSON, resident prepared facts with project edits/change generations, and MCP read tools over stdio |
 
+Both architectures use the same discovery, SSA, analysis, decompilation, project,
+export, JSON, resident-service and MCP workflows. ARM64 uses AAPCS64 on ELF,
+the Apple ARM64 ABI on Mach-O, and the Windows ARM64 ABI on PE. This includes
+separate integer/FP argument banks, link-register returns, an incoming stack
+argument at `sp+0`, callee saves, and target-specific project type layouts.
+
 The precise instruction families and operand limitations are in
-[SUPPORTED_INSTRUCTIONS.md](SUPPORTED_INSTRUCTIONS.md). The image reader can
-inspect ARM64 Mach-O metadata; instruction discovery and decompilation are
-x86-64 only.
+[SUPPORTED_INSTRUCTIONS.md](SUPPORTED_INSTRUCTIONS.md). ARM64 exception support
+recovers PE packed/unpacked function ranges and handler entries; complete ARM
+unwind opcode execution and ARM-specific C++ exception-language data remain
+outside the implemented subset. Platform library table coverage is described in
+[libdata/README.md](libdata/README.md).
 
 ## Reading the output
 
@@ -186,6 +206,10 @@ Construction also supports archive membership and PDB module provenance.
 Recognized types require agreement with actual parameter shapes; they do not
 replace machine contracts.
 
+ARM64 signature databases use `gnu-arm64` and `msvc-arm64` families, separate
+from the AMD64 databases. Bundled MSVC signatures describe AMD64 code; ARM64
+databases can be built from ARM64 binaries with the same commands.
+
 ## Resident service
 
 `serve` retains the image and prepared facts, accepts one JSON request per line on stdin, and
@@ -251,11 +275,21 @@ and C++ RTTI fixtures, ownership move rejection, C type/layout checks, CFG and
 jump-table regressions, upstream scalar rewrite cases, generated CFGs through
 each stage, independently executed ASTs, emitted-C compilation/execution,
 deterministic parallel output, all project subjects, library-signature commands
-and MCP/session integration. Native x86 suites compare before/after optimization
-against the CPU and report host-feature skips; exact coverage is documented in
+and MCP/session integration. ARM64 tests also cover independently assembled
+instruction encodings and an LLVM-generated ELF fixture, including integer/FP
+parameters, nine integer arguments, a loop, calls, globals, and NEON operations.
+`tests/generate_arm64_fixture.py` optionally regenerates this fixture using an
+installed LLVM shared library; LLVM is not needed to run the tests.
+Native architecture suites compare before/after optimization against the CPU
+and report host-feature skips; exact coverage is documented in
 the instruction table. Every V test compiles with `-ownership`; the runner also
 rejects allocator diagnostics even on exit status 0. The upstream 29-binary
 corpus has not been run, and no full output or performance parity is claimed.
+
+For a constrained development environment, `DECOMP_TEST_LOW_DISK=1` removes
+passing test binaries. `DECOMP_TEST_CC` selects the C compiler for V test builds
+without changing the native C/C++ fixture compiler; for example,
+`DECOMP_TEST_CC=tcc DECOMP_TEST_CFLAGS='' make test`. CI uses the default C compiler.
 
 ## License and attribution
 

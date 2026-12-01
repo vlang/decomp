@@ -144,7 +144,7 @@ fn callee_read_bits(f &ir.Function, ctx &InterfaceContext, callee CalleeView, re
 	if callee.kind == .prototype && callee.lifted {
 		for param in ctx.prototypes[callee.target].params {
 			if param.loc.kind != .register || param.loc.reg != reg { continue }
-			if param.class == .int_ && reg < 16 {
+			if param.class == .int_ && ir.is_integer_register(reg) {
 				return if param.bits < 32 {
 					32
 				} else if param.bits > 64 {
@@ -153,7 +153,12 @@ fn callee_read_bits(f &ir.Function, ctx &InterfaceContext, callee CalleeView, re
 					param.bits
 				}
 			}
-			if param.class == .float_ && reg >= 70 && param.bits in [32, 64] { return param.bits }
+			if param.class == .float_ && ir.is_vector_register(reg) && param.bits in [
+				32,
+				64,
+			] {
+				return param.bits
+			}
 		}
 	}
 	return 64
@@ -203,12 +208,14 @@ fn sound_relevance(f &ir.Function, cfg &ir.Cfg, ctx &InterfaceContext, frame &Fr
 		t := f.blocks[block].term
 		state := &f.blocks[block].register_out
 		if t.kind == .ret {
-			marks.push(snapshot_value(state, 4), relevant_sound, 64)
+			marks.push(snapshot_value(state, ir.stack_register(f.abi)), relevant_sound, 64)
 			for reg in exits.writes.registers() {
 				marks.returned(f, cfg, snapshot_value(state, reg), reg)
 			}
 			// Hand-built IR may return a value without an architectural write.
-			if snapshot_value(state, 0) < 0 { marks.push(t.value, relevant_sound, 64) }
+			if snapshot_value(state, ir.result_register(f.abi)) < 0 {
+				marks.push(t.value, relevant_sound, 64)
+			}
 		} else if t.kind == .tail_call {
 			reads, preserves, _ := tail_sets(f, ctx, block)
 			callee := callee_view(ctx, t.address, t.target_address)
@@ -216,7 +223,7 @@ fn sound_relevance(f &ir.Function, cfg &ir.Cfg, ctx &InterfaceContext, frame &Fr
 			for reg in 0 .. ir.register_count {
 				value := snapshot_value(state, reg)
 				returned := (preserves.contains(reg) || callee.opaque) && exits.writes.contains(reg)
-				if reg == 4 || reads.contains(reg) {
+				if reg == ir.stack_register(f.abi) || reads.contains(reg) {
 					marks.push(value, relevant_sound, if returned {
 						64
 					} else {
@@ -257,8 +264,8 @@ fn sound_relevance(f &ir.Function, cfg &ir.Cfg, ctx &InterfaceContext, frame &Fr
 		tail_reads, _, _ := tail_sets(f, ctx, exit.block)
 		reads = reads.union(exit.preserved.intersection(tail_reads))
 	}
-	reads.remove(4)
-	for reg in 16 .. 23 { reads.remove(reg) }
+	reads.remove(ir.stack_register(f.abi))
+	for reg in 0 .. ir.register_count { if ir.is_flag_register(reg) { reads.remove(reg) } }
 	mut codes := u32(0)
 	if !exits.has_indirect {
 		for slot, mask in widths {

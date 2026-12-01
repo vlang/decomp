@@ -13,13 +13,23 @@ struct TrackedConstant {
 
 struct CursorFacts {
 mut:
-	constants   [3]TrackedConstant
-	loaded_reg  int = -1
-	loaded_slot u64
-	call_slot   u64
+	constants           [3]TrackedConstant
+	loaded_reg          int = -1
+	loaded_slot         u64
+	call_slot           u64
+	call_target         u64
+	arm_values          [31]TrackedConstant
+	arm_slots           [31]u64
+	arm_reference       u64
+	arm_reference_width int
+	arm_reference_kind  int
 }
 
 fn (mut c CursorFacts) observe(ins &x86.Instruction) {
+	if ins.is_arm64 {
+		c.observe_arm64(ins)
+		return
+	}
 	c.call_slot = 0
 	if ins.flow in [.indirect_call, .indirect_jump] && ins.visible_count > 0 && ins.operands[0].kind == .reg && ins.operands[0].reg.root() == c.loaded_reg {
 		c.call_slot = c.loaded_slot
@@ -85,6 +95,15 @@ fn (c &CursorFacts) argument_noreturn(img &image.Image, index int) u64 {
 }
 
 fn (mut c CursorFacts) after_call(img &image.Image, index int, address u64) {
+	if img.arch == .aarch64 {
+		for reg in 0 .. 19 {
+			c.arm_values[reg] = TrackedConstant{}
+			c.arm_slots[reg] = 0
+		}
+		c.arm_values[30] = TrackedConstant{}
+		c.arm_slots[30] = 0
+		return
+	}
 	c.constants = [3]TrackedConstant{}
 	c.loaded_reg = -1
 	if system_import(img, index) && img.imports[index].name == 'GetCurrentProcess' {
@@ -93,6 +112,9 @@ fn (mut c CursorFacts) after_call(img &image.Image, index int, address u64) {
 }
 
 fn suspicious(ins &x86.Instruction, relaxed bool) bool {
+	if ins.is_arm64 {
+		return ins.arm_unknown || ins.mnemonic in ['unknown', '.inst', 'udf'] || ins.flow == .stop
+	}
 	if ins.mnemonic in ['in', 'out', 'insb', 'insw', 'insd', 'outsb', 'outsw', 'outsd', 'hlt',
 		'cli', 'sti', 'iret', 'iretd', 'iretq', 'retf', 'lgdt', 'lidt', 'lldt', 'ltr', 'lmsw',
 		'clts', 'invlpg', 'invd', 'wbinvd', 'wrmsr', 'rdmsr', 'sysret', 'sysretq', 'sysexit', 'sysexitq',
@@ -114,6 +136,15 @@ fn suspicious(ins &x86.Instruction, relaxed bool) bool {
 
 fn padding_len(img &image.Image, address u64, end u64) int {
 	if address >= end { return 0 }
+	if img.arch == .aarch64 {
+		if address & 3 != 0 || end - address < 4 { return 0 }
+		word := img.read_u32(address) or { return 0 }
+		return if word == 0 || word == 0xd503201f || word & 0xffe0001f == 0xd4200000 {
+			4
+		} else {
+			0
+		}
+	}
 	first := img.read_u8(address) or { return 0 }
 	if first in [u8(0xcc), 0] {
 		mut n := 1
@@ -134,6 +165,7 @@ fn padding_len(img &image.Image, address u64, end u64) int {
 }
 
 fn hotpatch_nop(img &image.Image, address u64) bool {
+	if img.arch == .aarch64 { return false }
 	return (img.read_u8(address) or { u8(0) }) == 0x66 && (img.read_u8(address + 1) or { u8(0) }) == 0x90
 }
 

@@ -16,10 +16,10 @@ struct Identity {
 
 fn normalize_name(abi Abi, native &string) (string, string) {
 	match abi {
-		.win64 {
+		.win64, .windows_arm64 {
 			return if native.starts_with('__imp_') { native[6..].clone() } else { native.clone() }, ''
 		}
-		.sysv_amd64 {
+		.sysv_amd64, .aapcs64 {
 			if at := native.index('@') {
 				if at > 0 { return native[..at].clone(), native[at + 1..].trim_left('@') }
 			}
@@ -37,11 +37,11 @@ fn normalize_name(abi Abi, native &string) (string, string) {
 
 fn c_alias(abi Abi, name &string) ?string {
 	match abi {
-		.win64 {
+		.win64, .windows_arm64 {
 			if name.starts_with('__') { return none }
 			return if name.starts_with('_') { name[1..].clone() } else { '_' + *name }
 		}
-		.sysv_amd64 {
+		.sysv_amd64, .aapcs64 {
 			if name.starts_with('__isoc99_') || name.starts_with('__isoc23_') {
 				return name[9..].clone()
 			}
@@ -89,7 +89,7 @@ fn (cat &Catalogue) identify(library &string, version &string) Identity {
 		return Identity{ kind: .unknown }
 	}
 	match cat.abi {
-		.win64 {
+		.win64, .windows_arm64 {
 			normalized := library.replace('\\', '/').to_lower()
 			base := normalized.all_after_last('/')
 			stem := if base.ends_with('.dll') || base.ends_with('.drv') {
@@ -112,9 +112,11 @@ fn (cat &Catalogue) identify(library &string, version &string) Identity {
 				return Identity{ kind: .windows_system, stem: stem }
 			}
 		}
-		.sysv_amd64 {
+		.sysv_amd64, .aapcs64 {
 			base := library.all_after_last('/')
-			if base == 'ld-linux-x86-64.so.2' { return Identity{ kind: .rule, rule: .libc } }
+			if base in ['ld-linux-x86-64.so.2', 'ld-linux-aarch64.so.1'] {
+				return Identity{ kind: .rule, rule: .libc }
+			}
 			if at := base.index('.so.') {
 				stem := base[..at]
 				version_text := base[at + 4..]

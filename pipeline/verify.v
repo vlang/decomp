@@ -82,22 +82,14 @@ pub fn check_equivalence_with_memory(before &ir.Function, after &ir.Function, ru
 	mut report := Verification{ runs: runs }
 	trace := ir.check_equivalent(before, after, &ir.EquivOptions{
 		runs:         runs
-		entry_values: {
-			22: u64(0)
-			55: u64(0x1f80)
-			66: u64(0x037f)
-		}
+		entry_values: ir.default_environment(before.abi)
 	}, immutable)!
 	report.trace_matched = trace.runs - trace.step_limited
 	report.trace_limited = trace.step_limited
 	report.trace_events = trace.events
 	statement_trace := ir.check_ast_equivalent(after, &ast, &ir.EquivOptions{
 		runs:         runs
-		entry_values: {
-			22: u64(0)
-			55: u64(0x1f80)
-			66: u64(0x037f)
-		}
+		entry_values: ir.default_environment(after.abi)
 	}, immutable)!
 	report.ast_trace_matched = statement_trace.runs - statement_trace.step_limited
 	report.ast_trace_limited = statement_trace.step_limited
@@ -106,12 +98,10 @@ pub fn check_equivalence_with_memory(before &ir.Function, after &ir.Function, ru
 		mut random := RandomState{ state: u64(0x9e3779b97f4a7c15) ^ before.address ^ u64(seed + 1) }
 		mut regs := []u64{len: ir.register_count}
 		for i in 0 .. regs.len { regs[i] = random.next() }
-		for i in 16 .. 23 { regs[i] &= 1 }
-		regs[22] = 0 // the platform ABI requires a clear direction flag
-		regs[55] = 0x1f80 // default MXCSR: round to nearest, masked FP exceptions
-		regs[66] = 0x037f // default x87 control word
-		regs[4] = 0x200800
-		regs[5] = 0x200900
+		for i in 0 .. regs.len { if ir.is_flag_register(i) { regs[i] &= 1 } }
+		for reg, value in ir.default_environment(before.abi) { regs[reg] = value }
+		regs[ir.stack_register(before.abi)] = 0x200800
+		regs[ir.frame_register(before.abi)] = 0x200900
 		mut memory := map[u64]u8{}
 		for offset in 0 .. 4096 {
 			memory[u64(0x200000 + offset)] = 0
@@ -147,7 +137,7 @@ pub fn check_equivalence_with_memory(before &ir.Function, after &ir.Function, ru
 			}
 			mut uncertain := false
 			for reg in 0 .. ir.register_count {
-				if reg >= 16 && reg <= 21 { continue } // arithmetic flags are not ABI results
+				if ir.is_arithmetic_flag(reg) { continue } // arithmetic flags are not ABI results
 				if left.result.undefined_registers[reg] || right.result.undefined_registers[reg] {
 					uncertain = true
 					continue

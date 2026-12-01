@@ -6,6 +6,21 @@ import image
 import ir
 import lift
 import x86
+import arm64
+
+fn test_arm64_three_operand_sub_preserves_both_inputs_and_hidden_call_argument() {
+	// Unlike x86 SUB rax,rax, A64 SUB x0,x0,x1 depends on both inputs.
+	ins := arm64.decode_word(0xcb010000, 0x1000)!
+	program := discover.Program{ functions: [discover.Function{ address: 0x1000, instructions: [ins], blocks: [discover.Block{ address: 0x1000, instructions: [0], end: .ret }] }] }
+	result := summarize(&program, .aapcs64)
+	assert result[0].parameter_mask == 3
+	assert abi_mask(.aapcs64) & (u64(1) << 8) != 0 // indirect aggregate result pointer x8
+	mut function := ir.new_function('tail', 0x1000, .aapcs64)
+	block := function.add_block(0x1000)
+	function.set_term(block, ir.Term{ kind: .tail_call })
+	reads, _, _ := tail_sets(&function, &InterfaceContext{}, block)
+	assert reads.contains(142)
+}
 
 fn call_image(code []u8) image.Image {
 	length := u64(code.len)

@@ -9,7 +9,11 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -30,3 +34,4 @@ jobs:
         run: |
           make -B V="$PWD/.tools/v/v" all
           ./bin/decomp selfcheck build/integration/fixture --no-project --jobs 2 --seeds 1
+          ./bin/decomp selfcheck tests/fixtures/arm64_fixture.elf --no-project --jobs 2 --seeds 1

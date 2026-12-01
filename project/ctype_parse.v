@@ -25,8 +25,13 @@ mut:
 	flags     bool
 }
 
+// Compatibility entry point: false selects SysV AMD64; true selects Win64.
 pub fn parse_types(text &string, windows bool) !TypeLibrary {
-	mut parser := CTypeParser{ tokens: ctype_lex(text)!, lib: new_type_library(windows) }
+	return parse_types_for_target(text, legacy_type_abi(windows))
+}
+
+pub fn parse_types_for_target(text &string, abi TargetAbi) !TypeLibrary {
+	mut parser := CTypeParser{ tokens: ctype_lex(text)!, lib: new_type_library_for_target(abi) }
 	for parser.pos < parser.tokens.len {
 		if parser.tokens[parser.pos].kind == .directive {
 			parser.directive()!

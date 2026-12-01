@@ -4,8 +4,24 @@
 module pipeline
 
 import analysis
+import image
 import ir
 import project
+
+// project_target_abi keeps C layout tied to the same target used by lifting.
+pub fn project_target_abi(abi ir.Abi) project.TargetAbi {
+	return match abi {
+		.sysv { .sysv_amd64 }
+		.win64 { .win64 }
+		.aapcs64 { .aapcs64 }
+		.darwin_arm64 { .darwin_arm64 }
+		.windows_arm64 { .windows_arm64 }
+	}
+}
+
+pub fn image_project_abi(img &image.Image) project.TargetAbi {
+	return project_target_abi(image_abi(img))
+}
 
 pub struct PlacedParam implements IClone {
 pub:
@@ -105,6 +121,10 @@ pub fn place_signature(types &project.TypeLibrary, sig &project.Signature, abi i
 }
 
 fn place_project_signature(types &project.TypeLibrary, sig &project.Signature, abi ir.Abi, mut placed PlacedSig) {
+	if abi.is_arm64() {
+		place_arm64_signature(types, sig, abi, mut placed)
+		return
+	}
 	win := abi == .win64
 	ints := ir.argument_registers(abi)
 	vectors := []int{len: if win { 4 } else { 8 }, init: 70 + index * 4}

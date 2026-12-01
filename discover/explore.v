@@ -132,18 +132,39 @@ fn walk_targets(img &image.Image, ctx &DiscoveryContext, options &Options, mut f
 			f.size += u64(ins.length)
 			f.instructions << ins
 			record_references(img, mut f, id)
+			if img.arch == .aarch64 && cursor.arm_reference != 0 && !f.references.any(it.address == address && it.target == cursor.arm_reference) {
+				f.references << Reference{
+					function: f.address
+					address:  address
+					target:   cursor.arm_reference
+					width:    cursor.arm_reference_width
+					kind:     if cursor.arm_reference_kind == 1 {
+						'address'
+					} else if cursor.arm_reference_kind == 3 {
+						'write'
+					} else {
+						'read'
+					}
+				}
+			}
 			instruction := &f.instructions[id]
 			mut successors := []u64{}
 			mut end := End.fallthrough
 			if instruction.flow in [.call, .indirect_call] {
 				mut slot := instruction.constant_memory_address() or { u64(0) }
-				if slot == 0 && cursor.call_slot in img.guard_slots { slot = cursor.call_slot }
-				mut target := instruction.target
+				if slot == 0 && (img.arch == .aarch64 || cursor.call_slot in img.guard_slots) {
+					slot = cursor.call_slot
+				}
+				mut target := if img.arch == .aarch64 && !instruction.has_target {
+					cursor.call_target
+				} else {
+					instruction.target
+				}
 				index := import_index(img, target, slot)
 				if index < 0 && slot != 0 {
 					target = exact_pointer(img, slot, slot in img.guard_slots) or { 0 }
 				}
-				if target == next && instruction.flow == .call { target = 0 }
+				if img.arch == .x86_64 && target == next && instruction.flow == .call { target = 0 }
 				origin := cursor.argument_noreturn(img, index)
 				never := origin != 0 || (target != 0 && target in ctx.noreturn) || (slot != 0 && slot in ctx.noreturn)
 				f.calls << Call{ caller: f.address, address: address, target: target, slot: slot, name: import_name(img, target, slot), indirect: instruction.flow == .indirect_call && target == 0, noreturn: never, import_index: index, argument_origin: origin }
@@ -178,7 +199,9 @@ fn walk_targets(img &image.Image, ctx &DiscoveryContext, options &Options, mut f
 				}
 			} else if instruction.flow == .indirect_jump {
 				mut slot := instruction.constant_memory_address() or { u64(0) }
-				if slot == 0 && cursor.call_slot in img.guard_slots { slot = cursor.call_slot }
+				if slot == 0 && (img.arch == .aarch64 || cursor.call_slot in img.guard_slots) {
+					slot = cursor.call_slot
+				}
 				index := import_index(img, 0, slot)
 				if index >= 0 {
 					end = .tail_call

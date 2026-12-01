@@ -104,7 +104,7 @@ fn entry_canary(mut f ir.Function, source CanarySource, masked bool, mask i64) i
 	}
 	mut value := f.insert_after(address, ir.Inst{ op: .load, bits: 64, a: address })
 	if masked {
-		sp := f.prepend(f.entry, ir.Inst{ op: .entry_reg, bits: 64, reg: 4 })
+		sp := f.prepend(f.entry, ir.Inst{ op: .entry_reg, bits: 64, reg: ir.stack_register(f.abi) })
 		offset := f.insert_after(value, ir.Inst{ op: .constant, bits: 64, imm: u64(mask) })
 		frame := f.insert_after(offset, ir.Inst{ op: .add, bits: 64, a: sp, b: offset })
 		value = f.insert_after(frame, ir.Inst{ op: .bxor, bits: 64, a: value, b: frame })

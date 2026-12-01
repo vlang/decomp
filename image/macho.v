@@ -1,4 +1,4 @@
-// Thin/fat Mach-O metadata loader. ARM64 is loaded but the decompiler is x86-64.
+// Checked thin/fat Mach-O loader for x86-64 and ARM64.
 module image
 
 struct MachIndirect {
@@ -52,7 +52,7 @@ fn load_macho(mut img Image) ! {
 	}
 	img.format = .macho
 	img.arch = if cpu == 0x0100000c { Arch.aarch64 } else { Arch.x86_64 }
-	img.abi = .darwin
+	img.abi = if img.arch == .aarch64 { Abi.darwin_arm64 } else { Abi.darwin }
 	count := read32(&img.data, base + 16)!
 	size := u64(read32(&img.data, base + 20)!)
 	if size > u64(slice.size) - 32 { return error('truncated Mach-O load commands') }
@@ -247,6 +247,13 @@ fn load_macho(mut img Image) ! {
 	}
 	if indirect != 0 && symbols != 0 {
 		macho_imports(mut img, symbols, symbol_count, strings, string_size, indirect, indirect_count, &pointer_sections) or { img.warnings << err.msg() }
+	}
+	if img.arch == .aarch64 {
+		for i in 0 .. img.sections.len {
+			if img.sections[i].name == '__stubs' {
+				arm64_scan_stubs(mut img, img.sections[i].address, img.sections[i].size)
+			}
+		}
 	}
 	if starts_size != 0 {
 		macho_starts(mut img, starts, starts_size) or { img.warnings << err.msg() }

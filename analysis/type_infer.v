@@ -142,7 +142,9 @@ fn type_entry(work &TypeWork, reg int) int {
 
 fn type_call_def(f &ir.Function, call int, reg int) int {
 	if call < 0 || reg < 0 { return -1 }
-	if reg == 0 && call < f.insts.len && f.insts[call].op == .call { return call }
+	if reg == ir.result_register(f.abi) && call < f.insts.len && f.insts[call].op == .call {
+		return call
+	}
 	for id, inst in f.insts {
 		if inst.op == .get_reg && inst.reg == reg && inst.imm == u64(call + 1) { return id }
 	}
@@ -219,7 +221,7 @@ fn type_copies(f &ir.Function, ctx &TypeContext, iface &FunctionInterface, mut w
 	for block in f.blocks {
 		if block.term.kind != .ret || result_reg < 0 { continue }
 		mut value := snapshot_value(&block.register_out, result_reg)
-		if value < 0 && result_reg == 0 { value = block.term.value }
+		if value < 0 && result_reg == ir.result_register(f.abi) { value = block.term.value }
 		value = resolved(f, value)
 		if !type_const(f, value) {
 			work.mark(f, value, ty_returned)
@@ -243,7 +245,9 @@ fn type_ops(f &ir.Function, mut work TypeWork) {
 		mut args := u16(0)
 		mut result := u16(0)
 		match inst.op {
-			.entry_reg { result = if inst.reg == 4 { ty_frame } else { ty_origin } }
+			.entry_reg {
+				result = if inst.reg == ir.stack_register(f.abi) { ty_frame } else { ty_origin }
+			}
 			.phi, .get_reg, .call { result = ty_origin }
 			.load {
 				if inst.bits == 64 { result = ty_origin }
@@ -359,7 +363,7 @@ fn type_call_evidence(f &ir.Function, ctx &TypeContext, interface_ctx &Interface
 				slot := argument_slot(f.abi, arg.loc.reg)
 				if slot < 0 { continue }
 				work.mark(f, arg.value, type_kind_flags(shape.kind(slot), shape.signed & (u16(1) << slot) != 0, callee.evidence == .likely || shape.likely & (u16(1) << slot) != 0))
-				if slot < 6 && shape.tags[slot] != 0 && f.insts[arg.value].bits == 64 && !type_const(f, arg.value) {
+				if slot < 8 && shape.tags[slot] != 0 && f.insts[arg.value].bits == 64 && !type_const(f, arg.value) {
 					work.adopted << TaggedValue{ value: arg.value, tag: shape.tags[slot] }
 				}
 			}

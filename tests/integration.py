@@ -29,7 +29,8 @@ def run(*args, input=None, expect=0):
 assert run('--version').strip() == 'decomp 0.1.0'
 assert 'decompile' in run('--help')
 info = json.loads(run('info', fixture, '--json'))
-assert info['format'] == 'elf' and info['architecture'] == 'x86_64'
+machine = int.from_bytes(fixture.read_bytes()[18:20], 'little')
+assert info['format'] == 'elf' and info['architecture'] == {62: 'x86_64', 183: 'aarch64'}[machine]
 functions = json.loads(run('functions', fixture, '--json'))
 named = {row['name']: row for row in functions}
 imports = json.loads(run('imports', fixture, '--json'))

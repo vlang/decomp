@@ -128,7 +128,7 @@ fn fill_demand_record(program &discover.Program, iface &analysis.FunctionInterfa
 	}
 	result := iface.result
 	if !result.from_prototype && result.shape.kind == .value && result.shape.evidence == .likely {
-		record.sensitive = if result.shape.reg >= 70 { 1 } else { 0 }
+		record.sensitive = if ir.is_vector_register(result.shape.reg) { 1 } else { 0 }
 	} else if result.has_candidate {
 		record.sensitive = 2
 	} else if result.unused_voids {
@@ -156,10 +156,7 @@ fn record_kind_uses(program &discover.Program, types &analysis.TypeFacts, mut re
 
 fn new_kind_demands(abi ir.Abi, contract analysis.FunctionContract, demand KindDemand) KindDemand {
 	result := contract.result
-	result_pointer := demand.result_pointer && contract.types.result == .unknown && result.kind == .value && result.bits == 64 && result.reg in [
-		0,
-		2,
-	]
+	result_pointer := demand.result_pointer && contract.types.result == .unknown && result.kind == .value && result.bits == 64 && ir.is_integer_register(result.reg) && result.reg in ir.result_registers(abi)
 	mut parameters := u16(0)
 	for slot in 0 .. ir.argument_registers(abi).len {
 		if demand.parameter_pointers & contract.params.present & (u16(1) << slot) != 0 && contract.types.kind(slot) == .unknown {

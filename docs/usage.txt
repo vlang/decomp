@@ -1,4 +1,4 @@
-decomp 0.1.0 — x86-64 static decompiler, written in V
+decomp 0.1.0 — x86-64 and ARM64 static decompiler, written in V
 
 Usage: decomp COMMAND FILE [OPTIONS]
 

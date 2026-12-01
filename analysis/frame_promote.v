@@ -76,16 +76,16 @@ fn (mut promoter SlotPromoter) current_value(mut f ir.Function, scan &FrameScan,
 	slot := scan.slots[promoter.promoted[promoter.defs[def].slot]]
 	bits := int(slot.hi - slot.lo) * 8
 	mut value := -1
-	if slot.lo >= 8 {
+	if slot.lo >= ir.return_address_size(f.abi) {
 		if promoter.entry_sp < 0 {
 			for id in f.blocks[f.entry].instructions {
-				if f.insts[id].op == .entry_reg && f.insts[id].reg == 4 {
+				if f.insts[id].op == .entry_reg && f.insts[id].reg == ir.stack_register(f.abi) {
 					promoter.entry_sp = id
 					break
 				}
 			}
 			if promoter.entry_sp < 0 {
-				promoter.entry_sp = f.prepend(f.entry, ir.Inst{ op: .entry_reg, reg: 4, bits: 64 })
+				promoter.entry_sp = f.prepend(f.entry, ir.Inst{ op: .entry_reg, reg: ir.stack_register(f.abi), bits: 64 })
 			}
 		}
 		offset := f.insert_after(promoter.entry_sp, ir.Inst{ op: .constant, bits: 64, imm: u64(slot.lo) })
@@ -105,7 +105,7 @@ fn (mut promoter SlotPromoter) set_current(slot int, def int) {
 }
 
 fn (mut promoter SlotPromoter) observe(scan &FrameScan, site FrameSite, area i64, abi ir.Abi) {
-	lo, hi, saved_too := observed_slots(site, area, shadow_bytes(abi))
+	lo, hi, saved_too := observed_slots(site, area, shadow_bytes(abi), ir.return_address_size(abi))
 	if lo >= hi { return }
 	for index, slot_id in promoter.promoted {
 		slot := scan.slots[slot_id]

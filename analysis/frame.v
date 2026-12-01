@@ -18,7 +18,7 @@ fn decide_slots(f &ir.Function, cfg &ir.Cfg, context &StackContext, live &SlotLi
 		mut saved := -1
 		if slot.base != 0 {
 			reason = .aligned
-		} else if slot.lo < 8 && slot.hi > 0 {
+		} else if slot.lo < ir.return_address_size(f.abi) && slot.hi > 0 {
 			reason = .return_address
 		} else {
 			mut shape := slot.hi - slot.lo > 64
@@ -98,7 +98,7 @@ fn describe_frame(f &ir.Function, cfg &ir.Cfg, context &StackContext, scan &Fram
 			frame.stats.accesses_memory += slot.loads + slot.stores
 		}
 		if slot.base == 0 && slot.lo < lowest { lowest = slot.lo }
-		if slot.base == 0 && slot.lo >= 8 && kind == .memory && live.at_entry(f.entry, index) {
+		if slot.base == 0 && slot.lo >= ir.return_address_size(f.abi) && kind == .memory && live.at_entry(f.entry, index) {
 			frame.inputs << StackInput{ offset: slot.lo, size: int(slot.hi - slot.lo), area: frame_area(slot.lo, f.abi) }
 		}
 	}

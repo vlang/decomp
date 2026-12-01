@@ -10,7 +10,7 @@ fn reg_argument(f &ir.Function, ctx &InterfaceContext, callee CalleeView, call i
 	read_bits := callee_read_bits(f, ctx, callee, reg)
 	bits := if read_bits < 64 { read_bits } else { 0 }
 	mut likely_bits := 0
-	if bits == 0 && reg < 16 {
+	if bits == 0 && ir.is_integer_register(reg) {
 		if callee.kind == .summary {
 			slot := argument_slot(f.abi, reg)
 			if slot >= 0 && callee.contract.params.present & (u16(1) << slot) != 0 {
@@ -94,7 +94,7 @@ fn prepared_prefix(f &ir.Function, cfg &ir.Cfg, ctx &InterfaceContext, frame &Fr
 			receiver = object.base == resolved(f, call_snapshot(f, call, block, ints[0]))
 		}
 	}
-	mut vec_limit := if f.abi == .sysv { 8 } else { 4 }
+	mut vec_limit := ir.vector_argument_count(f.abi)
 	if f.abi == .sysv && variadic {
 		if al := constant(f, call_snapshot(f, call, block, 0)) {
 			if int(al & 0xff) < vec_limit { vec_limit = int(al & 0xff) }
@@ -104,7 +104,7 @@ fn prepared_prefix(f &ir.Function, cfg &ir.Cfg, ctx &InterfaceContext, frame &Fr
 	if f.abi == .win64 {
 		mut last := -1
 		for pos in fixed_int .. ints.len {
-			if prefix_end(f, cfg, ctx, call, block, ints[pos], untouched, variadic) || prefix_end(f, cfg, ctx, call, block, 70 + 4 * pos, untouched, variadic) {
+			if prefix_end(f, cfg, ctx, call, block, ints[pos], untouched, variadic) || prefix_end(f, cfg, ctx, call, block, ir.vector_register(f.abi, pos), untouched, variadic) {
 				last = pos
 			}
 		}
@@ -115,7 +115,7 @@ fn prepared_prefix(f &ir.Function, cfg &ir.Cfg, ctx &InterfaceContext, frame &Fr
 					if arg.offset == cf.sp + shadow_bytes(f.abi) && argument_only(frame, arg.offset) {
 						last = ints.len - 1
 						for pos in fixed_int .. ints.len {
-							if entry_copy(f, call_snapshot(f, call, block, ints[pos])) == ints[pos] && untouched.contains(ints[pos]) && !prepared_argument(f, cfg, ctx, call, block, 70 + 4 * pos, untouched) {
+							if entry_copy(f, call_snapshot(f, call, block, ints[pos])) == ints[pos] && untouched.contains(ints[pos]) && !prepared_argument(f, cfg, ctx, call, block, ir.vector_register(f.abi, pos), untouched) {
 								positioned.insert(ints[pos])
 							}
 						}
@@ -125,7 +125,7 @@ fn prepared_prefix(f &ir.Function, cfg &ir.Cfg, ctx &InterfaceContext, frame &Fr
 		}
 		for pos := fixed_int; pos <= last; pos++ {
 			integer := ints[pos]
-			vector := 70 + 4 * pos
+			vector := ir.vector_register(f.abi, pos)
 			int_value := call_snapshot(f, call, block, integer)
 			int_set := prepared_argument(f, cfg, ctx, call, block, integer, untouched) && !own_passed(f, ctx, int_value, integer)
 			reg := if !int_set && prepared_argument(f, cfg, ctx, call, block, vector, untouched) && !(pos == 0 && receiver) {
@@ -145,7 +145,7 @@ fn prepared_prefix(f &ir.Function, cfg &ir.Cfg, ctx &InterfaceContext, frame &Fr
 			}
 		}
 		for pos in fixed_vec .. vec_limit {
-			if prefix_end(f, cfg, ctx, call, block, 70 + 4 * pos, untouched, variadic) {
+			if prefix_end(f, cfg, ctx, call, block, ir.vector_register(f.abi, pos), untouched, variadic) {
 				last_vec = pos
 			}
 		}
@@ -153,9 +153,9 @@ fn prepared_prefix(f &ir.Function, cfg &ir.Cfg, ctx &InterfaceContext, frame &Fr
 			push_guessed_argument(f, cfg, ctx, call, block, ints[pos], untouched, mut out, mut fact, mut forwarded)
 		}
 		for pos := fixed_vec; pos <= last_vec; pos++ {
-			push_guessed_argument(f, cfg, ctx, call, block, 70 + 4 * pos, untouched, mut out, mut fact, mut forwarded)
+			push_guessed_argument(f, cfg, ctx, call, block, ir.vector_register(f.abi, pos), untouched, mut out, mut fact, mut forwarded)
 		}
-		full = last_int == ints.len - 1
+		full = last_int == ints.len - 1 || (f.abi.is_arm64() && last_vec == vec_limit - 1)
 	}
 	if full {
 		if cf := call_frame(frame, call, block) {
@@ -163,8 +163,20 @@ fn prepared_prefix(f &ir.Function, cfg &ir.Cfg, ctx &InterfaceContext, frame &Fr
 				sp := if cf.relative { i64(0) } else { cf.sp }
 				for index in 0 .. cf.args_len {
 					arg := frame.stack_args[cf.args_start + index]
-					if arg.offset != sp + shadow_bytes(f.abi) + 8 * index { break }
-					out.args << Argument{ loc: Location{ kind: .stack, offset: arg.offset - sp + 8 }, value: arg.value, store: arg.store, store_removable: !cf.relative && removable_argument_store(frame, arg.offset) }
+					if !f.abi.is_arm64() && arg.offset != sp + shadow_bytes(f.abi) + 8 * index {
+						break
+					}
+					out.args << Argument{
+						loc:             Location{ kind: .stack, offset: arg.offset - sp + ir.return_address_size(f.abi) }
+						value:           arg.value
+						store:           arg.store
+						bits:            if f.abi.is_arm64() {
+							arg.size * 8
+						} else {
+							0
+						}
+						store_removable: !cf.relative && removable_argument_store(frame, arg.offset)
+					}
 				}
 			}
 		}
@@ -245,7 +257,7 @@ fn add_call_arguments(f &ir.Function, cfg &ir.Cfg, ctx &InterfaceContext, frame 
 		}
 		fact.open = shape.extra != 0
 		for slot in 0 .. int(shape.stack_slots) {
-			mut arg := stack_argument(frame, call, block, 8 + shadow_bytes(f.abi) + 8 * slot, &empty, f.abi)
+			mut arg := stack_argument_width(frame, call, block, shape.stack_offset(f.abi, slot), &empty, f.abi, shape.stack_width(slot))
 			arg.unread = slot < 32 && shape.stack_unread & (u32(1) << slot) != 0
 			out.args << arg
 		}
@@ -266,7 +278,7 @@ fn add_call_arguments(f &ir.Function, cfg &ir.Cfg, ctx &InterfaceContext, frame 
 				slot := argument_slot(f.abi, p.loc.reg)
 				if slot >= 0 { shape.present |= u16(1) << slot }
 			} else {
-				out.args << stack_argument(frame, call, block, p.loc.offset, &p.name, f.abi)
+				out.args << stack_argument_width(frame, call, block, p.loc.offset, &p.name, f.abi, p.bits)
 			}
 		}
 		if proto.variadic {
@@ -324,7 +336,7 @@ fn add_call_arguments(f &ir.Function, cfg &ir.Cfg, ctx &InterfaceContext, frame 
 			out.args << arg
 		}
 		for slot in 0 .. int(summary.params.stack_slots) {
-			out.args << stack_argument(frame, call, block, 8 + shadow_bytes(f.abi) + 8 * slot, &empty, f.abi)
+			out.args << stack_argument_width(frame, call, block, summary.params.stack_offset(f.abi, slot), &empty, f.abi, summary.params.stack_width(slot))
 		}
 		fact.shown_len = out.args.len - fact.shown_start
 	}

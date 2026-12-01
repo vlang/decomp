@@ -15,11 +15,14 @@ pub:
 
 fn abi_mask(abi ir.Abi) u64 {
 	mut mask := u64(0)
-	for reg in ir.candidate_argument_registers(abi) { mask |= u64(1) << decoder_root(reg) }
+	for reg in ir.call_input_registers(abi) { mask |= u64(1) << decoder_root(reg) }
 	return mask
 }
 
 fn decoder_root(reg int) int {
+	if reg >= 134 && reg <= 165 { return reg - 134 }
+	if reg >= 170 && reg < 234 { return 32 + (reg - 170) / 2 }
+	if reg >= 134 { return -1 }
 	return if reg >= 70 && reg < 134 {
 		if (reg - 70) % 4 < 2 { 23 + (reg - 70) / 4 } else { 39 + (reg - 70) / 4 }
 	} else {
@@ -109,10 +112,16 @@ fn read_before_write(f &discover.Function, indices &map[u64]int, masks &[]u64, a
 			ins := &f.instructions[id]
 			mut reads := u64(0)
 			mut written := u64(0)
-			for reg in ins.read_regs.roots() { if reg < 64 { reads |= u64(1) << reg } }
-			for reg in ins.write_regs.roots() { if reg < 64 { written |= u64(1) << reg } }
-			if ins.mnemonic in ['xor', 'sub', 'pxor'] && ins.visible_count >= 2 && ins.operands[0].kind == .reg && ins.operands[1].kind == .reg && ins.operands[0].reg == ins.operands[1].reg {
-				reg := ins.operands[0].reg.root()
+			for reg in ins.read_regs.roots() {
+				root := decoder_root(reg)
+				if root >= 0 && root < 64 { reads |= u64(1) << root }
+			}
+			for reg in ins.write_regs.roots() {
+				root := decoder_root(reg)
+				if root >= 0 && root < 64 { written |= u64(1) << root }
+			}
+			if !ins.is_arm64 && ins.mnemonic in ['xor', 'sub', 'pxor'] && ins.visible_count >= 2 && ins.operands[0].kind == .reg && ins.operands[1].kind == .reg && ins.operands[0].reg == ins.operands[1].reg {
+				reg := decoder_root(ins.operands[0].reg.root())
 				if reg >= 0 && reg < 64 { reads &= ~(u64(1) << reg) }
 			}
 			if ins.flow in [.call, .indirect_call] {
@@ -131,9 +140,9 @@ fn read_before_write(f &discover.Function, indices &map[u64]int, masks &[]u64, a
 			mut full_defs := written
 			for operand in ins.operands {
 				if operand.kind == .reg && operand.write && (operand.conditional_write || (operand.reg.is_gpr() && operand.width < 32) || (operand.reg.width() > 64 && operand.width < operand.reg.width())) {
-					reg := operand.reg.root()
+					reg := decoder_root(operand.reg.root())
 					if reg >= 0 && reg < 64 { full_defs &= ~(u64(1) << reg) }
-					if reg >= 23 && reg < 39 && operand.conditional_write {
+					if !ins.is_arm64 && reg >= 23 && reg < 39 && operand.conditional_write {
 						full_defs &= ~(u64(1) << (reg + 16))
 					}
 				}

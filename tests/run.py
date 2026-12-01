@@ -16,7 +16,7 @@ root = Path(__file__).resolve().parents[1]
 build = root / 'build' / 'tests'
 build.mkdir(parents=True, exist_ok=True)
 v = os.environ.get('VEXE', 'v')
-cc = os.environ.get('CC', 'cc')
+cc = os.environ.get('DECOMP_TEST_CC', os.environ.get('CC', 'cc'))
 cflags = shlex.split(os.environ.get('DECOMP_TEST_CFLAGS', '-pipe -g0'))
 low_disk = os.environ.get('DECOMP_TEST_LOW_DISK') == '1'
 memory_diagnostic = re.compile(
@@ -83,9 +83,10 @@ for test in tests:
             output.unlink(missing_ok=True)
 if failed:
     sys.exit('FAILED: ' + ', '.join(failed))
-for script in ['integration.py', 'libsig_integration.py', 'project_subjects.py']:
+scripts = ['integration.py', 'arm64_integration.py', 'libsig_integration.py', 'project_subjects.py']
+for script in scripts:
     arguments = [str(binary)] if script == 'libsig_integration.py' else []
     if not run_checked([sys.executable, str(root / 'tests' / script), *arguments], script):
         sys.exit(1)
     print('PASS', script, flush=True)
-print(f'PASS {len(tests)} ownership-compiled test suites and 3 CLI integration suites', flush=True)
+print(f'PASS {len(tests)} ownership-compiled test suites and {len(scripts)} CLI integration suites', flush=True)

@@ -19,9 +19,11 @@ fn (s &Session) debug_presentation(address u64, abi ir.Abi, mut names map[int]st
 		if param.class == .other { break }
 		mut reg := -1
 		if abi == .win64 {
-			if i < 4 { reg = if param.class == .floating { 70 + 4 * i } else { args[i] } }
-		} else if param.class == .floating {
-			if floats < 8 { reg = 70 + 4 * floats }
+			if i < 4 {
+				reg = if param.class == .floating { ir.vector_register(abi, i) } else { args[i] }
+			}
+		} else if param.class == .floating && !(abi == .windows_arm64 && info.variadic) {
+			if floats < 8 { reg = ir.vector_register(abi, floats) }
 			floats++
 		} else {
 			if integers < args.len { reg = args[integers] }

@@ -193,7 +193,7 @@ fn holds_call_operand(f &ir.Function, call int, block int, reg int) bool {
 	if value < 0 { return false }
 	if _ := constant(f, value) { return false }
 	ints := ir.argument_registers(f.abi)
-	if reg == ints[0] || reg == 70 { return false }
+	if reg == ints[0] || reg == ir.vector_result_register(f.abi) { return false }
 	mut target := f.blocks[block].term.value
 	if call >= 0 { target = f.calls[int(f.insts[call].imm)].indirect }
 	target = resolved(f, target)
@@ -238,34 +238,58 @@ fn argument_only(frame &FrameInfo, offset i64) bool {
 }
 
 fn stack_argument(frame &FrameInfo, call int, block int, off i64, name &string, abi ir.Abi) Argument {
-	mut out := Argument{ loc: Location{ kind: .stack, offset: off }, name: name.clone() }
+	return stack_argument_width(frame, call, block, off, name, abi, 0)
+}
+
+fn stack_argument_width(frame &FrameInfo, call int, block int, off i64, name &string, abi ir.Abi, bits int) Argument {
+	mut out := Argument{
+		loc:  Location{ kind: .stack, offset: off }
+		name: name.clone()
+		bits: if abi.is_arm64() {
+			bits
+		} else {
+			0
+		}
+	}
 	cf := call_frame(frame, call, block) or { return out }
 	if !cf.sp_known && !cf.relative { return out }
-	position := (if cf.relative { i64(0) } else { cf.sp }) + off - 8
+	position := (if cf.relative { i64(0) } else { cf.sp }) + off - ir.return_address_size(abi)
 	for index in cf.args_start .. cf.args_start + cf.args_len {
 		arg := frame.stack_args[index]
-		if arg.offset == position {
+		if arg.offset == position && (!abi.is_arm64() || bits <= arg.size * 8) {
 			out.value = arg.value
 			out.store = arg.store
+			if abi.is_arm64() && out.bits == 0 { out.bits = arg.size * 8 }
 			out.store_removable = call < 0 || (!cf.relative && removable_argument_store(frame, arg.offset))
 			return out
 		}
 	}
 	if call < 0 {
 		for input in frame.inputs {
-			if input.offset == position && input.size == 8 && input.load >= 0 {
+			if input.offset == position && (if abi.is_arm64() {
+				bits <= input.size * 8
+			} else {
+				input.size == 8
+			}) && input.load >= 0 {
 				out.value = input.load
+				if abi.is_arm64() && out.bits == 0 { out.bits = input.size * 8 }
 				return out
 			}
 		}
 	}
-	word := (off - 8 - shadow_bytes(abi)) / 8
+	word := (off - ir.stack_argument_offset(abi)) / 8
 	if !cf.relative && (call < 0 || (word >= 0 && word < 32 && cf.written & (u32(1) << word) != 0)) {
+		if abi.is_arm64() && call >= 0 {
+			slot := frame.slot_at(position)
+			if slot < 0 || (bits > 0 && position + (bits + 7) / 8 > frame.slots[slot].offset + frame.slots[slot].size) {
+				return out
+			}
+		}
 		out.has_slot = true
 		out.slot_offset = position
-		out.slot_size = 8
+		out.slot_size = if abi.is_arm64() && bits > 0 { (bits + 7) / 8 } else { 8 }
 		for slot in frame.slots {
-			if slot.base == 0 && slot.offset == position && slot.size < 8 {
+			if slot.base == 0 && slot.offset == position && slot.size < out.slot_size {
 				out.slot_size = slot.size
 				break
 			}

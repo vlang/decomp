@@ -1,7 +1,17 @@
 // Register roots and calling-convention state are ported from fast-decomp fd-x86.
 module x86
 
-pub const num_roots = 70
+pub const num_roots = 236
+// AArch64 has a separate bank from x86 roots and the scalarized x86 SIMD lanes.
+pub const arm_x0 = 134
+pub const arm_sp = 165
+pub const arm_n = 166
+pub const arm_z = 167
+pub const arm_c = 168
+pub const arm_v = 169
+pub const arm_v0 = 170
+pub const arm_fpcr = 234
+pub const arm_fpsr = 235
 pub const root_rax = 0
 pub const root_rcx = 1
 pub const root_rdx = 2
@@ -36,40 +46,52 @@ pub const flag_sf = u32(1 << 7)
 pub const flag_df = u32(1 << 10)
 pub const flag_of = u32(1 << 11)
 
-// RegSet is a copyable, allocation-free set of the 70 disjoint machine-state roots.
+// RegSet is a copyable, allocation-free set of disjoint machine-state roots.
 pub struct RegSet {
 pub mut:
-	lo u64
-	hi u64
+	lo       u64
+	hi       u64
+	upper_lo u64
+	upper_hi u64
 }
 
 pub fn (s RegSet) contains(root int) bool {
 	if root < 0 || root >= num_roots { return false }
-	return if root < 64 {
-		s.lo & (u64(1) << root) != 0
-	} else {
-		s.hi & (u64(1) << (root - 64)) != 0
+	word := match root / 64 {
+		0 { s.lo }
+		1 { s.hi }
+		2 { s.upper_lo }
+		else { s.upper_hi }
 	}
+	return word & (u64(1) << (root % 64)) != 0
 }
 
 pub fn (mut s RegSet) insert(root int) {
 	if root < 0 || root >= num_roots { return }
-	if root < 64 { s.lo |= u64(1) << root } else { s.hi |= u64(1) << (root - 64) }
+	mask := u64(1) << (root % 64)
+	match root / 64 {
+		0 { s.lo |= mask }
+		1 { s.hi |= mask }
+		2 { s.upper_lo |= mask }
+		else { s.upper_hi |= mask }
+	}
 }
 
 pub fn (s RegSet) union(other RegSet) RegSet {
-	return RegSet{ lo: s.lo | other.lo, hi: s.hi | other.hi }
+	return RegSet{ lo: s.lo | other.lo, hi: s.hi | other.hi, upper_lo: s.upper_lo | other.upper_lo, upper_hi: s.upper_hi | other.upper_hi }
 }
 
 pub fn (s RegSet) intersection(other RegSet) RegSet {
-	return RegSet{ lo: s.lo & other.lo, hi: s.hi & other.hi }
+	return RegSet{ lo: s.lo & other.lo, hi: s.hi & other.hi, upper_lo: s.upper_lo & other.upper_lo, upper_hi: s.upper_hi & other.upper_hi }
 }
 
 pub fn (s RegSet) difference(other RegSet) RegSet {
-	return RegSet{ lo: s.lo & ~other.lo, hi: s.hi & ~other.hi }
+	return RegSet{ lo: s.lo & ~other.lo, hi: s.hi & ~other.hi, upper_lo: s.upper_lo & ~other.upper_lo, upper_hi: s.upper_hi & ~other.upper_hi }
 }
 
-pub fn (s RegSet) is_empty() bool { return s.lo == 0 && s.hi == 0 }
+pub fn (s RegSet) is_empty() bool {
+	return s.lo == 0 && s.hi == 0 && s.upper_lo == 0 && s.upper_hi == 0
+}
 
 pub fn (s RegSet) roots() []int {
 	mut out := []int{}
@@ -78,7 +100,7 @@ pub fn (s RegSet) roots() []int {
 }
 
 pub fn (reg Register) is_gpr() bool {
-	return int(reg) >= int(Register.al) && int(reg) <= int(Register.r15)
+	return (int(reg) >= int(Register.al) && int(reg) <= int(Register.r15)) || (int(reg) >= int(Register.x0) && int(reg) <= int(Register.wzr))
 }
 
 pub fn (reg Register) low_bit() int {
@@ -87,6 +109,15 @@ pub fn (reg Register) low_bit() int {
 
 pub fn (reg Register) width() int {
 	r := int(reg)
+	if r >= int(Register.x0) && r <= int(Register.x30) { return 64 }
+	if r >= int(Register.w0) && r <= int(Register.w30) { return 32 }
+	if reg in [.arm_sp, .xzr] { return 64 }
+	if reg in [.wsp, .wzr] { return 32 }
+	if r >= int(Register.b0) && r <= int(Register.b31) { return 8 }
+	if r >= int(Register.h0) && r <= int(Register.h31) { return 16 }
+	if r >= int(Register.s0) && r <= int(Register.s31) { return 32 }
+	if r >= int(Register.d0) && r <= int(Register.d31) { return 64 }
+	if r >= int(Register.q0) && r <= int(Register.q31) { return 128 }
 	if r >= int(Register.al) && r <= int(Register.r15b) { return 8 }
 	if r >= int(Register.ax) && r <= int(Register.r15w) { return 16 }
 	if r >= int(Register.eax) && r <= int(Register.r15d) { return 32 }
@@ -109,6 +140,12 @@ pub fn (reg Register) width() int {
 // Use add_register for vector and x87 operands which can span several roots.
 pub fn (reg Register) root() int {
 	r := int(reg)
+	if r >= int(Register.x0) && r <= int(Register.x30) { return arm_x0 + r - int(Register.x0) }
+	if r >= int(Register.w0) && r <= int(Register.w30) { return arm_x0 + r - int(Register.w0) }
+	if reg in [.arm_sp, .wsp] { return arm_sp }
+	if r >= int(Register.b0) && r <= int(Register.q31) {
+		return arm_v0 + 2 * ((r - int(Register.b0)) % 32)
+	}
 	if r >= int(Register.rax) && r <= int(Register.r15) { return r - int(Register.rax) }
 	if r >= int(Register.eax) && r <= int(Register.r15d) { return r - int(Register.eax) }
 	if r >= int(Register.ax) && r <= int(Register.r15w) { return r - int(Register.ax) }
@@ -142,6 +179,11 @@ pub fn (reg Register) root() int {
 
 pub fn (mut s RegSet) add_register(reg Register) {
 	r := int(reg)
+	if r >= int(Register.q0) && r <= int(Register.q31) {
+		s.insert(reg.root())
+		s.insert(reg.root() + 1)
+		return
+	}
 	if r >= int(Register.st0) && r <= int(Register.st7) {
 		for n in 0 .. 8 { s.insert(root_fpr0 + n) }
 		return
@@ -167,6 +209,17 @@ fn (mut s RegSet) add_flags(mask u32) {
 }
 
 pub fn root_name(root int) string {
+	if root >= arm_x0 && root < arm_sp { return 'x${root - arm_x0}' }
+	if root >= arm_v0 && root < arm_fpcr {
+		return 'v${(root - arm_v0) / 2}_${if (root - arm_v0) % 2 == 0 { 'lo' } else { 'hi' }}'
+	}
+	if root == arm_sp { return 'sp' }
+	if root == arm_n { return 'n' }
+	if root == arm_z { return 'z' }
+	if root == arm_c { return 'c' }
+	if root == arm_v { return 'v' }
+	if root == arm_fpcr { return 'fpcr' }
+	if root == arm_fpsr { return 'fpsr' }
 	if root >= 0 && root < 16 {
 		return ['rax', 'rcx', 'rdx', 'rbx', 'rsp', 'rbp', 'rsi', 'rdi', 'r8', 'r9', 'r10', 'r11',
 			'r12', 'r13', 'r14', 'r15'][root]
@@ -194,6 +247,8 @@ pub fn root_name(root int) string {
 }
 
 pub fn root_width(root int) int {
+	if root >= arm_n && root <= arm_v { return 1 }
+	if root in [arm_fpcr, arm_fpsr] { return 32 }
 	if root >= root_cf && root <= root_df { return 1 }
 	if root >= root_xmm0 && root < root_mxcsr { return 128 }
 	if root >= root_fpr0 && root < root_fpcw { return 80 }

@@ -11,10 +11,10 @@ bin/decomp: $(shell find . -name '*.v' -not -path './thirdparty/*' -not -path '.
 
 check:
 	$(V) -ownership -check cmd/decomp
-	$(V) fmt -verify analysis cmd dataindex debuginfo discover image ir libdata libid lift metadata pipeline project x86
+	$(V) fmt -verify analysis arm64 cmd dataindex debuginfo discover image ir libdata libid lift metadata pipeline project x86
 
 fmt:
-	$(V) fmt -w analysis cmd dataindex debuginfo discover image ir libdata libid lift metadata pipeline project x86
+	$(V) fmt -w analysis arm64 cmd dataindex debuginfo discover image ir libdata libid lift metadata pipeline project x86
 
 test:
 	VEXE='$(V)' python3 tests/run.py

@@ -6,6 +6,8 @@ pub enum Abi {
 	sysv_amd64
 	win64
 	darwin_arm64
+	aapcs64
+	windows_arm64
 }
 
 pub fn (abi Abi) name() string {
@@ -13,7 +15,20 @@ pub fn (abi Abi) name() string {
 		.sysv_amd64 { 'sysv-amd64' }
 		.win64 { 'win64' }
 		.darwin_arm64 { 'darwin-arm64' }
+		.aapcs64 { 'aapcs64' }
+		.windows_arm64 { 'windows-arm64' }
 	}
+}
+
+fn (abi Abi) is_windows() bool {
+	return abi in [.win64, .windows_arm64]
+}
+
+// Share declarations with the same scalar data model. Record layouts and
+// constant values must match the selected ABI exactly in read_line.
+fn (abi Abi) uses_declarations(declared Abi) bool {
+	return declared == abi || (abi == .aapcs64 && declared == .sysv_amd64)
+		|| (abi == .windows_arm64 && declared == .win64)
 }
 
 pub enum TypeKind {

@@ -24,14 +24,29 @@ pub fn (t &Toolset) describe() string {
 }
 
 pub fn identify_toolset(img &image.Image) Toolset {
-	if img.format != .pe { return Toolset{ family: 'gnu' } }
-	pe := raw_u32(&img.data, 0x3c) or { return Toolset{ family: 'gnu' } }
+	fallback := Toolset{ family: if img.arch == .aarch64 { 'gnu-arm64' } else { 'gnu' } }
+	if img.format != .pe {
+		return fallback
+	}
+	pe := raw_u32(&img.data, 0x3c) or { return fallback }
 	has_linker := u64(pe) + 28 <= u64(img.data.len)
 	major := if has_linker { img.data[int(pe) + 26] } else { u8(0) }
 	minor := if has_linker { img.data[int(pe) + 27] } else { u8(0) }
 	builds := rich_builds(&img.data, u64(pe))
 	msvc := builds.len > 0 || (has_linker && major >= 14)
-	return Toolset{ family: if msvc { 'msvc' } else { 'gnu' }, builds: builds, has_linker: has_linker, linker_major: major, linker_minor: minor }
+	return Toolset{
+		family:       if img.arch == .aarch64 {
+			if msvc { 'msvc-arm64' } else { 'gnu-arm64' }
+		} else if msvc {
+			'msvc'
+		} else {
+			'gnu'
+		}
+		builds:       builds
+		has_linker:   has_linker
+		linker_major: major
+		linker_minor: minor
+	}
 }
 
 fn raw_u32(data &[]u8, at u64) ?u32 {

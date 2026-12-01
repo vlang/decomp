@@ -278,6 +278,15 @@ pub fn (b &Builder) name(index u32) string {
 }
 
 pub fn (mut b Builder) add_file(file &SigFile) ! {
+	if (b.entries.len > 0 || b.meta.family.len > 0) && b.meta.family != file.meta.family {
+		current := if b.meta.family.len > 0 { b.meta.family.clone() } else { '(unspecified)' }
+		incoming := if file.meta.family.len > 0 {
+			file.meta.family.clone()
+		} else {
+			'(unspecified)'
+		}
+		return error('cannot merge signature families ${current} and ${incoming}; merge each architecture/toolset family into a separate file')
+	}
 	b.meta.absorb(&file.meta)
 	for e in file.entries {
 		name_text := file.name(e.name)

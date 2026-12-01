@@ -95,6 +95,7 @@ mut:
 }
 
 fn stack_op(ins &x86.Instruction, mut scratch StackScratch) ?StackOp {
+	if ins.is_arm64 { return arm64_stack_op(ins) }
 	if ins.visible_count > 1 && ins.operands[0].kind == .reg && ins.operands[0].reg == .r11 && ins.mnemonic == 'lea' {
 		m := ins.operands[1].mem
 		if m.base == .rsp && m.index == .none && m.displacement >= -2147483648 && m.displacement <= 2147483647 {

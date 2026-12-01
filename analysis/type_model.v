@@ -38,9 +38,9 @@ pub mut:
 	result        TypeKind
 	result_signed bool
 	result_likely bool
-	points        u8
-	writes        u8
-	tags          [6]u64
+	points        u16
+	writes        u16
+	tags          [8]u64
 	result_tag    u64
 }
 

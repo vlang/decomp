@@ -28,6 +28,8 @@ fn parse_abi(name &string) !Abi {
 		'sysv-amd64' { .sysv_amd64 }
 		'win64' { .win64 }
 		'darwin-arm64' { .darwin_arm64 }
+		'aapcs64' { .aapcs64 }
+		'windows-arm64' { .windows_arm64 }
 		else { return error('unknown ABI ${*name}') }
 	}
 }
@@ -76,7 +78,9 @@ fn read_abi_definitions(abi Abi, sources &[]Source) !map[string]string {
 						parsed := parse_abi(&name)!
 						if parsed in seen { return error('duplicate ABI in typedef section') }
 						seen[parsed] = true
-						if parsed == abi { column = i + 1 }
+						if parsed == abi || (column < 0 && abi.uses_declarations(parsed)) {
+							column = i + 1
+						}
 					}
 				}
 				continue
@@ -149,7 +153,8 @@ fn (mut cat Catalogue) read_line(line &string, mut state ReadState, mut decoder 
 				}
 				mut applies := false
 				for name in parts[1].split(',') {
-					if parse_abi(&name)! == cat.abi { applies = true }
+					declared := parse_abi(&name)!
+					if cat.abi.uses_declarations(declared) { applies = true }
 				}
 				rule := parse_rule(&parts[2])!
 				state.left_preamble = true
@@ -213,7 +218,7 @@ fn (mut cat Catalogue) read_line(line &string, mut state ReadState, mut decoder 
 			cat.add_noreturn(&name, state.family)
 		}
 		'system-dlls' {
-			if cat.abi == .win64 { cat.system_dlls[line.all_before('|').to_lower()] = true }
+			if cat.abi.is_windows() { cat.system_dlls[line.all_before('|').to_lower()] = true }
 		}
 		'noreturn-symbols' { cat.noreturn_symbols[line.all_before('|')] = true }
 		'noreturn-rust-paths' { cat.noreturn_rust_paths << line.all_before('|') }

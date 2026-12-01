@@ -95,9 +95,9 @@ pub fn frame_run_state(seed u64) []u64 {
 	return regs
 }
 
-fn protected_bytes(frame &FrameInfo, regs &[]u64, options &FrameCheckOptions, seed u64) map[u64]u8 {
+fn protected_bytes(abi ir.Abi, frame &FrameInfo, regs &[]u64, options &FrameCheckOptions, seed u64) map[u64]u8 {
 	mut private := map[u64]u8{}
-	entry := (*regs)[4]
+	entry := (*regs)[ir.stack_register(abi)]
 	for slot in frame.slots {
 		if slot.base == 0 && slot.kind == .saved && slot.saved_register >= 0 {
 			check_store(mut private, entry + u64(slot.offset), (*regs)[slot.saved_register], slot.size * 8)
@@ -159,7 +159,7 @@ fn oracle_call(f &ir.Function, frame &FrameInfo, options &FrameCheckOptions, pri
 	} else {
 		state = f.blocks[block].register_out.clone()
 		term := f.blocks[block].term
-		mut read_regs := ir.candidate_argument_registers(f.abi)
+		mut read_regs := ir.call_input_registers(f.abi)
 		if term.site >= 0 && term.site < f.calls.len {
 			read_regs = f.calls[term.site].arg_regs.clone()
 			writes = f.calls[term.site].written_registers(f.abi)
@@ -188,8 +188,10 @@ fn oracle_call(f &ir.Function, frame &FrameInfo, options &FrameCheckOptions, pri
 		if !options.independent_answers { hash = check_mix(hash ^ v ^ u64(regs[pos] + 1)) }
 	}
 	if options.independent_answers { hash = check_mix(seed ^ check_mix(u64(index) ^ u64(0x5eed))) }
-	mut sp := run.registers[4]
-	if snapshot_value(&state, 4) >= 0 { sp = checked_value(values, defined, poison, state[4])! }
+	mut sp := run.registers[ir.stack_register(f.abi)]
+	if snapshot_value(&state, ir.stack_register(f.abi)) >= 0 {
+		sp = checked_value(values, defined, poison, state[ir.stack_register(f.abi)])!
+	}
 	mut area_known := false
 	mut area_end := i64(0)
 	if !tail {
@@ -213,7 +215,7 @@ fn oracle_call(f &ir.Function, frame &FrameInfo, options &FrameCheckOptions, pri
 	if scribble { oracle_range(mut run, private, options, sp, shadow, seed, hash ^ 1, false, true) }
 	if scribble && !options.independent_answers {
 		for pos, v in passed {
-			if regs[pos] == 4 { continue }
+			if regs[pos] == ir.stack_register(f.abi) { continue }
 			size := if options.object_bytes > 0 && options.object_bytes <= 2048 {
 				options.object_bytes
 			} else {
@@ -336,12 +338,12 @@ fn execute_frame(f &ir.Function, frame &FrameInfo, options &FrameCheckOptions, r
 					if tainted { return error('undefined store') }
 					check_store(mut run.memory, a, b, i.bits)
 					run.stores << ir.StoreEvent{a, b, i.bits}
-					if a - ((*regs)[4] - frame_window) >= 2 * frame_window {
+					if a - ((*regs)[ir.stack_register(f.abi)] - frame_window) >= 2 * frame_window {
 						run.events << FrameEvent{ kind: 0, address: a, value: b, bits: i.bits }
 					}
 				}
 				.call {
-					result = oracle_call(f, frame, options, private, &values, &defined, &poison, id, block, false, (*regs)[4], seed, scribble, mut run)!
+					result = oracle_call(f, frame, options, private, &values, &defined, &poison, id, block, false, (*regs)[ir.stack_register(f.abi)], seed, scribble, mut run)!
 				}
 				.unknown { return error('unknown effects are outside the frame oracle') }
 				.trap_if {
@@ -388,7 +390,7 @@ fn execute_frame(f &ir.Function, frame &FrameInfo, options &FrameCheckOptions, r
 				return run
 			}
 			.tail_call {
-				oracle_call(f, frame, options, private, &values, &defined, &poison, -1, block, true, (*regs)[4], seed, scribble, mut run)!
+				oracle_call(f, frame, options, private, &values, &defined, &poison, -1, block, true, (*regs)[ir.stack_register(f.abi)], seed, scribble, mut run)!
 				return run
 			}
 			.trap, .unreachable {
@@ -413,12 +415,13 @@ pub fn check_frame(before &ir.Function, after &ir.Function, frame &FrameInfo, op
 	for index in 0 .. options.runs {
 		if index > 0 { seed = check_mix(seed + u64(index)) }
 		mut regs := frame_run_state(seed)
+		regs[ir.stack_register(before.abi)] = frame_stack_base + (seed % 4096) * 16
 		for source in options.canary_sources {
 			if source.kind == .tls && source.base_register >= 0 {
 				regs[source.base_register] = frame_tls_base
 			}
 		}
-		private := protected_bytes(frame, &regs, options, seed)
+		private := protected_bytes(before.abi, frame, &regs, options, seed)
 		scribble := index % 2 == 1 && !options.independent_answers
 		left := execute_frame(before, frame, options, &regs, &private, seed, scribble) or {
 			stats.unsupported_runs++
@@ -474,7 +477,8 @@ pub fn check_frame(before &ir.Function, after &ir.Function, frame &FrameInfo, op
 		}
 		if !limited {
 			mut visible := callee_saved(before.abi)
-			for reg in [0, 2, 4, 70, 71, 74, 75] { visible.insert(reg) }
+			for reg in ir.result_registers(before.abi) { visible.insert(reg) }
+			visible.insert(ir.stack_register(before.abi))
 			for reg in visible.registers() {
 				if !left.poison[reg] && !right.poison[reg] && left.registers[reg] != right.registers[reg] {
 					return error('frame run ${index} seed 0x${seed:x}: exit ${ir.register_name(reg)} differs')

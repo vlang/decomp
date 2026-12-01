@@ -317,15 +317,15 @@ fn mutate_request(mut state ServerState, req &Request, raw &string) !string {
 	}
 	if !state.session.has_project { return error('no project; project_init creates it') }
 	path := state.session.project.path.clone()
-	windows := state.session.img.abi == .win64
+	target_abi := pipeline.image_project_abi(&state.session.img)
 	has_record := req.record !is json2.Null
 	count := int(has_record) + int(req.records.len > 0) + int(req.types.len > 0)
 	if count != 1 { return error('give exactly one of record, records, or types') }
 	if req.types.len > 0 {
 		if req.types.len > 65536 { return error('declaration exceeds 64 KiB') }
-		project.check_types_for_abi(&path, &req.types, windows)!
+		project.check_types_for_target(&path, &req.types, target_abi)!
 		if !req.dry_run {
-			project.append_types_for_abi(&path, &req.types, windows)!
+			project.append_types_for_target(&path, &req.types, target_abi)!
 			state.refresh()!
 		}
 		return '{"dry_run":${req.dry_run},"written":${!req.dry_run}}'
@@ -346,7 +346,7 @@ fn mutate_request(mut state ServerState, req &Request, raw &string) !string {
 		records << bound
 	}
 
-	pending.validate(windows)!
+	pending.validate_for_target(target_abi)!
 	if !req.dry_run {
 		// The complete batch is validated before any record is appended.
 		project.append_records(&path, &records)!

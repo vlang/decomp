@@ -6,9 +6,12 @@ module ir
 pub enum Abi {
 	sysv
 	win64
+	aapcs64
+	darwin_arm64
+	windows_arm64
 }
 
-pub const register_count = 134
+pub const register_count = 236
 
 pub enum Form {
 	registers
@@ -362,6 +365,13 @@ pub fn (f &Function) live_instructions() int {
 }
 
 pub fn register_name(reg int) string {
+	if reg >= 134 && reg < 165 { return 'x${reg - 134}' }
+	if reg >= 170 && reg < 234 {
+		return 'v${(reg - 170) / 2}_${if reg % 2 == 0 { 'lo64' } else { 'hi64' }}'
+	}
+	if reg >= 165 && reg < 170 { return ['sp', 'n', 'z', 'c', 'v'][reg - 165] }
+	if reg == 234 { return 'fpcr' }
+	if reg == 235 { return 'fpsr' }
 	if reg >= 70 && reg < 134 {
 		n := (reg - 70) / 4
 		lane := (reg - 70) % 4
@@ -411,6 +421,8 @@ pub fn register_name(reg int) string {
 }
 
 pub fn register_bits(reg int) int {
+	if reg >= 166 && reg <= 169 { return 1 }
+	if reg in [234, 235] { return 32 }
 	if reg >= 16 && reg <= 22 { return 1 }
 	if reg >= 23 && reg < 55 { return 128 }
 	if reg == 55 { return 32 }
@@ -421,10 +433,24 @@ pub fn register_bits(reg int) int {
 }
 
 pub fn argument_registers(abi Abi) []int {
+	if abi.is_arm64() { return []int{len: 8, init: 134 + index} }
 	return if abi == .win64 { [1, 2, 8, 9] } else { [7, 6, 2, 1, 8, 9] }
 }
 
 pub fn caller_saved_registers(abi Abi) []int {
+	if abi.is_arm64() {
+		mut out := []int{len: 18, init: 134 + index}
+		// x18 is reserved by Darwin and Windows, and platform-defined by AAPCS64.
+		if abi == .aapcs64 { out << 152 }
+		out << 164 // BL/BLR overwrite the link register.
+		for reg in 166 .. 170 { out << reg }
+		for n in 0 .. 32 {
+			if n < 8 || n >= 16 { out << 170 + 2 * n }
+			out << 171 + 2 * n // Only the low 64 bits of v8-v15 are preserved.
+		}
+		out << 235
+		return out
+	}
 	mut out := if abi == .win64 {
 		[0, 1, 2, 8, 9, 10, 11, 16, 17, 18, 19, 20, 21]
 	} else {
@@ -447,13 +473,20 @@ pub fn caller_saved_registers(abi Abi) []int {
 
 pub fn candidate_argument_registers(abi Abi) []int {
 	mut out := argument_registers(abi)
-	for n in 0 .. if abi == .sysv { 8 } else { 4 } { out << 70 + 4 * n }
+	for n in 0 .. vector_argument_count(abi) { out << vector_register(abi, n) }
 	return out
 }
 
 // Registers an unresolved tail transfer must preserve or pass to its callee.
 pub fn tail_registers(abi Abi) []int {
 	mut out := candidate_argument_registers(abi)
+	if abi.is_arm64() {
+		out << callee_saved_registers(abi)
+		out << 142 // x8 carries an indirect aggregate result address.
+		out << 164 // A tail transfer preserves the caller's return address.
+		out << 165
+		return out
+	}
 	for reg in [3, 4, 5, 12, 13, 14, 15, 22] { if reg !in out { out << reg } }
 	if abi == .win64 {
 		for reg in [6, 7] { if reg !in out { out << reg } }

@@ -19,6 +19,9 @@ pub enum Abi {
 	sysv
 	win64
 	darwin
+	aapcs64
+	darwin_arm64
+	windows_arm64
 }
 
 pub enum SectionKind {

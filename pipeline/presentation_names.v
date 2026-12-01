@@ -47,7 +47,7 @@ fn fresh_c_name(wanted &string, rules &CNameRules, mut taken map[string]bool) st
 // Build once per preparation, not once per call/load or fixed-point round.
 // Existing function identifiers remain authoritative for direct calls.
 fn (s &Session) presentation_names() PresentationNames {
-	rules := c_name_rules()
+	rules := c_name_rules_for_arch(s.img.arch)
 	mut taken := map[string]bool{}
 	mut function_names := map[string]string{}
 	for function in s.program.functions {
@@ -77,7 +77,7 @@ fn (s &Session) presentation_names() PresentationNames {
 	raw.sort()
 	mut parsed := []metadata.Name{cap: raw.len}
 	for name in raw { parsed << metadata.demangle_for(&name, s.img.format) }
-	chosen := assign_name_identifiers(&parsed, s.img.format)
+	chosen := assign_name_identifiers_for_arch(&parsed, s.img.format, s.img.arch)
 	// Numeric collision repair must not take another entity's chosen spelling.
 	for name in chosen { taken[name] = true }
 	mut identifiers := map[string]string{}

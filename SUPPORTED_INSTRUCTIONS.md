@@ -1,8 +1,9 @@
 # Instruction coverage and execution model
 
-The decoder accepts x86-64 encodings supported by the vendored Zydis 4.1.1
-decoder. The V lifter implements the families listed below. Decoding an
-instruction does not imply that the lifter implements its semantics.
+The x86-64 decoder accepts encodings supported by the vendored Zydis 4.1.1
+decoder. ARM64 uses a native V decoder for little-endian A64 instructions.
+The V lifters implement the families listed below. Decoding an instruction
+does not imply that the lifter implements its semantics.
 
 Data instructions outside these families remain explicit `unknown` effects with
 the decoder's register and memory access sets. Optimization retains those
@@ -14,7 +15,67 @@ undefined condition. The source-family audit is against fast-decomp commit
 `b64727aded1f6bcd60d866de425a349978522f7b`. Named processor intrinsics
 have the separate execution contract described below.
 
-## Integer instructions
+## ARM64 (AArch64)
+
+The loader selects ARM64 from ELF `EM_AARCH64`, PE machine `0xaa64`, or Mach-O
+`CPU_TYPE_ARM64`. Instructions are four bytes and must be aligned. ARM64 has
+its own register bank: X0–X30, SP, NZCV, and two 64-bit IR lanes per V0–V31.
+W-register writes clear the upper 32 bits. Register 31 is interpreted as SP or
+the zero register according to the encoding; writes to XZR/WZR are discarded.
+
+| Family | Implemented forms |
+| --- | --- |
+| Integer movement and addresses | `ADR`, `ADRP`, `MOVZ`, `MOVN`, `MOVK`, register/immediate aliases |
+| Arithmetic and flags | `ADD`, `ADDS`, `SUB`, `SUBS`, `ADC`, `ADCS`, `SBC`, `SBCS`; immediate, shifted and extended-register sources; `CMP`, `CMN` aliases |
+| Logical and conditional | `AND`, `ANDS`, `ORR`, `ORN`, `EOR`, `EON`, `BIC`, `BICS`; `CSEL`, `CSINC`, `CSINV`, `CSNEG`, `CCMP`, `CCMN`; all NZCV conditions |
+| Multiply and divide | `MADD`, `MSUB`, signed/unsigned long multiply-add/subtract, `SMULH`, `UMULH`, `SDIV`, `UDIV` and aliases |
+| Bit manipulation | Variable shifts/rotate; `UBFM`, `SBFM`, `BFM`, `EXTR` and aliases; `CLZ`, `CLS`, `RBIT`, `REV16`, `REV32`, `REV` |
+| Memory | Integer and FP/SIMD loads/stores of 8–128 bits, signed loads, literal loads, unsigned/scaled and unscaled offsets, register offsets with extension/shift, pre/post-index writeback, pairs and non-temporal pairs; acquire/release transfers retain sequential value effects |
+| Control flow | `B`, `BL`, `BR`, `BLR`, `RET`, conditional `B`, `CBZ`, `CBNZ`, `TBZ`, `TBNZ`; traps and unresolved transfers remain explicit |
+| Scalar floating point | FP32/FP64 arithmetic, square root, absolute/negate, min/max and number variants, comparisons, select, fused multiply-add/subtract variants, `FMOV`, `SCVTF`, `UCVTF`, `FCVT`, `FCVTZS`, `FCVTZU`, and `FRINTN/M/P/Z/I/X` |
+| NEON integer and floating lanes | 64-/128-bit movement and bitwise operations; integer add/subtract/multiply, comparisons, min/max; FP32/64 arithmetic, comparisons and min/max; immediate moves and bitwise operations; immediate shifts |
+| NEON lane movement | `DUP`, `UMOV`, `SMOV`, `INS`, `EXT`, `ZIP1/2`, `UZP1/2`, `TRN1/2`, `REV16/32/64`, `CNT`, and `TBL`/`TBX` with one to four table registers |
+| System and hints | `MRS`/`MSR` NZCV; `DMB`, `DSB`, `ISB`, and `YIELD` as ordered intrinsics; `NOP` and branch-target hints |
+
+The implementation preserves ARM-specific arithmetic behavior: unsigned
+subtraction carry means **no borrow**, signed/unsigned division by zero yields
+zero, and signed minimum divided by −1 yields the signed minimum. Bitfield
+wraps, sign extension, writeback addresses and W-register zero extension are
+explicit IR operations. Pair loads/stores calculate both addresses from the
+original base before applying writeback.
+
+Calls use AAPCS64, Apple ARM64, or Windows ARM64 register sets. X8 is retained
+as a possible indirect-result pointer, and a callee may clobber X30. A normal
+`RET` does not adjust SP. The analysis accounts for eight integer and eight
+FP argument registers, incoming stack arguments starting at offset zero,
+homogeneous FP aggregates, indirect large aggregates, Darwin fixed-argument
+stack packing, and Windows ARM64 variadic floating arguments in general
+registers. Project `long double` layouts distinguish AAPCS64 quad precision
+from Apple's and Windows' double precision.
+
+The floating-point model assumes the default FP environment, as for AMD64.
+FPCR/FPSR changes and unsupported system-register accesses remain opaque.
+Barriers retain ordering in the IR trace but do not simulate multicore memory
+ordering. Pointer authentication, SVE/SME, cryptographic instructions,
+exclusive/LSE atomics, FP16/FP128 arithmetic, unlisted NEON forms, `FRINTA`, and
+unimplemented rounded FP-to-integer variants remain explicit unknown effects.
+Unsupported words conservatively read/write the ARM register bank and memory;
+they cannot silently disappear during optimization.
+
+Tests combine LLVM-assembled words, expected mathematical results, original
+and optimized IR, and independently executed statement ASTs. The checked-in
+LLVM ELF fixture exercises the complete pipeline on either host. On ARM64
+Linux, a native CPU oracle additionally checks 168 arithmetic/NZCV, division,
+and NEON cases against the lifted IR, optimized IR and statement AST; it
+reports a skip on other hosts. Unknown
+effects and unmodelled calls are reported as skipped concrete samples, never
+as hardware-semantic matches.
+
+ABI references: [AAPCS64](https://github.com/ARM-software/abi-aa/blob/main/aapcs64/aapcs64.rst),
+[Apple ARM64](https://developer.apple.com/documentation/xcode/writing-arm64-code-for-apple-platforms),
+and [Windows ARM64](https://learn.microsoft.com/en-us/cpp/build/arm64-windows-abi-conventions).
+
+## AMD64 integer instructions
 
 Unless a row specifies otherwise, the supported forms use general-purpose
 registers, immediates, or ordinary memory operands at the instruction's legal

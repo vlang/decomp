@@ -179,6 +179,7 @@ fn compatible_tables(short &JumpTable, long &JumpTable) bool {
 }
 
 fn prove_jump(img &image.Image, ctx &DiscoveryContext, f &Function, at int, candidate bool, unproven bool) JumpProof {
+	if img.arch == .aarch64 { return arm64_prove_jump(img, ctx, f, at, candidate, unproven) }
 	preds := predecessors(f)
 	chain := table_chain(f, &preds, at)
 	own := [ChainBlock{ block: at }]

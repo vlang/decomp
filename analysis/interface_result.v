@@ -336,6 +336,8 @@ fn set_for_caller(f &ir.Function, cfg &ir.Cfg, marks &Relevance, reg int) Caller
 }
 
 fn decide_result(f &ir.Function, cfg &ir.Cfg, ctx &InterfaceContext, frame &FrameInfo, exits &ContractExits, marks &Relevance, mut out FunctionInterface) {
+	int_result := ir.result_register(f.abi)
+	vec_result := ir.vector_result_register(f.abi)
 	mut result := FunctionResult{}
 	mut beside := false
 	if ctx.has_own {
@@ -343,35 +345,39 @@ fn decide_result(f &ir.Function, cfg &ir.Cfg, ctx &InterfaceContext, frame &Fram
 		result.shape.evidence = ctx.own.evidence
 		result.from_prototype = true
 	} else if exits.exits.len > 0 {
-		integer := exits.value_everywhere.contains(0)
-		vector := exits.value_everywhere.contains(70)
-		leftover := integer && leftover_result(f, cfg, ctx, 0)
+		integer := exits.value_everywhere.contains(int_result)
+		vector := exits.value_everywhere.contains(vec_result)
+		leftover := integer && leftover_result(f, cfg, ctx, int_result)
 		mut reg := -1
 		if leftover {
-			if vector && float_result(f, cfg, ctx, 70, false) { reg = 70 }
+			if vector && float_result(f, cfg, ctx, vec_result, false) { reg = vec_result }
 		} else if integer && !vector {
-			reg = 0
+			reg = int_result
 		} else if vector && !integer {
-			reg = 70
+			reg = vec_result
 		} else if integer && vector {
 			out.notes << 'integer and vector result registers both written at every exit'
-			reg = if float_at_every_exit(f, 70) && leftover_at_every_exit(f, 0) { 70 } else { 0 }
-			if computed_result(f, cfg, frame, marks, 70) && !computed_result(f, cfg, frame, marks, 0) {
-				reg = 70
+			reg = if float_at_every_exit(f, vec_result) && leftover_at_every_exit(f, int_result) {
+				vec_result
+			} else {
+				int_result
+			}
+			if computed_result(f, cfg, frame, marks, vec_result) && !computed_result(f, cfg, frame, marks, int_result) {
+				reg = vec_result
 			}
 		}
 		if reg >= 0 {
 			result.shape = ResultShape{ kind: .value, reg: reg, bits: presented_result_bits(f, cfg, ctx, reg), evidence: .likely, forwarded: exits.forwarded.contains(reg) }
-			if reg == 0 {
+			if reg == int_result {
 				set := set_for_caller(f, cfg, marks, reg)
 				result.shape.weak = set == .no
 				beside = set == .beside_call
 			}
-		} else if exits.void_somewhere.contains(0) && exits.void_somewhere.contains(70) {
+		} else if exits.void_somewhere.contains(int_result) && exits.void_somewhere.contains(vec_result) {
 			result.shape.kind = .void_
 		} else if leftover {
-			if computed_result(f, cfg, frame, marks, 0) || computed_result(f, cfg, frame, marks, 70) {
-				result.shape = ResultShape{ kind: .value, reg: 0, bits: presented_result_bits(f, cfg, ctx, 0), evidence: .likely, forwarded: exits.forwarded.contains(0) }
+			if computed_result(f, cfg, frame, marks, int_result) || computed_result(f, cfg, frame, marks, vec_result) {
+				result.shape = ResultShape{ kind: .value, reg: int_result, bits: presented_result_bits(f, cfg, ctx, int_result), evidence: .likely, forwarded: exits.forwarded.contains(int_result) }
 			} else {
 				result.shape = ResultShape{ kind: .void_, evidence: .likely }
 			}
@@ -379,18 +385,18 @@ fn decide_result(f &ir.Function, cfg &ir.Cfg, ctx &InterfaceContext, frame &Fram
 	}
 	if result.shape.kind == .value && result.shape.evidence == .likely && !result.from_prototype {
 		reg := result.shape.reg
-		mine := if reg == 70 {
+		mine := if reg == vec_result {
 			ctx.result_demand.vector_result
 		} else {
 			ctx.result_demand.int_result
 		}
-		other_demand := if reg == 70 {
+		other_demand := if reg == vec_result {
 			ctx.result_demand.int_result
 		} else {
 			ctx.result_demand.vector_result
 		}
-		other := if reg == 70 { 0 } else { 70 }
-		computed := computed_result(f, cfg, frame, marks, 0) || computed_result(f, cfg, frame, marks, 70)
+		other := if reg == vec_result { int_result } else { vec_result }
+		computed := computed_result(f, cfg, frame, marks, int_result) || computed_result(f, cfg, frame, marks, vec_result)
 		if mine == .unused && other_demand == .used_proven && exits.value_everywhere.contains(other) && computed_result(f, cfg, frame, marks, other) {
 			result.shape.reg = other
 			result.shape.bits = presented_result_bits(f, cfg, ctx, other)
@@ -416,7 +422,7 @@ fn decide_result(f &ir.Function, cfg &ir.Cfg, ctx &InterfaceContext, frame &Fram
 				result.also = other
 				out.notes << 'both result registers hold computations for the caller'
 			}
-			if result.shape.reg < 16 && result.shape.bits < 64 {
+			if ir.is_integer_register(result.shape.reg) && result.shape.bits < 64 {
 				mut bases := []int{}
 				returned := returned_marks(f, cfg, result.shape.reg)
 				for id, marked in returned {

@@ -82,7 +82,23 @@ fn (s &Session) class_flow_context(prepared &Prepared) ClassFlowContext {
 			}
 		}
 	}
-	return ClassFlowContext{ primary_bases: bases, sizes: sizes, slots: slots, polymorphic: polymorphic, methods: methods, functions: by_function, globals: globals, known_callers: known, method_candidates: candidates, itanium: s.img.abi == .sysv }
+	return ClassFlowContext{
+		primary_bases:     bases
+		sizes:             sizes
+		slots:             slots
+		polymorphic:       polymorphic
+		methods:           methods
+		functions:         by_function
+		globals:           globals
+		known_callers:     known
+		method_candidates: candidates
+		itanium:           s.img.abi in [
+			.sysv,
+			.darwin,
+			.aapcs64,
+			.darwin_arm64,
+		]
+	}
 }
 
 fn (s &Session) virtual_slot_families(prepared &Prepared) []SlotFamily {

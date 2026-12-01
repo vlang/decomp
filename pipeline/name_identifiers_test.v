@@ -2,7 +2,9 @@
 module pipeline
 
 import discover
+import image
 import metadata
+import project
 
 fn identifier_fixture(raw &[]string) map[string]string {
 	mut parsed := []metadata.Name{}
@@ -103,4 +105,81 @@ fn test_runtime_function_names_use_the_overload_resolution_and_preserve_unnamed_
 	index := metadata.Index{}
 	apply_function_names(mut program, &index, .elf)
 	assert program.functions.map(it.c_name) == ['Rect__area_void', 'Rect__area_int', 'sub_3000']
+}
+
+fn test_machine_register_name_reservations_follow_the_image_architecture() {
+	amd64 := c_name_rules()
+	arm64 := c_name_rules_for_arch(.aarch64)
+	names := ['v', 'x0', 'x30', 'sp', 'n', 'z', 'c', 'v0_lo64', 'v31_hi64', 'fpcr', 'fpsr']
+	mut parsed := []metadata.Name{}
+	for name in names {
+		assert amd64.usable(&name), name
+		assert !arm64.usable(&name), name
+		parsed << metadata.demangle_for(&name, .elf)
+	}
+	assert assign_name_identifiers(&parsed, .elf) == names
+	assert assign_name_identifiers_for_arch(&parsed, .elf, .aarch64) == ['x_v_', 'x0_', 'x30_',
+		'sp_', 'n_', 'z_', 'c_', 'v0_lo64_', 'v31_hi64_', 'fpcr_', 'fpsr_']
+	for name in ['rax', 'rsp', 'rdi', 'xmm0', 'xmm15_hi64'] {
+		assert !amd64.usable(&name), name
+		assert arm64.usable(&name), name
+	}
+	// SSA temporaries and shared C helpers remain reserved on both targets.
+	for name in ['v0', 'v31', '__load64', 'local_0', 'uint64_t'] {
+		assert !amd64.usable(&name) && !arm64.usable(&name), name
+	}
+}
+
+fn test_arm64_session_function_import_and_global_names_avoid_machine_registers() {
+	mut program := discover.Program{
+		functions: [
+			discover.Function{ address: 0x1000, name: 'v', source: 'symbol' },
+			discover.Function{ address: 0x1100, name: 'x0', source: 'symbol' },
+		]
+	}
+	mut amd64 := discover.Program{ functions: program.functions.clone() }
+	index := metadata.Index{}
+	apply_function_names(mut amd64, &index, .elf)
+	assert amd64.functions.map(it.c_name) == ['v', 'x0']
+	apply_function_names_for_arch(mut program, &index, .elf, .aarch64)
+	assert program.functions.map(it.c_name) == ['x_v_', 'x0_']
+	s := Session{
+		img:         image.Image{
+			arch:    .aarch64
+			imports: [
+				image.Import{ name: 'sp', slot: 0x2000 },
+				image.Import{ name: 'v0_lo64', slot: 0x2010 },
+			]
+			symbols: [
+				image.Symbol{ name: 'n', address: 0x3000, kind: .object },
+				image.Symbol{ name: 'z', address: 0x3010, kind: .object },
+				image.Symbol{ name: 'c', address: 0x3020, kind: .object },
+				image.Symbol{ name: 'fpcr', address: 0x3030, kind: .object },
+				image.Symbol{ name: 'fpsr', address: 0x3040, kind: .object },
+			]
+		}
+		program:     program
+		annotations: {
+			'global:0x3050': project.Facts{ name: 'v31_hi64' }
+		}
+	}
+	names := s.presentation_names()
+	assert names.imports[0x2000] == 'sp_'
+	assert names.imports[0x2010] == 'v0_lo64_'
+	assert names.global_name(0x3000) == 'n_'
+	assert names.global_name(0x3010) == 'z_'
+	assert names.global_name(0x3020) == 'c_'
+	assert names.global_name(0x3030) == 'fpcr_'
+	assert names.global_name(0x3040) == 'fpsr_'
+	assert names.global_name(0x3050) == 'v31_hi64_'
+	assert names.issues[0x3050].contains('printed as `v31_hi64_`')
+	x64 := Session{
+		img: image.Image{
+			imports: [image.Import{ name: 'v', slot: 0x2000 }]
+			symbols: [image.Symbol{ name: 'x0', address: 0x3000, kind: .object }]
+		}
+	}
+	x64_names := x64.presentation_names()
+	assert x64_names.imports[0x2000] == 'v'
+	assert x64_names.global_name(0x3000) == 'x0'
 }

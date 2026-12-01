@@ -8,6 +8,10 @@ import metadata
 // A symbol's full display spelling is not another mangled name. Preserve its
 // original bytes until format-aware demangling, including ELF symbol versions.
 fn apply_function_names(mut program discover.Program, index &metadata.Index, format image.Format) {
+	apply_function_names_for_arch(mut program, index, format, .x86_64)
+}
+
+fn apply_function_names_for_arch(mut program discover.Program, index &metadata.Index, format image.Format, arch image.Arch) {
 	mut names := map[u64]int{}
 	mut parsed_names := []metadata.Name{}
 	mut functions := []int{}
@@ -40,6 +44,6 @@ fn apply_function_names(mut program discover.Program, index &metadata.Index, for
 		functions << position
 		parsed_names << parsed
 	}
-	identifiers := assign_name_identifiers(&parsed_names, format)
+	identifiers := assign_name_identifiers_for_arch(&parsed_names, format, arch)
 	for at, function in functions { program.functions[function].c_name = identifiers[at].clone() }
 }
