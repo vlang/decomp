@@ -54,6 +54,8 @@ registers. Project `long double` layouts distinguish AAPCS64 quad precision
 from Apple's and Windows' double precision.
 
 The floating-point model assumes the default FP environment, as for AMD64.
+Scalar and NEON NaN results follow the
+[ARM64 rules](docs/PARITY.md#architecture-coverage) for that environment.
 FPCR/FPSR changes and unsupported system-register accesses remain opaque.
 Barriers retain ordering in the IR trace but do not simulate multicore memory
 ordering. Pointer authentication, SVE/SME, cryptographic instructions,
@@ -65,9 +67,10 @@ they cannot silently disappear during optimization.
 Tests combine LLVM-assembled words, expected mathematical results, original
 and optimized IR, and independently executed statement ASTs. The checked-in
 LLVM ELF fixture exercises the complete pipeline on either host. On ARM64
-Linux, a native CPU oracle additionally checks 168 arithmetic/NZCV, division,
-and NEON cases against the lifted IR, optimized IR and statement AST; it
-reports a skip on other hosts. Unknown
+Linux, a native CPU oracle additionally checks 520 cases: 168 integer/NZCV,
+division and SIMD cases, 220 scalar floating-point cases and 132 NEON
+floating-point cases. It compares hardware with lifted IR, optimized IR and
+statement AST, and reports a skip on other hosts. Unknown
 effects and unmodelled calls are reported as skipped concrete samples, never
 as hardware-semantic matches.
 

@@ -134,6 +134,11 @@ fn lift_arm64_vector(mut f ir.Function, block int, ins &x86.Instruction) bool {
 			} else {
 				binary(mut f, block, op, x, y, if compare { 1 } else { element_bits }, address)
 			}
+			if op in [.fadd, .fsub, .fmul, .fdiv] {
+				inputs := [x, y]
+				value = arm64_float_nan_result(mut f, block, value, &inputs, element_bits, address)
+				value = arm64_float_typed_result(mut f, block, value, element_bits, address)
+			}
 			if *name == 'cmtst' {
 				value = binary(mut f, block, .ne, value, constant(mut f, block, 0, element_bits, address), 1, address)
 			}

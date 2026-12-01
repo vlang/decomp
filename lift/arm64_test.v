@@ -39,6 +39,14 @@ fn test_arm64_lifter_against_native_cpu() {
 				for i in 0 .. 4 {
 					assert result.registers[x86.arm_n + i] == (values[4] >> (31 - i)) & 1, line
 				}
+			} else if parts[0] == 'F' {
+				assert parts.len == 7
+				regs[x86.arm_v0 + 2] = values[0]
+				regs[x86.arm_v0 + 4] = values[1]
+				regs[x86.arm_v0 + 6] = values[2]
+				result := run_arm64_test([word], &regs, &memory, x86.arm_v0)!
+				assert result.return_value == values[3], line
+				assert result.registers[x86.arm_v0 + 1] == values[4], line
 			} else {
 				assert parts[0] == 'V' && parts.len == 8
 				for i in 0 .. 4 { regs[x86.arm_v0 + 2 + i] = values[i] }
@@ -48,7 +56,7 @@ fn test_arm64_lifter_against_native_cpu() {
 			}
 			cases++
 		}
-		assert cases == 168
+		assert cases == 520 // 168 integer/SIMD, 220 scalar FP and 132 NEON FP cases.
 	} $else {
 		eprintln('SKIP AArch64 native CPU oracle: requires an ARM64 Linux host')
 	}

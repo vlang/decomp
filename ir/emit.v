@@ -503,7 +503,9 @@ fn instruction_expr(f &Function, id int, inline_value &[]bool, depth int, presen
 		}
 		.extract { text = '(${a} >> ${inst.imm})' }
 		.insert { text = '__insert(${a}, ${b}, ${inst.imm}, ${b_bits})' }
-		.concat { text = '((${a} << ${b_bits}) | ${b})' }
+		// Widen before shifting: a narrow operand can overflow C's promoted
+		// type even when the complete concatenation fits its IR result width.
+		.concat { text = '(((uint64_t)(${a}) << ${b_bits}) | ${b})' }
 		.udiv_wide, .urem_wide, .sdiv_wide, .srem_wide {
 			text = '__${inst.op}(${a}, ${b}, ${c}, ${inst.bits})'
 		}

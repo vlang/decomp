@@ -13,6 +13,84 @@ fn arm64_float_neg(mut f ir.Function, block int, value int, bits int, address u6
 	return binary(mut f, block, .bxor, value, constant(mut f, block, u64(1) << (bits - 1), bits, address), bits, address)
 }
 
+// Shared FP arithmetic has x86 NaN rules. Express Arm's default AH=DN=0
+// policy in the IR so its interpreter, optimizer and emitted C agree on every
+// host: invalid results are positive canonical NaNs, and the first signaling
+// NaN precedes every quiet NaN. Inputs are ordered by architectural priority.
+fn arm64_float_nan_result(mut f ir.Function, block int, value int, inputs &[]int, bits int, address u64) int {
+	default_nan := constant(mut f, block, if bits == 32 {
+		u64(0x7fc00000)
+	} else {
+		u64(0x7ff8000000000000)
+	}, bits, address)
+	quiet_bit := constant(mut f, block, if bits == 32 { u64(1) << 22 } else { u64(1) << 51 }, bits, address)
+	zero := constant(mut f, block, 0, bits, address)
+	invalid := binary(mut f, block, .funordered, value, value, 1, address)
+	mut result := select_value(mut f, block, invalid, default_nan, value, bits, address)
+	mut nan_inputs := []int{cap: inputs.len}
+	mut signal_inputs := []int{cap: inputs.len}
+	mut quieted := []int{cap: inputs.len}
+	for input in *inputs {
+		nan := binary(mut f, block, .funordered, input, input, 1, address)
+		quiet := binary(mut f, block, .band, input, quiet_bit, bits, address)
+		signal := binary(mut f, block, .band, nan, binary(mut f, block, .eq, quiet, zero, 1, address), 1, address)
+		nan_inputs << nan
+		signal_inputs << signal
+		quieted << binary(mut f, block, .bor, input, quiet_bit, bits, address)
+	}
+	for i in 0 .. inputs.len {
+		index := inputs.len - 1 - i
+		result = select_value(mut f, block, nan_inputs[index], quieted[index], result, bits, address)
+	}
+	for i in 0 .. inputs.len {
+		index := inputs.len - 1 - i
+		result = select_value(mut f, block, signal_inputs[index], quieted[index], result, bits, address)
+	}
+	return result
+}
+
+fn arm64_float_typed_result(mut f ir.Function, block int, value int, bits int, address u64) int {
+	// Normalization produces only quiet NaNs. Same-width conversion is therefore
+	// bit-identical and retains explicit floating-result evidence for recovery.
+	return unary(mut f, block, .fconvert, value, bits, address)
+}
+
+fn arm64_float_fma_result(mut f ir.Function, block int, value int, a int, b int, c int, bits int, address u64) int {
+	// FPMulAdd processes the addend before the multiplicands. The operands here
+	// already include FMSUB/FNMADD/FNMSUB's specified sign changes.
+	inputs := [c, a, b]
+	mut result := arm64_float_nan_result(mut f, block, value, &inputs, bits, address)
+	zero := constant(mut f, block, 0, bits, address)
+	mask := constant(mut f, block, (u64(1) << (bits - 1)) - 1, bits, address)
+	infinity := constant(mut f, block, if bits == 32 {
+		u64(0x7f800000)
+	} else {
+		u64(0x7ff0000000000000)
+	}, bits, address)
+	quiet_bit := constant(mut f, block, if bits == 32 { u64(1) << 22 } else { u64(1) << 51 }, bits, address)
+	abs_a := binary(mut f, block, .band, a, mask, bits, address)
+	abs_b := binary(mut f, block, .band, b, mask, bits, address)
+	inf_a := binary(mut f, block, .eq, abs_a, infinity, 1, address)
+	inf_b := binary(mut f, block, .eq, abs_b, infinity, 1, address)
+	zero_a := binary(mut f, block, .eq, abs_a, zero, 1, address)
+	zero_b := binary(mut f, block, .eq, abs_b, zero, 1, address)
+	left := binary(mut f, block, .band, inf_a, zero_b, 1, address)
+	right := binary(mut f, block, .band, inf_b, zero_a, 1, address)
+	invalid_product := binary(mut f, block, .bor, left, right, 1, address)
+	nan_c := binary(mut f, block, .funordered, c, c, 1, address)
+	quiet_c := binary(mut f, block, .ne, binary(mut f, block, .band, c, quiet_bit, bits, address), zero, 1, address)
+	quiet_nan_c := binary(mut f, block, .band, nan_c, quiet_c, 1, address)
+	invalid := binary(mut f, block, .band, quiet_nan_c, invalid_product, 1, address)
+	// A quiet-NaN addend does not suppress the invalid 0*infinity product.
+	default_nan := constant(mut f, block, if bits == 32 {
+		u64(0x7fc00000)
+	} else {
+		u64(0x7ff8000000000000)
+	}, bits, address)
+	result = select_value(mut f, block, invalid, default_nan, result, bits, address)
+	return arm64_float_typed_result(mut f, block, result, bits, address)
+}
+
 fn lift_arm64_float(mut f ir.Function, block int, ins &x86.Instruction) bool {
 	// Advanced SIMD has the same mnemonics but different lane/write semantics.
 	if ins.word & 0x10000000 == 0 || ins.visible_count < 2 { return false }
@@ -70,7 +148,10 @@ fn lift_arm64_float(mut f ir.Function, block int, ins &x86.Instruction) bool {
 		} else if *name == 'fabs' {
 			binary(mut f, block, .band, a, constant(mut f, block, (u64(1) << (bits - 1)) - 1, bits, address), bits, address)
 		} else if *name == 'fsqrt' {
-			unary(mut f, block, .fsqrt, a, bits, address)
+			raw := unary(mut f, block, .fsqrt, a, bits, address)
+			inputs := [a]
+			result := arm64_float_nan_result(mut f, block, raw, &inputs, bits, address)
+			arm64_float_typed_result(mut f, block, result, bits, address)
 		} else {
 			mode := match *name {
 				'frintm' { u64(1) }
@@ -100,7 +181,10 @@ fn lift_arm64_float(mut f ir.Function, block int, ins &x86.Instruction) bool {
 				else { ir.Op.fmul }
 			}
 			value = binary(mut f, block, op, a, b, bits, address)
+			inputs := [a, b]
+			value = arm64_float_nan_result(mut f, block, value, &inputs, bits, address)
 			if *name == 'fnmul' { value = arm64_float_neg(mut f, block, value, bits, address) }
+			value = arm64_float_typed_result(mut f, block, value, bits, address)
 		}
 		arm64_write_register(mut f, block, dst.reg, value, address)
 		return true
@@ -111,7 +195,8 @@ fn lift_arm64_float(mut f ir.Function, block int, ins &x86.Instruction) bool {
 		mut c := arm64_read_operand(mut f, block, &ins.operands[3], bits, address)
 		if *name in ['fmsub', 'fnmadd'] { a = arm64_float_neg(mut f, block, a, bits, address) }
 		if *name in ['fnmadd', 'fnmsub'] { c = arm64_float_neg(mut f, block, c, bits, address) }
-		value := f.append(block, ir.Inst{ op: .ffma, bits: bits, a: a, b: b, c: c, address: address })
+		raw := f.append(block, ir.Inst{ op: .ffma, bits: bits, a: a, b: b, c: c, address: address })
+		value := arm64_float_fma_result(mut f, block, raw, a, b, c, bits, address)
 		arm64_write_register(mut f, block, dst.reg, value, address)
 		return true
 	}

@@ -34,10 +34,25 @@ exercises the complete pipeline through `pipeline/arm64_test.v` and
 [`tests/arm64_integration.py`](../tests/arm64_integration.py) on either host.
 Its CLI checks cover discovery, verification, register/stack arguments,
 floating results, stripped input, project annotations, signatures, exports,
-resident services and MCP. `lift/arm64_test.v` also contains a 168-case native
-CPU oracle that runs on ARM64 Linux and explicitly skips on other hosts.
+resident services and MCP. `lift/arm64_test.v` also contains a native CPU
+oracle for integer, SIMD and scalar floating-point instructions that runs on
+ARM64 Linux and explicitly skips on other hosts.
 CI is configured for both Linux x86-64 and ARM64; the historical report above
 remains unchanged while the combined source is validated separately.
+
+ARM64 floating-point lowering uses the modeled default FPCR environment
+(`AH=0`, `DN=0`). Invalid arithmetic produces the positive default NaN;
+signaling operands take priority over quiet NaNs, and fused arithmetic checks
+the addend before its multiplicands within each group. The fused
+zero-times-infinity case and the sign operations of negated instructions retain
+their separate rules. These follow Arm's `FPDefaultNaN`, `FPProcessNaNs`,
+`FPProcessNaNs3` and `FPMulAdd`
+[instruction pseudocode](https://www.scs.stanford.edu/~zyedidia/arm64/shared_pseudocode.html).
+Scalar and NEON lane corrections are represented in the lifted IR, so the
+interpreter and emitted C use the guest's rules on either host. A same-width
+floating conversion preserves both the normalized bits and floating-result
+evidence used by interface recovery. FPCR changes remain outside the modeled
+environment, as documented in the supported-instruction report.
 
 ## Reproduced translation regressions
 
@@ -45,7 +60,9 @@ remains unchanged while the combined source is validated separately.
 | --- | --- | --- |
 | Narrow tail-call arguments | A fortified `__printf_chk` PLT thunk failed contract verification because a 32-bit argument was checked as a 64-bit read. | Tail arguments use the callee's read width. Separately preserved outputs still observe their full width. `analysis/interface_test.v` and the fortified fixture in `tests/integration.py` cover both boundaries. |
 | Conditional register preservation | A return phi combining an unchanged entry register with a defined result was incorrectly treated as a read of the entry value. | Unchanged same-register phi arms preserve the register; computed arms remain observable. Positive and negative cases live in `analysis/interface_test.v`. |
-| Floating-point bits | FMA selected a different NaN operand on the host, and emitted rounding left a signaling NaN unquieted. | The V evaluator and C helpers follow upstream's first-NaN, payload, quieting, invalid-result and conversion rules. `ir/float_parity_test.v` checks raw bits and executes compiled C helpers. |
+| x86 floating-point bits | FMA selected a different NaN operand on the host, and emitted rounding left a signaling NaN unquieted. | The shared V evaluator and C helpers follow the pinned x86 reference's first-NaN, payload, quieting, invalid-result and conversion rules. `ir/float_parity_test.v` checks raw bits and executes compiled C helpers. |
+| ARM64 floating-point bits | Shared x86 arithmetic imposed the negative indefinite NaN and x86 operand priority on ARM64 scalar and NEON operations. | ARM64 lowering applies its default-NaN, signaling-payload and fused-operation rules before the result is observed. `lift/arm64_float_nan_test.v` checks raw bits through IR, optimization, AST and compiled emitted C, plus floating-result recovery. The native ARM oracle supplies independent hardware cases when run on ARM64 Linux. |
+| Emitted concatenation width | Packing two 32-bit lanes shifted a 32-bit C expression by 32, producing undefined behavior and failing compilation with `-Werror`. | Widen the high operand before shifting, as the pinned Rust emitter does. `ir/emitted_c_test.v` executes compiled concatenations with nonzero high bits, and the ARM64 NaN regressions check emitted NEON lanes. |
 | Merged return state | The unoptimized original `avg` function emitted an integer loop counter instead of its floating-point result because dead-code elimination discarded the merged XMM return value before interface recovery. | Return-register snapshots remain observable to optimization. `ir/ssa_test.v` preserves the merged value, and the original-source `avg` oracle checks the emitted result's bits, including negative zero. |
 | Return-use accounting | A full-width returned phi could be narrowed to an 8-bit consumer, and a safe quotient observed only by the return snapshot could be deleted. Join splitting could also invalidate dominance of a value observed only at an exit. | Return snapshots count as full-width uses and nonlocal exit values count as escaping. `ir/ssa_test.v` and `ir/control_recovery_test.v` check retained values and the corresponding genuinely unobserved cases that remain eligible for optimization. |
 | Switches inside loops | Four functions in the original Lua input failed region verification because an ordinary `continue` through an intervening switch was incorrectly required to have a label. | Continue targets the nearest loop, skipping switch scopes; break still targets the nearest loop or switch. `ir/regions_test.v` ports the original switch-in-loop shape, executes every case through the independent AST, and keeps a negative test for a missing label across an inner loop. |
