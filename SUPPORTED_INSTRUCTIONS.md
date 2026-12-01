@@ -136,8 +136,10 @@ zero-iteration path. The native tests isolate 80 such premise cases; the other
 The recovered control-flow graph represents direct and indirect calls, direct
 jumps, condition-code branches, `jrcxz`/`jecxz`, `loop`, `loope`, `loopne`, and
 returns. Calls retain a call site and ABI clobber sets. Known trap instructions
-end a block with a trap. Indirect transfers retain a runtime target, including a
-fallback when discovery finds candidate jump-table destinations.
+end a block with a trap. Indirect transfers retain a runtime target. Heuristic
+or incomplete jump tables retain an unresolved fallback. A proven immutable
+table with every successor recovered has an unreachable default, as upstream
+does; the runtime target comparisons remain in place.
 
 These are decompiler-level operations. A call is not interpreted as a real
 process call or as a hardware push of a return address, and RET advances RSP by eight bytes plus
@@ -203,8 +205,10 @@ SSE minimum/maximum select the second operand for equal or unordered inputs,
 preserving its zero sign and NaN payload. Invalid floating-point-to-integer
 conversions produce the architecture's indefinite integer value under the
 masked-exception assumption. Floating-point IR operations are deliberately
-excluded from constant folding. Arithmetic NaN payload selection and every
-host floating-point corner case have not been exhaustively validated.
+excluded from constant folding. Arithmetic, FMA, square root, rounding and
+width conversion use upstream's explicit NaN payload and quieting rules in
+both the evaluator and emitted C. Bit-pattern regressions check those rules;
+they do not exhaust every host floating-point corner case.
 
 The pipeline recovers scalar register and stack parameters and refines return
 candidates using exit facts and caller demand. Supported project signatures
@@ -240,6 +244,21 @@ system calls, port I/O and unlisted operations remain explicit unknowns or
 control-transfer terminators. These were not implemented by the translated
 source semantic families. The decoder retains their available access metadata;
 unsupported x87 and AVX-512 state uses conservative opaque roots.
+
+The unknown x87 fallback follows the original's coarse state contract: every
+such instruction reads and writes all eight floating registers and the
+control, status and tag roots. Partial general-register writes also depend on
+the old root value, and an opaque x87 memory write also carries a memory-read
+dependency. This prevents optimization from treating unmodeled stack rotation,
+status changes or memory effects as absent. It does not provide concrete x87
+arithmetic semantics.
+
+The fallback also retains the original's implicit state bounds for the
+FXSAVE/XSAVE and restore families, EMMS/FEMMS and MMX, and the system-call ABI.
+For all opaque instructions, partial register writes depend on their preserved
+input, and memory writes carry a conservative read dependency. These bounds
+are checked with exact instruction encodings; the instructions remain unknown
+unless a separate concrete handler implements them.
 
 ## Validation
 

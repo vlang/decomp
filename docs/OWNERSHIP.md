@@ -44,6 +44,15 @@ must not treat such a lookup as an unrestricted shared reference. A reference to
 an array field is indexed through its array value when necessary; a pointer is
 not a license for unchecked indexing.
 
+Read-only lookup loops also preserve the borrow. With the pinned compiler,
+iterating owning `discover.Function` entries by value can deep-clone their
+instructions, strings, blocks and edges before examining a single address.
+`lift.callee_name` instead borrows `&program.functions[index]`, and demand
+address maps read scalar address fields directly by index. Returned names are
+still explicitly cloned into the caller's owner. Generated-C inspection and
+complete-result comparisons verify that these lookups avoid the full graph
+copies without changing names, contracts or emitted text.
+
 ## Resident and parser boundaries
 
 A resident server owns its `Session`, its retained `Prepared` facts, and a map of

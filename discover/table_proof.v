@@ -248,7 +248,8 @@ fn classify_table(m &TableMachine, img &image.Image, ctx &DiscoveryContext, f &F
 	}
 	selector := if two_level { first.index } else { load.index }
 	mut bound := m.bound(selector) or { ValueBound{ max: ~u64(0) } }
-	if bound.max >= 65536 {
+	scan_capped := bound.max >= 65536
+	if scan_capped {
 		if bound.guarded || two_level || !unproven { return unresolved }
 		bound = ValueBound{ max: 1023 }
 	}
@@ -295,7 +296,8 @@ fn classify_table(m &TableMachine, img &image.Image, ctx &DiscoveryContext, f &F
 			blocked << address
 		}
 	}
-	truncated := u64(targets.len) != bound.max + 1
+	// Exhausting a heuristic scan budget does not prove a selector bound.
+	truncated := scan_capped || u64(targets.len) != bound.max + 1
 	if (truncated && (!unproven || targets.len < 3)) || targets.len == 0 { return unresolved }
 	if blocked.len > 0 {
 		unresolved.blocked = blocked

@@ -83,10 +83,11 @@ for test in tests:
             output.unlink(missing_ok=True)
 if failed:
     sys.exit('FAILED: ' + ', '.join(failed))
-scripts = ['integration.py', 'arm64_integration.py', 'libsig_integration.py', 'project_subjects.py']
-for script in scripts:
+integration_suites = ['integration.py', 'arm64_integration.py', 'libsig_integration.py',
+                      'project_subjects.py', 'upstream_parity.py']
+for script in integration_suites:
     arguments = [str(binary)] if script == 'libsig_integration.py' else []
     if not run_checked([sys.executable, str(root / 'tests' / script), *arguments], script):
         sys.exit(1)
     print('PASS', script, flush=True)
-print(f'PASS {len(tests)} ownership-compiled test suites and {len(scripts)} CLI integration suites', flush=True)
+print(f'PASS {len(tests)} ownership-compiled test suites and {len(integration_suites)} CLI integration suites', flush=True)

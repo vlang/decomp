@@ -293,7 +293,9 @@ fn macho_symbols(mut img Image, symbols u64, count u64, strings u64, size u64) !
 		address := read64(&img.data, p + 8)!
 		name := macho_name(&img, symbols, count, strings, size, i) or { continue }
 		if name.len == 0 { continue }
-		function := img.is_executable(address)
+		// An executable segment also contains its header and constant data.
+		// Upstream classifies symbols by instruction sections, not segment flags.
+		function := img.sections.any(it.executable && address >= it.address && address - it.address < it.size)
 		img.symbols << Symbol{
 			name:    name.clone()
 			address: address
@@ -313,33 +315,123 @@ fn macho_imports(mut img Image, symbols u64, count u64, strings u64, size u64, i
 	if indirect > u64(img.data.len) || indirect_count > (u64(img.data.len) - indirect) / 4 {
 		return error('truncated Mach-O indirect symbols')
 	}
+	mut slots := map[u64]int{}
+	for index, imported in img.imports {
+		if imported.slot !in slots { slots[imported.slot] = index }
+	}
+	mut by_symbol := map[u64]int{}
+	// Dyld bindings are authoritative. Indirect symbols only fill missing
+	// pointer slots, and supply a fallback identity for the callable stubs.
 	for s in sections {
-		if s.stride == 0 { continue }
-		n := s.size / u64(s.stride)
+		if s.kind !in [u32(6), 7, 16] { continue }
+		n := s.size / 8
 		if u64(s.first) > indirect_count || n > indirect_count - u64(s.first) {
 			return error('Mach-O indirect symbol range is out of bounds')
 		}
 		for j in u64(0) .. n {
 			index := u64(read32(&img.data, indirect + (u64(s.first) + j) * 4)!)
 			if index & 0xc0000000 != 0 { continue }
+			address := checked_add(s.address, j * 8)!
+			if existing := slots[address] {
+				if index !in by_symbol || existing < by_symbol[index] {
+					by_symbol[index] = existing
+				}
+				continue
+			}
+			if index >= count { continue }
+			symoff := checked_add(symbols, index * 16)!
+			check_range(&img.data, symoff, 16)!
+			kind := img.data[int(symoff + 4)]
+			if kind & 0xe0 != 0 || kind & 0x0e != 0 { continue }
 			name := macho_name(&img, symbols, count, strings, size, index) or { continue }
-			desc := read16(&img.data, symbols + index * 16 + 6)!
+			desc := read16(&img.data, symoff + 6)!
 			ordinal := int(desc >> 8)
-			library := if ordinal > 0 && ordinal <= img.libraries.len {
+			library := if ordinal > 0 && ordinal < 0xfd && ordinal <= img.libraries.len {
 				img.libraries[ordinal - 1].clone()
 			} else {
 				''
 			}
-			address := checked_add(s.address, j * u64(s.stride))!
+			slots[address] = img.imports.len
+			if index !in by_symbol { by_symbol[index] = img.imports.len }
 			img.imports << Import{
 				name:    name
 				library: library
-				slot:    if s.kind == 8 { u64(0) } else { address }
-				stub:    if s.kind == 8 { address } else { u64(0) }
+				slot:    address
 				weak:    desc & 0x40 != 0
 			}
 		}
 	}
+	mut unmatched := false
+	for s in sections {
+		if s.kind != 8 || s.stride == 0 { continue }
+		span := img.file_span(s.address) or { continue }
+		n := min_u64(s.size, u64(span.size)) / u64(s.stride)
+		for j in u64(0) .. n {
+			stub := checked_add(s.address, j * u64(s.stride))!
+			mut has_slot := true
+			slot := macho_stub_slot(&img, stub, u64(s.stride)) or {
+				has_slot = false
+				u64(0)
+			}
+			mut symbol := u64(0xffffffff)
+			if u64(s.first) < indirect_count && j < indirect_count - u64(s.first) {
+				symbol = u64(read32(&img.data, indirect + (u64(s.first) + j) * 4)!)
+			}
+			mut found := if has_slot { slots[slot] or { -1 } } else { -1 }
+			if found < 0 { found = by_symbol[symbol] or { -1 } }
+			if found < 0 && has_slot && symbol < count {
+				symoff := checked_add(symbols, symbol * 16)!
+				check_range(&img.data, symoff, 16)!
+				kind := img.data[int(symoff + 4)]
+				// A weak local definition may have a callable interposition stub.
+				if kind & 0xe0 == 0 && kind & 0x0e == 0x0e {
+					name := macho_name(&img, symbols, count, strings, size, symbol) or { continue }
+					found = img.imports.len
+					img.imports << Import{ name: name, slot: slot }
+					slots[slot] = found
+				}
+			}
+			if found < 0 {
+				unmatched = true
+				continue
+			}
+			img.import_stubs[stub] = img.imports[found].slot
+			if img.imports[found].stub == 0 { img.imports[found].stub = stub }
+		}
+	}
+	if unmatched { img.warnings << 'Mach-O stubs that match no import' }
+}
+
+// Decode the actual slot before falling back to the indirect symbol. One symbol
+// can have both a GOT entry and a lazy slot, so symbol identity alone is ambiguous.
+fn macho_stub_slot(img &Image, address u64, size u64) ?u64 {
+	span := img.file_span(address)?
+	length := min_u64(size, u64(span.size))
+	off := u64(span.offset)
+	if img.arch == .x86_64 {
+		if length < 6 || img.data[span.offset] != 0xff || img.data[span.offset + 1] != 0x25 {
+			return none
+		}
+		displacement := read32(&img.data, off + 2) or { return none }
+		return address + 6 + u64(i64(i32(displacement)))
+	}
+	if length < 8 { return none }
+	adrp := read32(&img.data, off) or { return none }
+	if adrp & 0x9f000000 != 0x90000000 { return none }
+	reg := adrp & 0x1f
+	imm := (((adrp >> 5) & 0x7ffff) << 2) | ((adrp >> 29) & 3)
+	delta := i64(i32(imm << 11) >> 11) * 4096
+	mut slot := (address & ~u64(0xfff)) + u64(delta)
+	mut next := read32(&img.data, off + 4) or { return none }
+	if next & 0xffc00000 == 0x91000000 && next & 0x1f == reg && (next >> 5) & 0x1f == reg {
+		if length < 12 { return none }
+		slot += u64((next >> 10) & 0xfff)
+		next = read32(&img.data, off + 8) or { return none }
+	}
+	if next & 0xffc00000 == 0xf9400000 && (next >> 5) & 0x1f == reg {
+		return slot + u64(((next >> 10) & 0xfff) * 8)
+	}
+	return none
 }
 
 fn macho_starts(mut img Image, off u64, size u64) ! {

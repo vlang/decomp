@@ -116,6 +116,7 @@ pub:
 	flags_undefined u32
 	reads_memory    bool
 	writes_memory   bool
+	x87             bool
 	operand_width   int
 	address_width   int
 	rep             bool

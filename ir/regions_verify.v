@@ -176,7 +176,16 @@ fn check_region_transfer(f &Function, tree &RegionTree, edge int, continuation i
 					return error('invalid scoped transfer ${edge}')
 				}
 				found = true
-				if i != scopes.len - 1 { state.labels[target] = true }
+				mut needs_label := i != scopes.len - 1
+				if transfer.kind == .continue_node {
+					// A switch is breakable, but continue still targets the
+					// nearest enclosing loop without requiring a goto label.
+					needs_label = false
+					for inner in i + 1 .. scopes.len {
+						if scopes[inner].is_loop { needs_label = true }
+					}
+				}
+				if needs_label { state.labels[target] = true }
 			}
 			if !found { return error('transfer ${edge} leaves a scope it is outside') }
 		}

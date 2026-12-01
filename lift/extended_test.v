@@ -88,6 +88,51 @@ fn test_division_traps_and_byte_register_preservation() {
 	}
 }
 
+fn test_zero_immediate_shifts_and_rotates_preserve_store_trace() {
+	mut regs := []u64{len: ir.register_count}
+	regs[0] = 0x1122334455667788
+	regs[3] = 0x1000
+	for root in 16 .. 22 { regs[root] = u64(root & 1) }
+	mut memory := map[u64]u8{}
+	for offset in 0 .. 8 { memory[0x1000 + u64(offset)] = u8(0x80 + offset) }
+	// fd-x86::zero_count reads memory but does not write it. Counts are
+	// checked after x86 masking, so 32/64 can be zero as well as literal 0.
+	for encoded in ['48c12300', '48c12b40', '48c13b00', '48c10300', '48c10b40', '48c11300', '48c11b40',
+		'480fa40300', '480fac0340', 'c02300', 'c02b20', '66c10320', 'c12320'] {
+		bytes := hex.decode(encoded.clone())!
+		result := run_extended_test(&bytes, &regs, &memory)!
+		assert result.stores.len == 0, '${encoded}: zero immediate must not add a store event'
+		assert result.memory == memory
+		assert result.registers == regs
+		for root in 16 .. 22 {
+			assert !result.undefined_registers[root]
+		}
+	}
+	missing := map[u64]u8{}
+	bytes := hex.decode('48c12300')!
+	if _ := run_extended_test(&bytes, &regs, &missing) {
+		assert false, 'zero-count memory shift still reads the operand'
+	}
+}
+
+fn test_zero_immediate_shifts_still_zero_extend_32_bit_registers() {
+	mut regs := []u64{len: ir.register_count}
+	regs[0] = 0xaabbccdd11223344
+	regs[2] = 0x8877665544332211
+	for root in 16 .. 22 { regs[root] = u64(root & 1) }
+	memory := map[u64]u8{}
+	for encoded in ['c1e000', 'c1e820', 'c1f800', 'c1c020', 'c1c800', 'c1d020', 'c1d800', '0fa4d020',
+		'0facd000'] {
+		bytes := hex.decode(encoded.clone())!
+		result := run_extended_test(&bytes, &regs, &memory)!
+		assert result.registers[0] == 0x11223344, encoded
+		for root in 16 .. 22 {
+			assert !result.undefined_registers[root]
+			assert result.registers[root] == regs[root]
+		}
+	}
+}
+
 fn test_bit_string_negative_memory_index() {
 	mut regs := []u64{len: ir.register_count}
 	regs[3] = 0x1008

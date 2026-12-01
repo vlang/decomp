@@ -44,7 +44,7 @@ fn test_open_keeps_project_function_display_and_protects_generated_c_names() {
 	path := os.join_path(root, 'names.elf')
 	project_path := path + '.fdproj'
 	bytes := project_name_image()
-	os.write_file_array(path, bytes)!
+	os.write_file_array(path, bytes.clone())!
 	project.init(&path, &project_path, &bytes)!
 	project.append(&project_path, &project.Annotation{ func: '0x400080', name: 'rdi' })!
 	project.append(&project_path, &project.Annotation{ func: '0x400090', name: 'local_0' })!

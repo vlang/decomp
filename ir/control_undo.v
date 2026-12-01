@@ -84,6 +84,11 @@ fn escaped_values(f &Function, owners &[]int) []bool {
 		for value in [data.term.cond, data.term.value] {
 			if value >= 0 && owners[value] != block { escapes[value] = true }
 		}
+		if data.term.kind in [.ret, .tail_call] {
+			for value in data.register_out {
+				if value >= 0 && owners[value] != block { escapes[value] = true }
+			}
+		}
 	}
 	return escapes
 }

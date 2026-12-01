@@ -23,6 +23,12 @@ Linux x86-64 and ARM64 hosts. Both hosts can decompile either target architectur
 The pinned compiler revision is
 [`bcc7f9b287e07a8f2dbaaeed4b01c659445840a4`](https://github.com/vlang/v/commit/bcc7f9b287e07a8f2dbaaeed4b01c659445840a4).
 
+On ARM64 Linux, tests additionally need the `gcc-x86-64-linux-gnu`,
+`g++-x86-64-linux-gnu`, `binutils-x86-64-linux-gnu`, and `libc6-dev-amd64-cross`
+packages for the original x86 corpus and x86 library-header checks. The emitted C and its independent
+reference still compile and execute natively on the host. CI installs these
+cross tools on its ARM64 runner.
+
 ```sh
 git clone https://github.com/vlang/decomp
 cd decomp
@@ -275,7 +281,11 @@ and C++ RTTI fixtures, ownership move rejection, C type/layout checks, CFG and
 jump-table regressions, upstream scalar rewrite cases, generated CFGs through
 each stage, independently executed ASTs, emitted-C compilation/execution,
 deterministic parallel output, all project subjects, library-signature commands
-and MCP/session integration. ARM64 tests also cover independently assembled
+and MCP/session integration. The original-source CLI suite builds four variants
+of the small corpus, checks source-function discovery, and compares compiled
+emitted C against independently compiled original C over boundary and random
+inputs. See [PARITY.md](docs/PARITY.md) for the reference revisions, regression
+cases, commands and limits. ARM64 tests also cover independently assembled
 instruction encodings and an LLVM-generated ELF fixture, including integer/FP
 parameters, nine integer arguments, a loop, calls, globals, and NEON operations.
 `tests/generate_arm64_fixture.py` optionally regenerates this fixture using an
@@ -283,8 +293,16 @@ installed LLVM shared library; LLVM is not needed to run the tests.
 Native architecture suites compare before/after optimization against the CPU
 and report host-feature skips; exact coverage is documented in
 the instruction table. Every V test compiles with `-ownership`; the runner also
-rejects allocator diagnostics even on exit status 0. The upstream 29-binary
-corpus has not been run, and no full output or performance parity is claimed.
+rejects allocator diagnostics even on exit status 0.
+
+The [completed x86 parity validation report](docs/VALIDATION.md) and
+[machine-readable record](docs/validation-record.json) identify the original
+tested revision before ARM64 integration, 83 passing native V suites, all four
+then-existing CLI suites under normal and production builds, and results for
+four small and eight medium corpus inputs.
+The report preserves Lua's shared unsupported x87 effects, skipped execution
+samples and the original Rust tests blocked by `ptrace`. The complete upstream
+29-entry corpus has not been run, and no full output or performance parity is claimed.
 
 For a constrained development environment, `DECOMP_TEST_LOW_DISK=1` removes
 passing test binaries. `DECOMP_TEST_CC` selects the C compiler for V test builds

@@ -93,7 +93,7 @@ fn demand_record(program &discover.Program, iface &analysis.FunctionInterface, a
 
 fn fill_demand_record(program &discover.Program, iface &analysis.FunctionInterface, abi ir.Abi, mut record DemandRecord) {
 	mut by_address := map[u64]int{}
-	for i, function in program.functions { by_address[function.address] = i }
+	for i in 0 .. program.functions.len { by_address[program.functions[i].address] = i }
 	for call in iface.calls {
 		callee := by_address[call.target] or { continue }
 		record.uses << ResultUse{callee, call.result_use}
@@ -138,7 +138,7 @@ fn fill_demand_record(program &discover.Program, iface &analysis.FunctionInterfa
 
 fn record_kind_uses(program &discover.Program, types &analysis.TypeFacts, mut record DemandRecord) {
 	mut by_address := map[u64]int{}
-	for index, function in program.functions { by_address[function.address] = index }
+	for index in 0 .. program.functions.len { by_address[program.functions[index].address] = index }
 	for call in types.calls {
 		callee := by_address[call.target] or { continue }
 		result := if !call.result_known {

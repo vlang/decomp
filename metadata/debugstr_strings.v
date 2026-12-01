@@ -95,48 +95,80 @@ fn source_utf8_width(data &[]u8, at int, end int) int {
 	return n
 }
 
+// Executable mappings may contain read-only data sections, as in ELF files
+// linked without separate code segments. Only those section spans are data;
+// never scan instruction bytes merely because their mapping is readable.
+fn source_readonly_ranges(img &image.Image, mapping &image.Mapping, file_size int) []SourceRange {
+	if file_size <= 0 || mapping.va > ~u64(0) - u64(file_size) { return []SourceRange{} }
+	end := mapping.va + u64(file_size)
+	if !mapping.executable { return [SourceRange{mapping.va, end}] }
+	mut ranges := []SourceRange{}
+	for section in img.sections {
+		if section.kind != .readonly || !section.readable || section.writable || section.executable {
+			continue
+		}
+		size := math.min(section.size, section.file_size)
+		if size == 0 || section.address > ~u64(0) - size { continue }
+		start := math.max(mapping.va, section.address)
+		stop := math.min(end, section.address + size)
+		if start < stop { ranges << SourceRange{start, stop} }
+	}
+	ranges.sort(a.start < b.start)
+	mut merged := []SourceRange{}
+	for range in ranges {
+		if merged.len > 0 && range.start <= merged.last().end {
+			previous := merged.last()
+			merged[merged.len - 1] = SourceRange{previous.start, math.max(previous.end, range.end)}
+		} else {
+			merged << range
+		}
+	}
+	return merged
+}
+
 fn source_string_runs(img &image.Image) []SourceRun {
 	mut out := []SourceRun{}
 	for mapping in img.mappings {
-		if !mapping.readable || mapping.executable || (mapping.writable && !mapping.relro) {
-			continue
-		}
+		if !mapping.readable || (mapping.writable && !mapping.relro) { continue }
 		span := img.file_span(mapping.va) or { continue }
-		end := span.offset + span.size
-		mut start := span.offset
-		mut at := start
-		for at < end {
-			if img.data[at] == 0 {
-				len := at - start
-				if len >= 4 && len <= 65536 {
-					out << SourceRun{mapping.va + u64(start - span.offset), len, false}
+		for range in source_readonly_ranges(img, &mapping, span.size) {
+			offset := span.offset + int(range.start - mapping.va)
+			end := offset + int(range.end - range.start)
+			mut start := offset
+			mut at := start
+			for at < end {
+				if img.data[at] == 0 {
+					len := at - start
+					if len >= 4 && len <= 65536 {
+						out << SourceRun{range.start + u64(start - offset), len, false}
+					}
+					at++
+					start = at
+					continue
 				}
-				at++
-				start = at
-				continue
-			}
-			n := source_utf8_width(&img.data, at, end)
-			if n > 0 {
-				at += n
-			} else {
-				at++
-				start = at
-			}
-		}
-		at = span.offset + int(mapping.va & 1)
-		start = at
-		for at + 1 < end {
-			unit := u16(img.data[at]) | (u16(img.data[at + 1]) << 8)
-			if unit == 0 {
-				len := at - start
-				if len >= 8 && len <= 65536 {
-					out << SourceRun{mapping.va + u64(start - span.offset), len, true}
+				n := source_utf8_width(&img.data, at, end)
+				if n > 0 {
+					at += n
+				} else {
+					at++
+					start = at
 				}
-				start = at + 2
-			} else if !(unit in [u16(9), 10, 13] || (unit >= 0x20 && unit <= 0x7e) || (unit >= 0xa0 && unit <= 0xff)) {
-				start = at + 2
 			}
-			at += 2
+			at = offset + int(range.start & 1)
+			start = at
+			for at + 1 < end {
+				unit := u16(img.data[at]) | (u16(img.data[at + 1]) << 8)
+				if unit == 0 {
+					len := at - start
+					if len >= 8 && len <= 65536 {
+						out << SourceRun{range.start + u64(start - offset), len, true}
+					}
+					start = at + 2
+				} else if !(unit in [u16(9), 10, 13] || (unit >= 0x20 && unit <= 0x7e) || (unit >= 0xa0 && unit <= 0xff)) {
+					start = at + 2
+				}
+				at += 2
+			}
 		}
 	}
 	out.sort_with_compare(source_run_compare)

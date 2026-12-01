@@ -486,7 +486,10 @@ fn remove_dead_values(mut f Function) {
 		}
 	}
 	for block in f.blocks {
-		if block.term.kind == .tail_call {
+		// Every exit register is an input to interface recovery. In particular,
+		// a return's merged XMM value may be used only by this snapshot: the
+		// branch-local set_reg instructions do not keep its phi alive.
+		if block.term.kind in [.ret, .tail_call] {
 			for value in block.register_out { if value >= 0 { pending << value } }
 		}
 		if block.term.kind == .tail_call && block.term.site >= 0 {
@@ -511,8 +514,8 @@ fn remove_dead_values(mut f Function) {
 	for id in 0 .. f.insts.len {
 		if !needed[id] { f.insts[id].op = .nop }
 	}
-	// Analysis snapshots are metadata, except actual effect inputs. A value
-	// removed as dead no longer supplies a proof about a register's contents.
+	// Non-exit analysis snapshots remain metadata. A value removed as dead no
+	// longer supplies a proof about a register's contents.
 	for bid in 0 .. f.blocks.len {
 		for reg, value in f.blocks[bid].register_out {
 			if value >= 0 && f.insts[value].op == .nop { f.blocks[bid].register_out[reg] = -1 }

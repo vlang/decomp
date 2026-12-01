@@ -90,12 +90,27 @@ fn lift_multiply(mut f ir.Function, block int, ins &x86.Instruction) bool {
 	return true
 }
 
+// Match fd-x86::zero_count: the operand has already been read, but an
+// immediate whose masked count is zero does not write memory or flags. A
+// 32-bit register destination still clears the upper half of its root.
+fn zero_immediate_shift(mut f ir.Function, block int, ins &x86.Instruction, count_index int, value int) bool {
+	dst := &ins.operands[0]
+	count := &ins.operands[count_index]
+	mask := if dst.width == 64 { u64(63) } else { u64(31) }
+	if count.kind != .imm || count.immediate & mask != 0 { return false }
+	if dst.kind == .reg && dst.width == 32 {
+		write_operand(mut f, block, dst, value, ins.address)
+	}
+	return true
+}
+
 fn lift_shift(mut f ir.Function, block int, ins &x86.Instruction) bool {
 	if ins.visible_count != 2 { return false }
 	address := ins.address
 	dst := &ins.operands[0]
 	bits := dst.width
 	a := read_operand(mut f, block, dst, bits, address)
+	if zero_immediate_shift(mut f, block, ins, 1, a) { return true }
 	raw := read_operand(mut f, block, &ins.operands[1], bits, address)
 	mask := constant(mut f, block, if bits == 64 { 63 } else { 31 }, bits, address)
 	count := binary(mut f, block, .band, raw, mask, bits, address)

@@ -236,6 +236,95 @@ fn test_interface_known_tail_summary_ignores_overwritten_register() {
 	assert facts.stats.tail_operands_removed >= 1
 }
 
+fn test_interface_tail_call_checks_only_callee_argument_bits() {
+	for bits, code in {
+		8:  u32(3)
+		16: u32(2)
+		32: u32(1)
+	} {
+		mut f := interface_function('narrow_tail', .sysv)
+		arg := f.append(0, ir.Inst{ op: .get_reg, reg: 7 })
+		f.append(0, ir.Inst{ op: .set_reg, a: arg, reg: 7 })
+		f.set_term(0, ir.Term{ kind: .tail_call, target_address: 0x2000 })
+		mut reads := RegisterSet{}
+		reads.insert(7)
+		mut writes := RegisterSet{}
+		writes.insert(0)
+		mut clobbers := RegisterSet{}
+		clobbers.insert(7)
+		ctx := InterfaceContext{
+			contracts: {
+				u64(0x2000): FunctionContract{ known: true, reads: reads, writes: writes, clobbers: clobbers, read_widths: code, params: ParamShape{ present: 1, int_widths: code }, result: ResultShape{ kind: .value, reg: 0, bits: 64 } }
+			}
+		}
+		facts := interface_analyze(mut f, &ctx)
+		assert facts.contract.read_bits(.sysv, 7) == bits
+		mut wrong := facts.contract
+		wrong.reads.remove(7)
+		mut rejected := false
+		check_contract(&f, &ctx, &FrameInfo{}, &wrong) or { rejected = true }
+		assert rejected, 'a narrow tail argument still reads its low bits'
+	}
+}
+
+fn test_interface_tail_preserved_output_still_reads_full_width() {
+	mut f := interface_function('preserved_tail', .sysv)
+	arg := f.append(0, ir.Inst{ op: .get_reg, reg: 7 })
+	f.append(0, ir.Inst{ op: .set_reg, a: arg, reg: 3 })
+	f.set_term(0, ir.Term{ kind: .tail_call, target_address: 0x2000 })
+	mut reads := RegisterSet{}
+	reads.insert(7)
+	mut writes := RegisterSet{}
+	writes.insert(0)
+	mut clobbers := RegisterSet{}
+	clobbers.insert(7)
+	ctx := InterfaceContext{
+		contracts: {
+			u64(0x2000): FunctionContract{ known: true, reads: reads, writes: writes, clobbers: clobbers, read_widths: 1, params: ParamShape{ present: 1, int_widths: 1 }, result: ResultShape{ kind: .value, reg: 0, bits: 64 } }
+		}
+	}
+	facts := interface_analyze(mut f, &ctx)
+	assert facts.contract.read_bits(.sysv, 7) == 64
+	assert facts.contract.writes.contains(3)
+	mut wrong := facts.contract
+	wrong.read_widths = 1
+	mut rejected := false
+	check_contract(&f, &ctx, &FrameInfo{}, &wrong) or { rejected = true }
+	assert rejected, 'tail-preserved rbx exposes the high bits of entry rdi'
+}
+
+fn test_interface_return_phi_distinguishes_preservation_from_computation() {
+	for computes in [false, true] {
+		mut f := interface_function('conditional_result', .sysv)
+		for address in [u64(0x1010), 0x1020, 0x1030] { f.add_block(address) }
+		arg := f.append(0, ir.Inst{ op: .get_reg, reg: 7 })
+		zero := interface_constant(mut f, 0, 0)
+		condition := f.append(0, ir.Inst{ op: .eq, bits: 1, a: arg, b: zero })
+		f.set_term(0, ir.Term{ kind: .branch, cond: condition, target: 1, other: 2 })
+		one := interface_constant(mut f, 1, 1)
+		mut result := one
+		if computes {
+			old := f.append(1, ir.Inst{ op: .get_reg, reg: 0 })
+			result = f.append(1, ir.Inst{ op: .add, a: old, b: one })
+		}
+		f.append(1, ir.Inst{ op: .set_reg, a: result, reg: 0 })
+		f.set_term(1, ir.Term{ kind: .jump, target: 3 })
+		f.set_term(2, ir.Term{ kind: .jump, target: 3 })
+		merged := f.append(3, ir.Inst{ op: .get_reg, reg: 0 })
+		interface_return(mut f, 3, merged)
+		facts := interface_analyze(mut f, &InterfaceContext{})
+		assert facts.contract.writes.contains(0)
+		assert facts.contract.reads.contains(0) == computes
+		if computes {
+			mut wrong := facts.contract
+			wrong.reads.remove(0)
+			mut rejected := false
+			check_contract(&f, &InterfaceContext{}, &FrameInfo{}, &wrong) or { rejected = true }
+			assert rejected, 'a transformed phi arm reads entry rax'
+		}
+	}
+}
+
 fn test_intrinsic_operands_participate_in_contract_reads_and_independent_check() {
 	for pure in [true, false] {
 		mut f := interface_function('intrinsic_reads', .sysv)
@@ -263,5 +352,35 @@ fn test_intrinsic_operands_participate_in_contract_reads_and_independent_check()
 		mut rejected := false
 		check_contract(&f, &InterfaceContext{}, &FrameInfo{}, &wrong) or { rejected = true }
 		assert rejected
+	}
+}
+
+fn test_arm64_tail_stack_pointer_observes_full_argument_width() {
+	for abi in [ir.Abi.aapcs64, .darwin_arm64, .windows_arm64] {
+		for callee_bits in [0, 32] {
+			mut f := interface_function('tail_stack_pointer', abi)
+			reg := ir.argument_registers(abi)[0]
+			arg := f.append(0, ir.Inst{ op: .get_reg, reg: reg })
+			f.append(0, ir.Inst{ op: .set_reg, reg: ir.stack_register(abi), a: arg })
+			f.set_term(0, ir.Term{ kind: .tail_call, target_address: 0x2000 })
+			ir.build_ssa(mut f)!
+			mut callee_reads := RegisterSet{}
+			if callee_bits > 0 { callee_reads.insert(reg) }
+			ctx := InterfaceContext{
+				contracts: {
+					u64(0x2000): FunctionContract{ known: true, reads: callee_reads, read_widths: 1 }
+				}
+			}
+			mut reads := RegisterSet{}
+			reads.insert(reg)
+			correct := FunctionContract{ known: true, reads: reads }
+			check_contract(&f, &ctx, &FrameInfo{}, &correct)!
+			// Passing x0 as SP observes every bit, independently of the
+			// callee's ordinary argument read set and width.
+			wrong := FunctionContract{ known: true, reads: callee_reads, read_widths: 1 }
+			mut diagnostic := ''
+			check_contract(&f, &ctx, &FrameInfo{}, &wrong) or { diagnostic = err.msg() }
+			assert diagnostic.contains('entry x0 has an observable use beyond the contract read set/width'), '${abi}, callee reads ${callee_bits} bits: ${diagnostic}'
+		}
 	}
 }

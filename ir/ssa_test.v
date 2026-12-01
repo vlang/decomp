@@ -153,3 +153,124 @@ fn test_ssa_fixed_entry_values_and_effect_snapshots() {
 	assert f.insts[f.blocks[0].term.value].imm == 0
 	assert f.blocks[0].register_out[4] >= 0
 }
+
+fn test_optimizer_preserves_merged_return_registers_for_interface_recovery() {
+	mut f := new_function('conditional_float_result', 0, .sysv)
+	for block in 0 .. 4 { f.add_block(u64(block)) }
+	condition := f.append(0, Inst{ op: .get_reg, bits: 1, reg: 19 })
+	leftover := ssa_constant(mut f, 0, 7, 64)
+	f.append(0, Inst{ op: .set_reg, bits: 64, reg: 0, a: leftover })
+	f.set_term(0, Term{ kind: .branch, cond: condition, target: 1, other: 2 })
+	for block in [1, 2] {
+		value := ssa_constant(mut f, block, if block == 1 {
+			u64(0x3ff0000000000000)
+		} else {
+			u64(0)
+		}, 64)
+		f.append(block, Inst{ op: .set_reg, bits: 64, reg: 70, a: value })
+		f.set_term(block, Term{ kind: .jump, target: 3 })
+	}
+	result := f.append(3, Inst{ op: .get_reg, bits: 64, reg: 0 })
+	f.set_term(3, Term{ kind: .ret, value: result })
+	mut optimized := f.clone()
+	optimize(mut optimized)!
+	mut returns := 0
+	for block in optimized.blocks {
+		if block.term.kind != .ret { continue }
+		returns++
+		value := block.register_out[70]
+		assert value >= 0
+		assert optimized.insts[value].op != .nop
+	}
+	assert returns > 0
+	for bit in [u64(0), 1] {
+		mut registers := []u64{len: register_count}
+		registers[19] = bit
+		compare_ssa_execution(&f, &optimized, &registers)
+	}
+}
+
+fn test_full_return_snapshot_prevents_phi_width_narrowing() {
+	for full_return in [true, false] {
+		mut f := new_function('full_return_and_low_byte', 0, .sysv)
+		for block in 0 .. 4 { f.add_block(u64(block)) }
+		condition := f.append(0, Inst{ op: .get_reg, bits: 1, reg: 19 })
+		f.set_term(0, Term{ kind: .branch, cond: condition, target: 1, other: 2 })
+		for block in [1, 2] {
+			value := ssa_constant(mut f, block, if block == 1 {
+				u64(0x3ff0000000000001)
+			} else {
+				u64(0x4000000000000002)
+			}, 64)
+			f.append(block, Inst{ op: .set_reg, bits: 64, reg: 70, a: value })
+			f.set_term(block, Term{ kind: .jump, target: 3 })
+		}
+		wide := f.append(3, Inst{ op: .get_reg, bits: 64, reg: 70 })
+		byte := f.append(3, Inst{ op: .trunc, bits: 8, a: wide })
+		result := f.append(3, Inst{ op: .zext, bits: 64, a: byte })
+		f.append(3, Inst{ op: .set_reg, bits: 64, reg: 0, a: result })
+		f.set_term(3, Term{ kind: .ret, value: result })
+		build_ssa(mut f)!
+		if !full_return {
+			// Simulate a proven interface that exposes only the low-byte result.
+			for block in 0 .. f.blocks.len {
+				if f.blocks[block].term.kind == .ret { f.blocks[block].register_out[70] = -1 }
+			}
+		}
+		optimize(mut f)!
+		if full_return {
+			// Read the retained return snapshot independently of the ordinary
+			// integer result, as interface recovery and emission do.
+			for block in 0 .. f.blocks.len {
+				if f.blocks[block].term.kind != .ret { continue }
+				value := f.blocks[block].register_out[70]
+				assert value >= 0 && f.insts[value].bits == 64
+				f.blocks[block].term.value = value
+			}
+		} else {
+			assert f.insts.any(it.op == .phi && it.bits == 8)
+		}
+		memory := map[u64]u8{}
+		for bit in [u64(0), 1] {
+			mut registers := []u64{len: register_count}
+			registers[19] = bit
+			result_bits := if bit == 1 { u64(0x3ff0000000000001) } else { u64(0x4000000000000002) }
+			execution := evaluate(&f, &registers, &memory, 1000)!
+			assert execution.return_value == if full_return {
+				result_bits
+			} else {
+				result_bits & 0xff
+			}
+		}
+	}
+}
+
+fn test_return_snapshot_keeps_nontrapping_division_alive() {
+	for observed in [true, false] {
+		mut f := new_function('snapshot_quotient', 0, .sysv)
+		block := f.add_block(0)
+		f.form = .ssa
+		numerator := f.append(block, Inst{ op: .entry_reg, bits: 64, reg: 7 })
+		divisor := f.append(block, Inst{ op: .entry_reg, bits: 64, reg: 6 })
+		one := ssa_constant(mut f, block, 1, 64)
+		nonzero := f.append(block, Inst{ op: .bor, bits: 64, a: divisor, b: one })
+		quotient := f.append(block, Inst{ op: .udiv, bits: 64, a: numerator, b: nonzero })
+		zero := ssa_constant(mut f, block, 0, 64)
+		f.blocks[block].register_out = []int{len: register_count, init: -1}
+		if observed { f.blocks[block].register_out[70] = quotient }
+		f.set_term(block, Term{ kind: .ret, value: zero })
+		optimize(mut f)!
+		if observed {
+			value := f.blocks[block].register_out[70]
+			assert value >= 0 && f.insts[value].op != .nop
+			f.blocks[block].term.value = value
+			mut registers := []u64{len: register_count}
+			registers[7] = 91
+			registers[6] = 12
+			memory := map[u64]u8{}
+			assert evaluate(&f, &registers, &memory, 1000)!.return_value == 7
+		} else {
+			assert !f.insts.any(it.op == .udiv)
+		}
+	}
+}

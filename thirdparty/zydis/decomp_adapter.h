@@ -54,6 +54,8 @@ static int fd_x86_decode(const uint8_t *bytes, size_t count, uint64_t address,
         case ZYDIS_CATEGORY_COND_BR: out->category = 3; break;
         case ZYDIS_CATEGORY_RET: out->category = 4; break;
         case ZYDIS_CATEGORY_INTERRUPT: out->category = 5; break;
+        case ZYDIS_CATEGORY_X87_ALU:
+        case ZYDIS_CATEGORY_FCMOV: out->category = 6; break;
         default: break;
     }
     if (instruction.cpu_flags) {

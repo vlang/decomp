@@ -255,3 +255,51 @@ fn test_ssa_tail_snapshot_keeps_untouched_abi_arguments_and_saved_roots() {
 		assert f.insts[value].reg == reg
 	}
 }
+
+fn test_join_splitting_preserves_values_observed_only_by_exit_snapshots() {
+	for exit_kind in [TermKind.ret, .tail_call] {
+		for observed in [true, false] {
+			mut f := new_function('snapshot_escape', 0, .sysv)
+			for block in 0 .. 6 { f.add_block(u64(block)) }
+			f.form = .ssa
+			condition := f.append(0, Inst{ op: .entry_reg, bits: 1, reg: 19 })
+			loop_condition := f.append(0, Inst{ op: .entry_reg, bits: 1, reg: 20 })
+			zero := control_const(mut f, 0, 0)
+			control_branch(mut f, 0, condition, 1, 2)
+			left := control_const(mut f, 1, 101)
+			right := control_const(mut f, 2, 202)
+			control_jump(mut f, 1, 3)
+			control_jump(mut f, 2, 3)
+			phi := f.add_phi(3, 64)
+			f.set_phi_inputs(phi, [PhiInput{1, left}, PhiInput{2, right}])
+			control_jump(mut f, 3, 4)
+			control_branch(mut f, 4, loop_condition, 4, 5)
+			f.blocks[5].register_out = []int{len: register_count, init: -1}
+			if observed { f.blocks[5].register_out[70] = phi }
+			f.set_term(5, Term{ kind: exit_kind, value: zero, target_address: 0x1000 })
+			verify(&f)!
+			mut log := control_checkpoint(&f)
+			mut copies := []ValueCopy{}
+			split, _ := split_join(mut f, 3, 100, mut log, mut copies)
+			assert split == if observed { 0 } else { 1 }
+			// Expose the selected snapshot as an ordinary return operand. It
+			// must still dominate the exit and carry either predecessor's value.
+			value := if observed { f.blocks[5].register_out[70] } else { zero }
+			f.set_term(5, Term{ kind: .ret, value: value })
+			verify(&f)!
+			memory := map[u64]u8{}
+			for bit in [u64(0), 1] {
+				mut registers := []u64{len: register_count}
+				registers[19] = bit
+				expected := if !observed {
+					u64(0)
+				} else if bit == 1 {
+					u64(101)
+				} else {
+					u64(202)
+				}
+				assert evaluate(&f, &registers, &memory, 1000)!.return_value == expected
+			}
+		}
+	}
+}

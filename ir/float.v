@@ -4,17 +4,33 @@ module ir
 import math
 import math.bits as fbits
 
+fn float_is_nan(width int, value u64) bool {
+	exponent := if width == 32 { u64(0x7f800000) } else { u64(0x7ff0000000000000) }
+	fraction := if width == 32 { u64(0x007fffff) } else { u64(0x000fffffffffffff) }
+	return value & exponent == exponent && value & fraction != 0
+}
+
+fn float_quiet_nan(width int, value u64) u64 {
+	return (value | (if width == 32 { u64(0x00400000) } else { u64(0x0008000000000000) })) & width_mask(width)
+}
+
+fn float_result(width int, value u64) u64 {
+	if !float_is_nan(width, value) { return value }
+	return if width == 32 { u64(0xffc00000) } else { u64(0xfff8000000000000) }
+}
+
 pub fn eval_float_fma(width int, a u64, b u64, c u64) !u64 {
+	if width !in [32, 64] { return error('fused arithmetic requires 32-bit or 64-bit operands') }
+	for operand in [a, b, c] {
+		if float_is_nan(width, operand) { return float_quiet_nan(width, operand) }
+	}
 	if width == 32 {
 		x := fbits.f32_from_bits(u32(a))
 		y := fbits.f32_from_bits(u32(b))
 		z := fbits.f32_from_bits(u32(c))
-		return u64(fbits.f32_bits(float_fma32(x, y, z)))
+		return float_result(width, u64(fbits.f32_bits(float_fma32(x, y, z))))
 	}
-	if width == 64 {
-		return fbits.f64_bits(math.fma(fbits.f64_from_bits(a), fbits.f64_from_bits(b), fbits.f64_from_bits(c)))
-	}
-	return error('fused arithmetic requires 32-bit or 64-bit operands')
+	return float_result(width, fbits.f64_bits(math.fma(fbits.f64_from_bits(a), fbits.f64_from_bits(b), fbits.f64_from_bits(c))))
 }
 
 pub fn eval_float_round(width int, a u64, mode int) !u64 {
@@ -40,18 +56,25 @@ pub fn eval_float_round(width int, a u64, mode int) !u64 {
 
 // Floating operations consume and produce raw IEEE-754 bits. As in fast-decomp,
 // these semantics assume the ABI's default round-to-nearest environment with
-// masked exceptions and no DAZ/FTZ. NaN payloads depend on the host; the optimizer
-// deliberately leaves floating operations unfurled for the emitted model.
+// masked exceptions and no DAZ/FTZ. Match the source's explicit NaN rules:
+// quiet the first NaN operand, or use the x86 indefinite NaN for invalid
+// arithmetic without a NaN operand. Neither choice depends on the C compiler's
+// operand ordering or the host's NaN propagation.
 pub fn eval_float(op Op, width int, a u64, b u64) !u64 {
+	if width !in [32, 64] { return error('floating operations require 32-bit or 64-bit operands') }
+	if op in [.fadd, .fsub, .fmul, .fdiv, .fsqrt] {
+		if float_is_nan(width, a) { return float_quiet_nan(width, a) }
+		if op != .fsqrt && float_is_nan(width, b) { return float_quiet_nan(width, b) }
+	}
 	if width == 32 {
 		x := fbits.f32_from_bits(u32(a))
 		y := fbits.f32_from_bits(u32(b))
 		return match op {
-			.fadd { u64(fbits.f32_bits(x + y)) }
-			.fsub { u64(fbits.f32_bits(x - y)) }
-			.fmul { u64(fbits.f32_bits(x * y)) }
-			.fdiv { u64(fbits.f32_bits(x / y)) }
-			.fsqrt { u64(fbits.f32_bits(math.sqrtf(x))) }
+			.fadd { float_result(width, u64(fbits.f32_bits(x + y))) }
+			.fsub { float_result(width, u64(fbits.f32_bits(x - y))) }
+			.fmul { float_result(width, u64(fbits.f32_bits(x * y))) }
+			.fdiv { float_result(width, u64(fbits.f32_bits(x / y))) }
+			.fsqrt { float_result(width, u64(fbits.f32_bits(math.sqrtf(x)))) }
 			.feq { truth(x == y) }
 			.flt { truth(x < y) }
 			.fle { truth(x <= y) }
@@ -63,11 +86,11 @@ pub fn eval_float(op Op, width int, a u64, b u64) !u64 {
 		x := fbits.f64_from_bits(a)
 		y := fbits.f64_from_bits(b)
 		return match op {
-			.fadd { fbits.f64_bits(x + y) }
-			.fsub { fbits.f64_bits(x - y) }
-			.fmul { fbits.f64_bits(x * y) }
-			.fdiv { fbits.f64_bits(x / y) }
-			.fsqrt { fbits.f64_bits(math.sqrt(x)) }
+			.fadd { float_result(width, fbits.f64_bits(x + y)) }
+			.fsub { float_result(width, fbits.f64_bits(x - y)) }
+			.fmul { float_result(width, fbits.f64_bits(x * y)) }
+			.fdiv { float_result(width, fbits.f64_bits(x / y)) }
+			.fsqrt { float_result(width, fbits.f64_bits(math.sqrt(x))) }
 			.feq { truth(x == y) }
 			.flt { truth(x < y) }
 			.fle { truth(x <= y) }
@@ -88,6 +111,13 @@ pub fn eval_float_convert(op Op, result_width int, a u64, input_width int) !u64 
 	}
 	x := if input_width == 32 { f64(fbits.f32_from_bits(u32(a))) } else { fbits.f64_from_bits(a) }
 	if op == .fconvert {
+		if float_is_nan(input_width, a) {
+			if result_width == input_width { return float_quiet_nan(result_width, a) }
+			if result_width == 64 {
+				return ((a >> 31) << 63) | u64(0x7ff8000000000000) | ((a & 0x007fffff) << 29)
+			}
+			return ((a >> 63) << 31) | u64(0x7fc00000) | ((a >> 29) & 0x007fffff)
+		}
 		return if result_width == 32 { u64(fbits.f32_bits(f32(x))) } else { fbits.f64_bits(x) }
 	}
 	if op !in [.fptosi_trunc, .fptosi_round] { return error('not a floating conversion') }

@@ -23,7 +23,7 @@ fn test_all_record_tables_and_constants() {
 		println('${abi.name()}: ${cat.records.len} records, ${cat.constants.len} constants, ${cat.constant_sets.len} sets')
 		if abi == .sysv_amd64 {
 			check_sysv_metadata(&cat)
-			native_library_headers(&cat)
+			sysv_library_headers(&cat)
 		}
 		if abi == .win64 { check_windows_metadata(&cat) }
 		if abi == .darwin_arm64 { check_darwin_metadata(&cat) }
@@ -98,8 +98,11 @@ fn check_darwin_metadata(cat &Catalogue) {
 	check_constants(cat, &cases)
 }
 
-fn native_library_headers(cat &Catalogue) {
-	mut source := '#define _GNU_SOURCE\n#include <stddef.h>\n#include <stdint.h>\n#include <sys/stat.h>\n#include <sys/epoll.h>\n#include <sys/socket.h>\n#include <netinet/in.h>\n#include <poll.h>\n#include <fcntl.h>\n#include <sys/mman.h>\n#include <signal.h>\n#include <time.h>\n'
+fn sysv_library_headers(cat &Catalogue) {
+	// The bundled records are x86-64 Linux layouts. AAPCS64 intentionally has no
+	// record/constant table, so an ARM host must compile these same assertions
+	// against the x86 guest headers rather than compare them with native layouts.
+	mut source := '#if !defined(__x86_64__) || !defined(__linux__)\n#error sysv-amd64 metadata requires an x86-64 Linux compiler target\n#endif\n#define _GNU_SOURCE\n#include <stddef.h>\n#include <stdint.h>\n#include <sys/stat.h>\n#include <sys/epoll.h>\n#include <sys/socket.h>\n#include <netinet/in.h>\n#include <poll.h>\n#include <fcntl.h>\n#include <sys/mman.h>\n#include <signal.h>\n#include <time.h>\n'
 	for name in ['struct stat', 'struct timespec', 'struct epoll_event', 'struct pollfd',
 		'struct sockaddr_in'] {
 		record := cat.record(&name) or { panic('native header record missing') }
@@ -115,17 +118,51 @@ fn native_library_headers(cat &Catalogue) {
 		source += '_Static_assert((uint64_t)${name} == ${value.hex()}ULL, "constant ${name}");\n'
 	}
 	source += 'int main(void) { return 0; }\n'
-	dir := os.join_path(os.vtmp_dir(), 'decomp_libdata_${os.getpid()}')
+	// DECOMP_LIBDATA_CC names one executable, without shell arguments. CI
+	// installs the x86 cross compiler on ARM; a missing/wrong target is a failure.
+	mut compiler := os.getenv('DECOMP_LIBDATA_CC')
+	if compiler == '' {
+		compiler = $if arm64 { 'x86_64-linux-gnu-gcc' } $else { 'cc' }
+	}
+	$if arm64 {
+		// All checks are static assertions; executing an empty foreign main adds
+		// no evidence and would require an unrelated emulator.
+		compile_library_headers(&source, &compiler, 'sysv', false)
+	} $else {
+		compile_library_headers(&source, &compiler, 'sysv', true)
+	}
+}
+
+fn test_native_scalar_metadata_matches_header_sizes_and_alignment() {
+	abi := $if arm64 { Abi.aapcs64 } $else { Abi.sysv_amd64 }
+	mut source := '#include <stddef.h>\n#include <stdint.h>\n#include <stdbool.h>\n#include <sys/types.h>\n'
+	for code in [`a`, `h`, `s`, `t`, `i`, `u`, `l`, `m`, `q`, `r`, `j`, `k`, `z`, `y`, `w`, `o`,
+		`f`, `d`, `e`] {
+		typ := scalar_type(abi, code) or { panic(err) }
+		source += '_Static_assert(sizeof(${typ.spelling}) == ${typ.size}, "size ${typ.spelling}");\n_Static_assert(_Alignof(${typ.spelling}) == ${typ.alignment}, "align ${typ.spelling}");\n'
+	}
+	source += 'int main(void) { return 0; }\n'
+	compiler := 'cc'
+	compile_library_headers(&source, &compiler, 'native_scalars', true)
+}
+
+fn compile_library_headers(source &string, compiler &string, label string, run_native bool) {
+	dir := os.join_path(os.vtmp_dir(), 'decomp_libdata_${label}_${os.getpid()}')
 	os.mkdir_all(dir) or { panic(err) }
 	defer { os.rmdir_all(dir) or {} }
 	file := os.join_path(dir, 'headers.c')
+	object := os.join_path(dir, 'headers.o')
 	binary := os.join_path(dir, 'headers')
-	os.write_file(file, source) or { panic(err) }
-	compiled := os.exec(['cc', '-std=gnu11', '-Wall', '-Wextra', '-Werror', file.clone(), '-o',
-		binary.clone()])
+	os.write_file(file, *source) or { panic(err) }
+	compiled := os.exec([compiler.clone(), '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-c',
+		file.clone(), '-o', object.clone()])
 	assert compiled.exit_code == 0, compiled.output
-	ran := os.exec([binary])
-	assert ran.exit_code == 0
+	if run_native {
+		linked := os.exec([compiler.clone(), object.clone(), '-o', binary.clone()])
+		assert linked.exit_code == 0, linked.output
+		ran := os.exec([binary])
+		assert ran.exit_code == 0
+	}
 }
 
 fn test_full_width_constant_values_and_mask_priority() {

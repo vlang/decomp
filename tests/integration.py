@@ -47,6 +47,14 @@ assert '__unknown(' not in text
 assert run('decompile', fixture, '--address', sum_address) == text
 checked = run('selfcheck', fixture)
 assert 'IR execution samples matched:' in checked and 'IR execution samples skipped:' in checked
+# Fortified glibc imports include narrow integer parameters in otherwise
+# pointer-sized PLT tail-call snapshots (the first __printf_chk argument).
+# Exercise them even when the host compiler does not enable fortification.
+fortified = build / 'fixture-fortified'
+subprocess.run([os.environ.get('CC', 'cc'), '-O2', '-g', '-U_FORTIFY_SOURCE',
+                '-D_FORTIFY_SOURCE=2', str(root / 'tests' / 'fixtures' / 'project_fixture.c'),
+                '-o', str(fortified)], check=True)
+assert 'verification failures: 0' in run('selfcheck', fortified)
 verified = json.loads(run('decompile', fixture, '--function', 'list_sum', '--verify', '--seeds', 3, '--json'))
 assert verified['verification']['runs'] == 3
 assert verified['verification']['matched'] + verified['verification']['skipped'] == 3
@@ -62,6 +70,20 @@ assert exported.startswith('#include "../fd_prelude.h"\n#include "../types.h"\n'
 assert shared_types in text
 assert exported.split('// 0x' + sum_address[2:].lower(), 1)[1] == text.split('// 0x' + sum_address[2:].lower(), 1)[1]
 assert all((export / name).exists() for name in ['index.tsv', 'fd_prelude.h', 'strings.tsv', 'globals.tsv', 'xrefs.tsv', 'vcalls.tsv', 'classes.tsv', 'methods.tsv'])
+# Whole-program byte counts include the shared declarations once, just as an
+# export stores types.h once. Use the export index so stale files cannot affect
+# this independent size oracle, and count bytes rather than Unicode characters.
+include_prefix = b'#include "../fd_prelude.h"\n#include "../types.h"\n'
+export_rows = (export / 'index.tsv').read_text().splitlines()[1:]
+assert len(export_rows) == len(functions)
+expected_output_bytes = (export / 'types.h').stat().st_size
+for row in export_rows:
+    function_bytes = (export / row.split('\t')[4]).read_bytes()
+    assert function_bytes.startswith(include_prefix)
+    expected_output_bytes += len(function_bytes) - len(include_prefix)
+for summary in [checked, run('bench', fixture)]:
+    reported_output_bytes = int(re.search(r'^output: (\d+) bytes$', summary, re.M)[1])
+    assert reported_output_bytes == expected_output_bytes, (reported_output_bytes, expected_output_bytes)
 serial = build / 'export-serial'
 parallel = build / 'export-parallel'
 run('export', fixture, '--out', serial, '--jobs', 1)

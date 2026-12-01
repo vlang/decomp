@@ -266,7 +266,7 @@ fn source_choice_symbol(names &StringNames, program &discover.Program, symbol st
 	return ''
 }
 
-fn test_real_cpp_reporter_calls_roles_names_and_source_lines() {
+fn source_check_real_cpp_reporter_calls(shared_executable_segment bool) {
 	$if linux {
 		cxx := os.find_abs_path_of_executable('c++') or { return }
 		dir := os.join_path(os.vtmp_dir(), 'decomp_reporters_${os.getpid()}')
@@ -275,9 +275,24 @@ fn test_real_cpp_reporter_calls_roles_names_and_source_lines() {
 		source := os.join_path(dir, 'reporters.cpp')
 		binary := os.join_path(dir, 'reporters')
 		os.write_file(source, $embed_file('testdata/reporters.cpp').to_string()) or { panic(err) }
-		build := os.exec([cxx.clone(), '-O2', '-o', binary.clone(), source.clone()])
+		build := if shared_executable_segment {
+			os.exec([cxx.clone(), '-O2', '-Wl,-z,noseparate-code', '-o', binary.clone(),
+				source.clone()])
+		} else {
+			os.exec([cxx.clone(), '-O2', '-o', binary.clone(), source.clone()])
+		}
 		assert build.exit_code == 0, build.output
 		img := image.open(binary.clone()) or { panic(err) }
+		if shared_executable_segment {
+			mut readonly_in_code_mapping := false
+			for section in img.sections {
+				if section.name == '.rodata' && section.kind == .readonly {
+					mapping := img.mapping_at(section.address) or { continue }
+					readonly_in_code_mapping = mapping.executable
+				}
+			}
+			assert readonly_in_code_mapping
+		}
 		program := discover.discover(&img, &discover.Options{}) or { panic(err) }
 		names := string_names(&img, &program, 1)
 		assert names.reporters.len == 2, '${names.stats} ${names.reporters}'
@@ -299,14 +314,18 @@ fn test_real_cpp_reporter_calls_roles_names_and_source_lines() {
 		assert source_choice_symbol(&names, &program, '_Z10pick_firstPKiii') == 'pick_first'
 		assert source_choice_symbol(&names, &program, '_Z9pick_lastPKiii') == 'pick_last'
 		assert source_choice_symbol(&names, &program, '_Z17count_if_positivePKii') == ''
-		resize := names.facts_index(source_symbol(&program, '_ZN6Widget6resizeEii'))?
+		resize := names.facts_index(source_symbol(&program, '_ZN6Widget6resizeEii')) or { panic('missing Widget::resize source facts') }
 		assert names.text(names.functions[resize].files[0].file) == 'engine/widget.cpp'
 		assert names.functions[resize].files[0].first == 49 && names.functions[resize].files[0].last == 50
 		assert names.text(names.functions[resize].files[1].file) == 'engine/container.h'
 		assert names.functions[resize].files[1].first == 6 && names.functions[resize].files[1].last == 10
 		stripped_path := os.join_path(dir, 'reporters-stripped')
-		stripped_build := os.exec([cxx.clone(), '-O2', '-s', '-o', stripped_path.clone(),
-			source.clone()])
+		stripped_build := if shared_executable_segment {
+			os.exec([cxx.clone(), '-O2', '-Wl,-z,noseparate-code', '-s', '-o', stripped_path.clone(),
+				source.clone()])
+		} else {
+			os.exec([cxx.clone(), '-O2', '-s', '-o', stripped_path.clone(), source.clone()])
+		}
 		assert stripped_build.exit_code == 0, stripped_build.output
 		stripped := image.open(stripped_path.clone()) or { panic(err) }
 		stripped_program := discover.discover(&stripped, &discover.Options{}) or { panic(err) }
@@ -314,8 +333,8 @@ fn test_real_cpp_reporter_calls_roles_names_and_source_lines() {
 		assert stripped_names.stats.functions_named == names.stats.functions_named
 		for fact in names.functions {
 			address := program.functions[fact.function].address
-			id := stripped_program.find_address(address)?
-			other := stripped_names.facts_index(id)?
+			id := stripped_program.find_address(address) or { panic('missing stripped function at 0x${address:x}') }
+			other := stripped_names.facts_index(id) or { panic('missing stripped source facts at 0x${address:x}') }
 			assert fact.files.len == stripped_names.functions[other].files.len
 			for k, file in fact.files {
 				other_file := stripped_names.functions[other].files[k]
@@ -324,6 +343,14 @@ fn test_real_cpp_reporter_calls_roles_names_and_source_lines() {
 			}
 		}
 	}
+}
+
+fn test_real_cpp_reporter_calls_roles_names_and_source_lines() {
+	source_check_real_cpp_reporter_calls(false)
+}
+
+fn test_real_cpp_reporters_in_readonly_sections_of_executable_segments() {
+	source_check_real_cpp_reporter_calls(true)
 }
 
 fn test_win64_reporter_stack_arguments_shared_call_and_utf16() {
@@ -356,4 +383,36 @@ fn test_win64_reporter_stack_arguments_shared_call_and_utf16() {
 	}
 	chosen.sort()
 	assert chosen == ['checked_div', 'clamp_value', 'parse_digit', 'table_sum']
+}
+
+fn test_source_string_runs_keep_readonly_section_bounds_in_executable_mappings() {
+	code := 'not_source.cpp\x00'
+	readonly := 'engine/widget.cpp\x00'
+	outside := 'outside.cpp\x00'
+	data := (code + readonly + outside).bytes()
+	base := u64(0x5000)
+	address := base + u64(code.len)
+	for arch in [image.Arch.x86_64, .aarch64] {
+		for writable in [false, true] {
+			img := image.Image{
+				arch:     arch
+				data:     data.clone()
+				mappings: [image.Mapping{ va: base, size: u64(data.len), file_size: u64(data.len), readable: true, executable: true, writable: writable }]
+				sections: [
+					image.Section{ name: '.text', address: base, size: u64(code.len), file_size: u64(code.len), readable: true, executable: true, kind: .code },
+					image.Section{ name: '.rodata', address: address, size: u64(readonly.len), file_size: u64(readonly.len), readable: true, kind: .readonly },
+					image.Section{ name: '.rodata.alias', address: address, size: u64(readonly.len), file_size: u64(readonly.len), readable: true, kind: .readonly },
+					image.Section{ name: '.mutable', address: address + u64(readonly.len), size: u64(outside.len), file_size: u64(outside.len), readable: true, writable: true, kind: .data },
+				]
+			}
+			runs := source_string_runs(&img)
+			paths := source_path_runs(&img, &runs)
+			if writable {
+				assert paths.len == 0
+			} else {
+				assert paths.len == 1
+				assert paths[0] == SourceRange{address, address + u64(readonly.len) - 1}
+			}
+		}
+	}
 }

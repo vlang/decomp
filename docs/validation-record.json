@@ -1,0 +1,3797 @@
+{
+  "schema_version": 1,
+  "record_kind": "completed_evidence_with_explicit_qualifications",
+  "generated_utc": "2026-12-01T00:06:09.723976+00:00",
+  "source": {
+    "requested_baseline": "a2a2bdf31b8977e491cfd9fea9d2ce47d79fbecd",
+    "commit": "a92a82817d5f1bf4e30885f3ecc4b0fa6ca6b47f",
+    "tree": "06e5d9d62ec4e697f0192e2e103cc83b24bec8ef",
+    "original_reference": "b64727aded1f6bcd60d866de425a349978522f7b",
+    "v_compiler_revision": "bcc7f9b287e07a8f2dbaaeed4b01c659445840a4"
+  },
+  "path_basis": "Evidence names and workspace command arguments are relative to the V repository; external system tool paths retain their recorded identities.",
+  "repository_gates": {
+    "audit": {
+      "path": "build/validation-audit-a92a828-final.json",
+      "sha256": "1002ece8f7125cda9bf53c150fb3b0e660e9938fde53a6edb7ff5121ffd7fc2d",
+      "bytes": 22846
+    },
+    "audit_stage": "including_default_ci",
+    "audit_findings": [],
+    "audited_utc": "2026-11-30T23:06:25.284518+00:00",
+    "source_commit": "a92a82817d5f1bf4e30885f3ecc4b0fa6ca6b47f",
+    "source_tree": "06e5d9d62ec4e697f0192e2e103cc83b24bec8ef",
+    "native": {
+      "expected_suites": 83,
+      "unique_suites_passed": 83,
+      "same_source_and_compiler": true,
+      "cross_checkpoint_reuse": false,
+      "ownership_and_allocator_checks": true,
+      "compiler": {
+        "path": "../v-pinned/v",
+        "revision": "bcc7f9b287e07a8f2dbaaeed4b01c659445840a4",
+        "sha256": "38c10cb4d1f86537bc8630e37d3eeb50832c599e2f10023c63af22a4b3591ff7"
+      },
+      "compile_argv_template": [
+        "../v-pinned/v",
+        "-ownership",
+        "-cc",
+        "cc",
+        "-cflags",
+        "-pipe -g0",
+        "-o",
+        "{output}",
+        "{suite}"
+      ],
+      "invocations": [
+        {
+          "suite": "analysis/calls_test.v",
+          "output": "build/a92a828-tests/analysis_calls_test",
+          "passed": true,
+          "seconds": 30.802
+        },
+        {
+          "suite": "analysis/frame_test.v",
+          "output": "build/a92a828-tests/analysis_frame_test",
+          "passed": true,
+          "seconds": 30.218
+        },
+        {
+          "suite": "analysis/interface_test.v",
+          "output": "build/a92a828-tests/analysis_interface_test",
+          "passed": true,
+          "seconds": 31.464
+        },
+        {
+          "suite": "analysis/stack_test.v",
+          "output": "build/a92a828-tests/analysis_stack_test",
+          "passed": true,
+          "seconds": 16.203
+        },
+        {
+          "suite": "analysis/type_unify_test.v",
+          "output": "build/a92a828-tests/analysis_type_unify_test",
+          "passed": true,
+          "seconds": 13.205
+        },
+        {
+          "suite": "analysis/types_test.v",
+          "output": "build/a92a828-tests/analysis_types_test",
+          "passed": true,
+          "seconds": 16.732
+        },
+        {
+          "suite": "dataindex/data_test.v",
+          "output": "build/a92a828-tests/dataindex_data_test",
+          "passed": true,
+          "seconds": 7.856
+        },
+        {
+          "suite": "debuginfo/dwarf_test.v",
+          "output": "build/a92a828-tests/debuginfo_dwarf_test",
+          "passed": true,
+          "seconds": 9.492
+        },
+        {
+          "suite": "discover/discover_test.v",
+          "output": "build/a92a828-tests/discover_discover_test",
+          "passed": true,
+          "seconds": 5.149
+        },
+        {
+          "suite": "discover/recovery_test.v",
+          "output": "build/a92a828-tests/discover_recovery_test",
+          "passed": true,
+          "seconds": 5.455
+        },
+        {
+          "suite": "discover/tables_test.v",
+          "output": "build/a92a828-tests/discover_tables_test",
+          "passed": true,
+          "seconds": 5.403
+        },
+        {
+          "suite": "image/constant_test.v",
+          "output": "build/a92a828-tests/image_constant_test",
+          "passed": true,
+          "seconds": 6.066
+        },
+        {
+          "suite": "image/elf_plt_test.v",
+          "output": "build/a92a828-tests/image_elf_plt_test",
+          "passed": true,
+          "seconds": 5.865
+        },
+        {
+          "suite": "image/image_test.v",
+          "output": "build/a92a828-tests/image_image_test",
+          "passed": true,
+          "seconds": 7.093
+        },
+        {
+          "suite": "image/macho_parity_test.v",
+          "output": "build/a92a828-tests/image_macho_parity_test",
+          "passed": true,
+          "seconds": 6.536
+        },
+        {
+          "suite": "image/msvc_eh_test.v",
+          "output": "build/a92a828-tests/image_msvc_eh_test",
+          "passed": true,
+          "seconds": 6.243
+        },
+        {
+          "suite": "image/unwind_test.v",
+          "output": "build/a92a828-tests/image_unwind_test",
+          "passed": true,
+          "seconds": 5.903
+        },
+        {
+          "suite": "ir/ast_assigned_test.v",
+          "output": "build/a92a828-tests/ir_ast_assigned_test",
+          "passed": true,
+          "seconds": 14.955
+        },
+        {
+          "suite": "ir/ast_coalesce_test.v",
+          "output": "build/a92a828-tests/ir_ast_coalesce_test",
+          "passed": true,
+          "seconds": 17.411
+        },
+        {
+          "suite": "ir/ast_rotate_memory_test.v",
+          "output": "build/a92a828-tests/ir_ast_rotate_memory_test",
+          "passed": true,
+          "seconds": 17.512
+        },
+        {
+          "suite": "ir/ast_rotate_test.v",
+          "output": "build/a92a828-tests/ir_ast_rotate_test",
+          "passed": true,
+          "seconds": 14.655
+        },
+        {
+          "suite": "ir/ast_test.v",
+          "output": "build/a92a828-tests/ir_ast_test",
+          "passed": true,
+          "seconds": 13.791
+        },
+        {
+          "suite": "ir/control_recovery_test.v",
+          "output": "build/a92a828-tests/ir_control_recovery_test",
+          "passed": true,
+          "seconds": 15.31
+        },
+        {
+          "suite": "ir/emit_description_test.v",
+          "output": "build/a92a828-tests/ir_emit_description_test",
+          "passed": true,
+          "seconds": 14.227
+        },
+        {
+          "suite": "ir/emit_enums_test.v",
+          "output": "build/a92a828-tests/ir_emit_enums_test",
+          "passed": true,
+          "seconds": 14.685
+        },
+        {
+          "suite": "ir/emit_facts_test.v",
+          "output": "build/a92a828-tests/ir_emit_facts_test",
+          "passed": true,
+          "seconds": 15.017
+        },
+        {
+          "suite": "ir/emit_likely_test.v",
+          "output": "build/a92a828-tests/ir_emit_likely_test",
+          "passed": true,
+          "seconds": 19.991
+        },
+        {
+          "suite": "ir/emit_vcalls_test.v",
+          "output": "build/a92a828-tests/ir_emit_vcalls_test",
+          "passed": true,
+          "seconds": 19.049
+        },
+        {
+          "suite": "ir/emitted_c_test.v",
+          "output": "build/a92a828-tests/ir_emitted_c_test",
+          "passed": true,
+          "seconds": 18.81
+        },
+        {
+          "suite": "ir/equivalence_test.v",
+          "output": "build/a92a828-tests/ir_equivalence_test",
+          "passed": true,
+          "seconds": 14.536
+        },
+        {
+          "suite": "ir/float_parity_test.v",
+          "output": "build/a92a828-tests/ir_float_parity_test",
+          "passed": true,
+          "seconds": 12.348
+        },
+        {
+          "suite": "ir/generate_test.v",
+          "output": "build/a92a828-tests/ir_generate_test",
+          "passed": true,
+          "seconds": 17.398
+        },
+        {
+          "suite": "ir/intrinsics_test.v",
+          "output": "build/a92a828-tests/ir_intrinsics_test",
+          "passed": true,
+          "seconds": 12.838
+        },
+        {
+          "suite": "ir/ir_test.v",
+          "output": "build/a92a828-tests/ir_ir_test",
+          "passed": true,
+          "seconds": 13.797
+        },
+        {
+          "suite": "ir/optimizer_rules_test.v",
+          "output": "build/a92a828-tests/ir_optimizer_rules_test",
+          "passed": true,
+          "seconds": 12.991
+        },
+        {
+          "suite": "ir/regions_generated_test.v",
+          "output": "build/a92a828-tests/ir_regions_generated_test",
+          "passed": true,
+          "seconds": 13.531
+        },
+        {
+          "suite": "ir/regions_test.v",
+          "output": "build/a92a828-tests/ir_regions_test",
+          "passed": true,
+          "seconds": 13.047
+        },
+        {
+          "suite": "ir/ssa_test.v",
+          "output": "build/a92a828-tests/ir_ssa_test",
+          "passed": true,
+          "seconds": 12.125
+        },
+        {
+          "suite": "libdata/libdata_test.v",
+          "output": "build/a92a828-tests/libdata_libdata_test",
+          "passed": true,
+          "seconds": 6.303
+        },
+        {
+          "suite": "libdata/metadata_test.v",
+          "output": "build/a92a828-tests/libdata_metadata_test",
+          "passed": true,
+          "seconds": 6.345
+        },
+        {
+          "suite": "libdata/noreturn_test.v",
+          "output": "build/a92a828-tests/libdata_noreturn_test",
+          "passed": true,
+          "seconds": 6.173
+        },
+        {
+          "suite": "libid/file_test.v",
+          "output": "build/a92a828-tests/libid_file_test",
+          "passed": true,
+          "seconds": 5.705
+        },
+        {
+          "suite": "libid/matcher_test.v",
+          "output": "build/a92a828-tests/libid_matcher_test",
+          "passed": true,
+          "seconds": 6.724
+        },
+        {
+          "suite": "libid/pdb_test.v",
+          "output": "build/a92a828-tests/libid_pdb_test",
+          "passed": true,
+          "seconds": 6.973
+        },
+        {
+          "suite": "lift/extended_test.v",
+          "output": "build/a92a828-tests/lift_extended_test",
+          "passed": true,
+          "seconds": 9.769
+        },
+        {
+          "suite": "lift/intrinsic_vector_test.v",
+          "output": "build/a92a828-tests/lift_intrinsic_vector_test",
+          "passed": true,
+          "seconds": 9.761
+        },
+        {
+          "suite": "lift/lift_test.v",
+          "output": "build/a92a828-tests/lift_lift_test",
+          "passed": true,
+          "seconds": 11.975
+        },
+        {
+          "suite": "lift/scalar_extra_test.v",
+          "output": "build/a92a828-tests/lift_scalar_extra_test",
+          "passed": true,
+          "seconds": 10.026
+        },
+        {
+          "suite": "lift/strings_test.v",
+          "output": "build/a92a828-tests/lift_strings_test",
+          "passed": true,
+          "seconds": 18.259
+        },
+        {
+          "suite": "lift/tables_test.v",
+          "output": "build/a92a828-tests/lift_tables_test",
+          "passed": true,
+          "seconds": 16.975
+        },
+        {
+          "suite": "lift/vectors_extra_test.v",
+          "output": "build/a92a828-tests/lift_vectors_extra_test",
+          "passed": true,
+          "seconds": 21.914
+        },
+        {
+          "suite": "lift/vectors_test.v",
+          "output": "build/a92a828-tests/lift_vectors_test",
+          "passed": true,
+          "seconds": 13.92
+        },
+        {
+          "suite": "metadata/class_runtime_test.v",
+          "output": "build/a92a828-tests/metadata_class_runtime_test",
+          "passed": true,
+          "seconds": 11.575
+        },
+        {
+          "suite": "metadata/debugstr_test.v",
+          "output": "build/a92a828-tests/metadata_debugstr_test",
+          "passed": true,
+          "seconds": 10.094
+        },
+        {
+          "suite": "metadata/metadata_test.v",
+          "output": "build/a92a828-tests/metadata_metadata_test",
+          "passed": true,
+          "seconds": 9.408
+        },
+        {
+          "suite": "metadata/name_format_test.v",
+          "output": "build/a92a828-tests/metadata_name_format_test",
+          "passed": true,
+          "seconds": 7.57
+        },
+        {
+          "suite": "metadata/name_itanium_test.v",
+          "output": "build/a92a828-tests/metadata_name_itanium_test",
+          "passed": true,
+          "seconds": 7.164
+        },
+        {
+          "suite": "metadata/name_msvc_test.v",
+          "output": "build/a92a828-tests/metadata_name_msvc_test",
+          "passed": true,
+          "seconds": 6.076
+        },
+        {
+          "suite": "metadata/name_rust_test.v",
+          "output": "build/a92a828-tests/metadata_name_rust_test",
+          "passed": true,
+          "seconds": 8.991
+        },
+        {
+          "suite": "pipeline/annotations_test.v",
+          "output": "build/a92a828-tests/pipeline_annotations_test",
+          "passed": true,
+          "seconds": 18.25
+        },
+        {
+          "suite": "pipeline/class_declarations_test.v",
+          "output": "build/a92a828-tests/pipeline_class_declarations_test",
+          "passed": true,
+          "seconds": 22.628
+        },
+        {
+          "suite": "pipeline/classflow_test.v",
+          "output": "build/a92a828-tests/pipeline_classflow_test",
+          "passed": true,
+          "seconds": 21.621
+        },
+        {
+          "suite": "pipeline/contracts_test.v",
+          "output": "build/a92a828-tests/pipeline_contracts_test",
+          "passed": true,
+          "seconds": 18.924
+        },
+        {
+          "suite": "pipeline/demand_test.v",
+          "output": "build/a92a828-tests/pipeline_demand_test",
+          "passed": true,
+          "seconds": 18.334
+        },
+        {
+          "suite": "pipeline/describe_test.v",
+          "output": "build/a92a828-tests/pipeline_describe_test",
+          "passed": true,
+          "seconds": 29.275
+        },
+        {
+          "suite": "pipeline/entry_values_test.v",
+          "output": "build/a92a828-tests/pipeline_entry_values_test",
+          "passed": true,
+          "seconds": 43.228
+        },
+        {
+          "suite": "pipeline/function_names_test.v",
+          "output": "build/a92a828-tests/pipeline_function_names_test",
+          "passed": true,
+          "seconds": 27.514
+        },
+        {
+          "suite": "pipeline/library_metadata_test.v",
+          "output": "build/a92a828-tests/pipeline_library_metadata_test",
+          "passed": true,
+          "seconds": 23.947
+        },
+        {
+          "suite": "pipeline/name_identifiers_test.v",
+          "output": "build/a92a828-tests/pipeline_name_identifiers_test",
+          "passed": true,
+          "seconds": 22.873
+        },
+        {
+          "suite": "pipeline/parallel_test.v",
+          "output": "build/a92a828-tests/pipeline_parallel_test",
+          "passed": true,
+          "seconds": 41.86
+        },
+        {
+          "suite": "pipeline/presentation_names_test.v",
+          "output": "build/a92a828-tests/pipeline_presentation_names_test",
+          "passed": true,
+          "seconds": 37.022
+        },
+        {
+          "suite": "pipeline/presentation_vcalls_test.v",
+          "output": "build/a92a828-tests/pipeline_presentation_vcalls_test",
+          "passed": true,
+          "seconds": 15.482
+        },
+        {
+          "suite": "pipeline/project_abi_test.v",
+          "output": "build/a92a828-tests/pipeline_project_abi_test",
+          "passed": true,
+          "seconds": 18.797
+        },
+        {
+          "suite": "pipeline/project_names_test.v",
+          "output": "build/a92a828-tests/pipeline_project_names_test",
+          "passed": true,
+          "seconds": 36.582
+        },
+        {
+          "suite": "pipeline/runtime_evidence_test.v",
+          "output": "build/a92a828-tests/pipeline_runtime_evidence_test",
+          "passed": true,
+          "seconds": 33.863
+        },
+        {
+          "suite": "pipeline/schedule_test.v",
+          "output": "build/a92a828-tests/pipeline_schedule_test",
+          "passed": true,
+          "seconds": 15.116
+        },
+        {
+          "suite": "pipeline/verify_test.v",
+          "output": "build/a92a828-tests/pipeline_verify_test",
+          "passed": true,
+          "seconds": 23.525
+        },
+        {
+          "suite": "project/ctype_test.v",
+          "output": "build/a92a828-tests/project_ctype_test",
+          "passed": true,
+          "seconds": 23.353
+        },
+        {
+          "suite": "project/project_test.v",
+          "output": "build/a92a828-tests/project_project_test",
+          "passed": true,
+          "seconds": 22.917
+        },
+        {
+          "suite": "project/quick_hash_test.v",
+          "output": "build/a92a828-tests/project_quick_hash_test",
+          "passed": true,
+          "seconds": 22.047
+        },
+        {
+          "suite": "project/subject_test.v",
+          "output": "build/a92a828-tests/project_subject_test",
+          "passed": true,
+          "seconds": 22.205
+        },
+        {
+          "suite": "x86/abi_test.v",
+          "output": "build/a92a828-tests/x86_abi_test",
+          "passed": true,
+          "seconds": 3.348
+        },
+        {
+          "suite": "x86/decode_test.v",
+          "output": "build/a92a828-tests/x86_decode_test",
+          "passed": true,
+          "seconds": 3.116
+        }
+      ],
+      "manifests": [
+        {
+          "path": "build/a92a828-tests/part-0.json",
+          "sha256": "315ff6df78bc457127a04601e271a5626ddff136609da0ff22eabe17df381b90",
+          "bytes": 13218,
+          "part": 0,
+          "suites": 28,
+          "started_utc": "2026-11-30T22:56:11.168084+00:00",
+          "finished_utc": "2026-11-30T23:03:08.751677+00:00"
+        },
+        {
+          "path": "build/a92a828-tests/part-1.json",
+          "sha256": "bcb03c874691f2bb053c11acd07ceb4782672f1b25c5a56b09818083f48df0b2",
+          "bytes": 13305,
+          "part": 1,
+          "suites": 28,
+          "started_utc": "2026-11-30T22:56:11.176602+00:00",
+          "finished_utc": "2026-11-30T23:03:39.092943+00:00"
+        },
+        {
+          "path": "build/a92a828-tests/part-2.json",
+          "sha256": "764d1a6b0fa72943b775d87433d823879b6195ef3daa656e93b5b6a01300656a",
+          "bytes": 12973,
+          "part": 2,
+          "suites": 27,
+          "started_utc": "2026-11-30T22:56:11.168340+00:00",
+          "finished_utc": "2026-11-30T23:03:31.033133+00:00"
+        }
+      ],
+      "driver": {
+        "path": "build/final_native.py",
+        "sha256": "91b7468984fedeb74ce4bc08b165a83d23a541f0f9030ffe5b40d32f2fc96e8f",
+        "bytes": 3026
+      },
+      "shared_test_driver": {
+        "path": "tests/run.py",
+        "sha256": "de854a0e97078ece5fd52d211c326eab96716fddb1deaedb49211395d5f051af",
+        "bytes": 3955
+      }
+    },
+    "production": {
+      "manifest": {
+        "path": "build/production-a92a828.json",
+        "sha256": "c31adbfab9b8d3b4163fa98d58124e505592b084377fbfbdc60d534b98741e82",
+        "bytes": 3304
+      },
+      "binary": "bin/decomp-prod-a92a828",
+      "binary_sha256": "2e9a0b15762df3508ffd5f348494e8678c8bcdd360ea44bda857872881762421",
+      "checks": [
+        {
+          "check": "build",
+          "command": [
+            "../v-pinned/v",
+            "-ownership",
+            "-prod",
+            "-cc",
+            "gcc",
+            "-o",
+            "bin/decomp-prod-a92a828",
+            "cmd/decomp"
+          ],
+          "exit": 0,
+          "passed": true,
+          "seconds": 141.998,
+          "log": {
+            "path": "build/production-a92a828-build.log",
+            "sha256": "a90afe293530e257daeda0a77ec554ebd57797a5200efb800cfe5c8fcf682ab8",
+            "bytes": 3699
+          },
+          "allocator_diagnostics_clean": true
+        },
+        {
+          "check": "check",
+          "command": [
+            "make",
+            "V=../v-pinned/v",
+            "check"
+          ],
+          "exit": 0,
+          "passed": true,
+          "seconds": 17.002,
+          "log": {
+            "path": "build/production-a92a828-check.log",
+            "sha256": "71229343fef0eb6639fb9970934081f270eff71603baa13f168973ca33326d40",
+            "bytes": 3926
+          },
+          "allocator_diagnostics_clean": true
+        },
+        {
+          "check": "negative",
+          "command": [
+            "../v-pinned/v",
+            "-ownership",
+            "-check",
+            "tests/ownership/use_after_move.v"
+          ],
+          "exit": 1,
+          "passed": true,
+          "seconds": 0.471,
+          "log": {
+            "path": "build/production-a92a828-negative.log",
+            "sha256": "9518bcfe0cd6294f9eed505ab69ac929c62a8beb64688708e741b113822b2b4b",
+            "bytes": 393
+          },
+          "allocator_diagnostics_clean": true
+        },
+        {
+          "check": "integration.py",
+          "command": [
+            "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+            "tests/integration.py"
+          ],
+          "exit": 0,
+          "passed": true,
+          "seconds": 5.053,
+          "log": {
+            "path": "build/production-a92a828-integration.py.log",
+            "sha256": "107ebeebb19ecda9d38eb16e597c535895927b7daef17bf3ff5197c292068a1a",
+            "bytes": 140
+          },
+          "allocator_diagnostics_clean": true
+        },
+        {
+          "check": "libsig_integration.py",
+          "command": [
+            "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+            "tests/libsig_integration.py",
+            "bin/decomp"
+          ],
+          "exit": 0,
+          "passed": true,
+          "seconds": 0.139,
+          "log": {
+            "path": "build/production-a92a828-libsig_integration.py.log",
+            "sha256": "145891b86ff7d283e3d0e249f9fe8c1aa4b7500aa1a81d5ca0d629ff5b4f26bb",
+            "bytes": 81
+          },
+          "allocator_diagnostics_clean": true
+        },
+        {
+          "check": "project_subjects.py",
+          "command": [
+            "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+            "tests/project_subjects.py"
+          ],
+          "exit": 0,
+          "passed": true,
+          "seconds": 3.277,
+          "log": {
+            "path": "build/production-a92a828-project_subjects.py.log",
+            "sha256": "19bc099e61c860b3f889f94ab4e022a208de8166c9fe7044a46f378797fe82f7",
+            "bytes": 82
+          },
+          "allocator_diagnostics_clean": true
+        },
+        {
+          "check": "upstream_parity.py",
+          "command": [
+            "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+            "tests/upstream_parity.py"
+          ],
+          "exit": 0,
+          "passed": true,
+          "seconds": 14.165,
+          "log": {
+            "path": "build/production-a92a828-upstream_parity.py.log",
+            "sha256": "e8347fa3f6de45c1323e31698ff55baa3b141a8d96f3d4c43ef10c0463e0693e",
+            "bytes": 404
+          },
+          "allocator_diagnostics_clean": true
+        }
+      ]
+    },
+    "normal_ci": {
+      "manifest": {
+        "path": "build/ci-default-a92a828.json",
+        "sha256": "68da239101f333834a32f43522fcdc29db9bd6a8c2a7d9f58778526e631a3eaf",
+        "bytes": 5029
+      },
+      "binary": "bin/decomp-ci-default-a92a828",
+      "binary_sha256": "27ccc458480b37ca5120ba035e3a5b85ac6d6b62b931824a390266e48cd8c4cf",
+      "checks": [
+        {
+          "check": "build",
+          "command": [
+            "../v-pinned/v",
+            "-ownership",
+            "-cc",
+            "cc",
+            "-cflags",
+            "-pipe -g0",
+            "-o",
+            "bin/decomp-ci-default-a92a828",
+            "cmd/decomp"
+          ],
+          "exit": 0,
+          "passed": true,
+          "allocator_diagnostics_clean": true,
+          "seconds": 61.013,
+          "log": {
+            "path": "build/ci-default-a92a828-build.log",
+            "sha256": "a90afe293530e257daeda0a77ec554ebd57797a5200efb800cfe5c8fcf682ab8",
+            "bytes": 3699
+          },
+          "log_sha256": "a90afe293530e257daeda0a77ec554ebd57797a5200efb800cfe5c8fcf682ab8"
+        },
+        {
+          "check": "integration.py",
+          "command": [
+            "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+            "tests/integration.py"
+          ],
+          "exit": 0,
+          "passed": true,
+          "allocator_diagnostics_clean": true,
+          "seconds": 15.215,
+          "log": {
+            "path": "build/ci-default-a92a828-integration.py.log",
+            "sha256": "107ebeebb19ecda9d38eb16e597c535895927b7daef17bf3ff5197c292068a1a",
+            "bytes": 140
+          },
+          "log_sha256": "107ebeebb19ecda9d38eb16e597c535895927b7daef17bf3ff5197c292068a1a"
+        },
+        {
+          "check": "libsig_integration.py",
+          "command": [
+            "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+            "tests/libsig_integration.py",
+            "bin/decomp"
+          ],
+          "exit": 0,
+          "passed": true,
+          "allocator_diagnostics_clean": true,
+          "seconds": 0.55,
+          "log": {
+            "path": "build/ci-default-a92a828-libsig_integration.py.log",
+            "sha256": "145891b86ff7d283e3d0e249f9fe8c1aa4b7500aa1a81d5ca0d629ff5b4f26bb",
+            "bytes": 81
+          },
+          "log_sha256": "145891b86ff7d283e3d0e249f9fe8c1aa4b7500aa1a81d5ca0d629ff5b4f26bb"
+        },
+        {
+          "check": "project_subjects.py",
+          "command": [
+            "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+            "tests/project_subjects.py"
+          ],
+          "exit": 0,
+          "passed": true,
+          "allocator_diagnostics_clean": true,
+          "seconds": 9.639,
+          "log": {
+            "path": "build/ci-default-a92a828-project_subjects.py.log",
+            "sha256": "19bc099e61c860b3f889f94ab4e022a208de8166c9fe7044a46f378797fe82f7",
+            "bytes": 82
+          },
+          "log_sha256": "19bc099e61c860b3f889f94ab4e022a208de8166c9fe7044a46f378797fe82f7"
+        },
+        {
+          "check": "upstream_parity.py",
+          "command": [
+            "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+            "tests/upstream_parity.py"
+          ],
+          "exit": 0,
+          "passed": true,
+          "allocator_diagnostics_clean": true,
+          "seconds": 36.396,
+          "log": {
+            "path": "build/ci-default-a92a828-upstream_parity.py.log",
+            "sha256": "e8347fa3f6de45c1323e31698ff55baa3b141a8d96f3d4c43ef10c0463e0693e",
+            "bytes": 404
+          },
+          "log_sha256": "e8347fa3f6de45c1323e31698ff55baa3b141a8d96f3d4c43ef10c0463e0693e"
+        }
+      ],
+      "compiler": {
+        "path": "../v-pinned/v",
+        "revision": "bcc7f9b287e07a8f2dbaaeed4b01c659445840a4",
+        "sha256": "38c10cb4d1f86537bc8630e37d3eeb50832c599e2f10023c63af22a4b3591ff7",
+        "c_compiler": "cc",
+        "resolved_c_compiler": "/usr/bin/x86_64-linux-gnu-gcc-14"
+      },
+      "scope": "Normal-driver application build and four CLI integration suites; no native rerun.",
+      "production_restoration_verified": true
+    },
+    "independent_oracle": {
+      "upstream_revision": "b64727aded1f6bcd60d866de425a349978522f7b",
+      "functions": [
+        "udiv10",
+        "smod7",
+        "classify",
+        "nested",
+        "count_bits",
+        "sw_sparse",
+        "list_sum",
+        "hash",
+        "divmod",
+        "parse_int",
+        "avg",
+        "matmul"
+      ],
+      "functions_count": 12,
+      "cases_per_function": 10014,
+      "boundary_inputs": 14,
+      "random_inputs": 10000,
+      "decompiled_input_optimization_levels": [
+        "O0",
+        "O2"
+      ],
+      "emitted_optimization_levels": [
+        "O0",
+        "O2"
+      ],
+      "independently_compiled_original_reference_optimization": "O2",
+      "four_corpus_variants_passed": true,
+      "four_input_binary_hashes_match_upstream": true,
+      "source_hashes_verified_against_pinned_original": true,
+      "source_hashes": {
+        "m.c": "59e04893726f201b675f3703d2d315c032b948f4244fe82fbc35b997921b96bb",
+        "cpp.cpp": "d1923ef07ba8c63e6655a51e369f4d960def943cda7300d007f6881de9a86a5e"
+      },
+      "input_binaries": {
+        "m-gcc-O2": {
+          "sha256": "4ad04c7ad1084a4fc653c4d82619e0709faa41fac510e97a5c07f680061fed46",
+          "matches_upstream_binary": true
+        },
+        "m-gcc-O0": {
+          "sha256": "3bf85dfef1574635dfd2eeeed7457784106e9b940cdb9b2263e7abd9f6a5c3f8",
+          "matches_upstream_binary": true
+        },
+        "m-gcc-O2-stripped": {
+          "sha256": "8f14a4b9ba22bdf461a7480d3c7153599c539b1d857d4c924dea32c6683ab6a6",
+          "matches_upstream_binary": true
+        },
+        "cpp-gcc-O2": {
+          "sha256": "807af0bd20b611bb9fee949c9d3cfcdc8900d8a44d24b8f404532fc8a695ce1d",
+          "matches_upstream_binary": true
+        }
+      },
+      "selfcheck_counts": [
+        {
+          "check": "m-gcc-O2 selfcheck",
+          "functions": 36,
+          "unknown effects": 0,
+          "verification failures": 0,
+          "IR execution samples matched": 27,
+          "IR execution samples skipped": 45
+        },
+        {
+          "check": "m-gcc-O0 selfcheck",
+          "functions": 37,
+          "unknown effects": 0,
+          "verification failures": 0,
+          "IR execution samples matched": 27,
+          "IR execution samples skipped": 47
+        },
+        {
+          "check": "m-gcc-O2-stripped selfcheck",
+          "functions": 34,
+          "unknown effects": 0,
+          "verification failures": 0,
+          "IR execution samples matched": 27,
+          "IR execution samples skipped": 41
+        },
+        {
+          "check": "cpp-gcc-O2 selfcheck",
+          "functions": 69,
+          "unknown effects": 0,
+          "verification failures": 0,
+          "IR execution samples matched": 22,
+          "IR execution samples skipped": 116
+        }
+      ],
+      "reported_failures": [],
+      "function_comparisons_per_workload": 480672,
+      "configurations": [
+        {
+          "configuration": "production",
+          "independent_comparisons": 480672,
+          "report": {
+            "path": "build/upstream/parity-results-production-a92a828.json",
+            "sha256": "5f211657f124e29085930e0ffcc99ce79cb36cd5eab66570b3d8163c58947945",
+            "bytes": 4516
+          }
+        },
+        {
+          "configuration": "normal_ci",
+          "independent_comparisons": 480672,
+          "report": {
+            "path": "build/upstream/parity-results-ci-default-a92a828.json",
+            "sha256": "0b5edac93177c89ce7442e2d24cfece3ab4fe12887ec71c58c8557943c47b249",
+            "bytes": 4520
+          }
+        }
+      ],
+      "repeated_runs_add_coverage": false
+    },
+    "limits": [
+      "This audit covers completed repository gates and four pinned small corpus variants; it does not establish universal parity or complete 29-binary corpus coverage.",
+      "Skipped selfcheck execution samples remain skipped and are not included in the independent native source/emitted-C comparison count.",
+      "Medium-corpus results and external publication are outside this audit; no remote CI success is claimed."
+    ]
+  },
+  "medium_observations": {
+    "summary": {
+      "path": "../corpus-validation/final-medium-summary.json",
+      "sha256": "6271adc98b4e45eab2c413025a9a72fa2ca541cf081c73fdccd89e3cddf7053c",
+      "bytes": 44644
+    },
+    "selected_source_commit": "a92a82817d5f1bf4e30885f3ecc4b0fa6ca6b47f",
+    "selected_executable_sha256": "2e9a0b15762df3508ffd5f348494e8678c8bcdd360ea44bda857872881762421",
+    "reference_source_commit": "b64727aded1f6bcd60d866de425a349978522f7b",
+    "reference_executable": {
+      "path": "../rust-reference",
+      "sha256": "13e9c287da3df843916b0407cc2523300004a0554ec000c1ee074d5f8b396b9d",
+      "bytes": 19286448
+    },
+    "counts": {
+      "inputs_requested": 8,
+      "inputs_with_selected_final_observation": 8,
+      "inputs_with_completed_final_run": 8,
+      "strict_unknown_free_passes": 7,
+      "completed_zero_verification_failure_runs": 8,
+      "missing_final_inputs": []
+    },
+    "counting_notes": [
+      "Matched execution samples and skipped samples remain separate; a skip is not a comparison match.",
+      "Null metrics were not reported by that run and are not interpreted as zero.",
+      "A timeout preserves any diagnostics already emitted and does not establish semantic success.",
+      "Lua keeps the raw strict passed:false result; a matching upstream x87 limitation is qualified separately.",
+      "Measured elapsed times are validation-run observations, not controlled cross-language benchmarks.",
+      "The distro build was tested identically by both implementations but differs from the recorded upstream binary hash."
+    ],
+    "selected_inputs": [
+      {
+        "input": "lua-gcc-O2",
+        "input_path": "../corpus-native/bin/lua-gcc-O2",
+        "input_sha256": "4cba541a56a44137394a6caf43ee9b90980f087d48d3c83699756384b9ebb1ab",
+        "recorded_upstream_input_sha256": "4cba541a56a44137394a6caf43ee9b90980f087d48d3c83699756384b9ebb1ab",
+        "exact_upstream_hash": true,
+        "reference": {
+          "binary": "lua-gcc-O2",
+          "sha256": "4cba541a56a44137394a6caf43ee9b90980f087d48d3c83699756384b9ebb1ab",
+          "upstream_sha256": "4cba541a56a44137394a6caf43ee9b90980f087d48d3c83699756384b9ebb1ab",
+          "exact_binary_match": true,
+          "functions_checked": 778,
+          "machine_instructions": 44998,
+          "functions_passed": 778,
+          "likely_withdrawn": 0,
+          "verification_failures": 0,
+          "internal_errors": 0,
+          "size_cutoffs": 0
+        },
+        "selected_observation": {
+          "functions": 786,
+          "unknown_effects": 23,
+          "verification_failures": 0,
+          "IR_execution_samples_matched": 50,
+          "IR_execution_samples_skipped": 1522,
+          "output_bytes": 35014104,
+          "source_commit": "a92a82817d5f1bf4e30885f3ecc4b0fa6ca6b47f",
+          "binary_sha256": "2e9a0b15762df3508ffd5f348494e8678c8bcdd360ea44bda857872881762421",
+          "executable": "bin/decomp-prod-a92a828",
+          "input": "lua-gcc-O2",
+          "input_sha256": "4cba541a56a44137394a6caf43ee9b90980f087d48d3c83699756384b9ebb1ab",
+          "started_utc": "2026-11-30T23:37:55.622799+00:00",
+          "timeout_seconds": 600,
+          "address_space_limit_gib": 4,
+          "seeds": 2,
+          "jobs": 2,
+          "command": [
+            "bin/decomp-prod-a92a828",
+            "selfcheck",
+            "../corpus-native/bin/lua-gcc-O2",
+            "--no-project",
+            "--jobs",
+            "2",
+            "--seeds",
+            "2"
+          ],
+          "log": {
+            "path": "../corpus-validation/a92a828-production/lua-gcc-O2.log",
+            "sha256": "9c948ec36fecd8c4c2c229e10304152ab3c7bcd8c74deff02df9e3892abf72e6",
+            "bytes": 510
+          },
+          "finished_utc": "2026-11-30T23:39:19.753148+00:00",
+          "status": "completed",
+          "exit": 0,
+          "wall_seconds": 84.13,
+          "peak_rss_kib": 442776,
+          "cpu_seconds": 96.53,
+          "last_process_state": "S (sleeping)",
+          "binary_sha256_after": "2e9a0b15762df3508ffd5f348494e8678c8bcdd360ea44bda857872881762421",
+          "input_sha256_after": "4cba541a56a44137394a6caf43ee9b90980f087d48d3c83699756384b9ebb1ab",
+          "observed_diagnostics": [],
+          "runtime_diagnostic": false,
+          "artifacts_unchanged_during_run": true,
+          "passed": false,
+          "manifest": {
+            "path": "../corpus-validation/a92a828-production/lua-gcc-O2.json",
+            "sha256": "d2180da7bbfdb1541359a44cff5433f5bec17e339c5d037a4cc01bad049d6f93",
+            "bytes": 1516
+          }
+        },
+        "shared_x87_qualification": {
+          "manifest": {
+            "path": "../corpus-validation/a92a828-production/lua-x87-parity-qualification.json",
+            "sha256": "db62d41f8c7eacf22a906ac9528c99dab7f84b32e02e021bac88af756d6c2d53",
+            "bytes": 17257
+          },
+          "source_commit": "a92a82817d5f1bf4e30885f3ecc4b0fa6ca6b47f",
+          "binary_sha256": "2e9a0b15762df3508ffd5f348494e8678c8bcdd360ea44bda857872881762421",
+          "input_sha256": "4cba541a56a44137394a6caf43ee9b90980f087d48d3c83699756384b9ebb1ab",
+          "unknown_effect_count": 23,
+          "raw_strict_passed": false,
+          "production_addresses_match_original": true,
+          "effects_directly_exposed_by_cli_dump": false,
+          "fixture": {
+            "path": "lift/lift_test.v",
+            "sha256": "5fde5193747d640723bac62af31f16fe70ec9bd0fe3bc7f7e7c90eb94be7c013",
+            "bytes": 9590
+          },
+          "functions": [
+            {
+              "function": "math_fmod",
+              "unknowns": 6,
+              "production_addresses_match_reference": true,
+              "production_ir": "../corpus-validation/a92a828-production/math_fmod-v-lifted.ir",
+              "production_ir_sha256": "bf9dbd06e0dc86caaee50bfc663445a9874192f28b529759e886bc26e8e42beb",
+              "production_ir_identical_to_previous_revision": true
+            },
+            {
+              "function": "luaV_modf",
+              "unknowns": 6,
+              "production_addresses_match_reference": true,
+              "production_ir": "../corpus-validation/a92a828-production/luaV_modf-v-lifted.ir",
+              "production_ir_sha256": "e02c94e7073d91cb3ee39e0d9499bcd9e0ec1f0c6e1c2b88ceb2688d7978d043",
+              "production_ir_identical_to_previous_revision": true
+            },
+            {
+              "function": "luaV_execute",
+              "unknowns": 11,
+              "production_addresses_match_reference": true,
+              "production_ir": "../corpus-validation/a92a828-production/luaV_execute-v-lifted.ir",
+              "production_ir_sha256": "6ca40b04d2a2ae3af571d580ab79dbf97deb0891c647fdf621a0a839cc1f6af3",
+              "production_ir_identical_to_previous_revision": true
+            }
+          ],
+          "sites": [
+            {
+              "function": "math_fmod",
+              "address": "0x1a2b8",
+              "encoding": "dd442408"
+            },
+            {
+              "function": "math_fmod",
+              "address": "0x1a2c2",
+              "encoding": "dd442410"
+            },
+            {
+              "function": "math_fmod",
+              "address": "0x1a2c6",
+              "encoding": "d9f8"
+            },
+            {
+              "function": "math_fmod",
+              "address": "0x1a2c8",
+              "encoding": "dfe0"
+            },
+            {
+              "function": "math_fmod",
+              "address": "0x1a2cf",
+              "encoding": "ddd9"
+            },
+            {
+              "function": "math_fmod",
+              "address": "0x1a2d1",
+              "encoding": "dd5c2418"
+            },
+            {
+              "function": "luaV_modf",
+              "address": "0x2d430",
+              "encoding": "dd442408"
+            },
+            {
+              "function": "luaV_modf",
+              "address": "0x2d434",
+              "encoding": "dd442410"
+            },
+            {
+              "function": "luaV_modf",
+              "address": "0x2d438",
+              "encoding": "d9f8"
+            },
+            {
+              "function": "luaV_modf",
+              "address": "0x2d43a",
+              "encoding": "dfe0"
+            },
+            {
+              "function": "luaV_modf",
+              "address": "0x2d441",
+              "encoding": "ddd9"
+            },
+            {
+              "function": "luaV_modf",
+              "address": "0x2d443",
+              "encoding": "dd5c2418"
+            },
+            {
+              "function": "luaV_execute",
+              "address": "0x2eb60",
+              "encoding": "dd442410"
+            },
+            {
+              "function": "luaV_execute",
+              "address": "0x2eb6a",
+              "encoding": "dd442410"
+            },
+            {
+              "function": "luaV_execute",
+              "address": "0x2eb6e",
+              "encoding": "d9f8"
+            },
+            {
+              "function": "luaV_execute",
+              "address": "0x2eb70",
+              "encoding": "dfe0"
+            },
+            {
+              "function": "luaV_execute",
+              "address": "0x2f6ac",
+              "encoding": "dd442410"
+            },
+            {
+              "function": "luaV_execute",
+              "address": "0x2f6b6",
+              "encoding": "dd442410"
+            },
+            {
+              "function": "luaV_execute",
+              "address": "0x2f6ba",
+              "encoding": "d9f8"
+            },
+            {
+              "function": "luaV_execute",
+              "address": "0x2f6bc",
+              "encoding": "dfe0"
+            },
+            {
+              "function": "luaV_execute",
+              "address": "0x2f6c3",
+              "encoding": "ddd9"
+            },
+            {
+              "function": "luaV_execute",
+              "address": "0x2f6c7",
+              "encoding": "ddd9"
+            },
+            {
+              "function": "luaV_execute",
+              "address": "0x2f6c9",
+              "encoding": "dd5c2410"
+            }
+          ],
+          "encoding_effect_contracts": {
+            "dd442408": {
+              "reference_reads": [
+                "fpcw",
+                "fpr0",
+                "fpr1",
+                "fpr2",
+                "fpr3",
+                "fpr4",
+                "fpr5",
+                "fpr6",
+                "fpr7",
+                "fpsw",
+                "fptw",
+                "rsp"
+              ],
+              "reference_writes": [
+                "fpcw",
+                "fpr0",
+                "fpr1",
+                "fpr2",
+                "fpr3",
+                "fpr4",
+                "fpr5",
+                "fpr6",
+                "fpr7",
+                "fpsw",
+                "fptw"
+              ],
+              "reference_memory": "read"
+            },
+            "dd442410": {
+              "reference_reads": [
+                "fpcw",
+                "fpr0",
+                "fpr1",
+                "fpr2",
+                "fpr3",
+                "fpr4",
+                "fpr5",
+                "fpr6",
+                "fpr7",
+                "fpsw",
+                "fptw",
+                "rsp"
+              ],
+              "reference_writes": [
+                "fpcw",
+                "fpr0",
+                "fpr1",
+                "fpr2",
+                "fpr3",
+                "fpr4",
+                "fpr5",
+                "fpr6",
+                "fpr7",
+                "fpsw",
+                "fptw"
+              ],
+              "reference_memory": "read"
+            },
+            "d9f8": {
+              "reference_reads": [
+                "fpcw",
+                "fpr0",
+                "fpr1",
+                "fpr2",
+                "fpr3",
+                "fpr4",
+                "fpr5",
+                "fpr6",
+                "fpr7",
+                "fpsw",
+                "fptw"
+              ],
+              "reference_writes": [
+                "fpcw",
+                "fpr0",
+                "fpr1",
+                "fpr2",
+                "fpr3",
+                "fpr4",
+                "fpr5",
+                "fpr6",
+                "fpr7",
+                "fpsw",
+                "fptw"
+              ],
+              "reference_memory": "none"
+            },
+            "dfe0": {
+              "reference_reads": [
+                "fpcw",
+                "fpr0",
+                "fpr1",
+                "fpr2",
+                "fpr3",
+                "fpr4",
+                "fpr5",
+                "fpr6",
+                "fpr7",
+                "fpsw",
+                "fptw",
+                "rax"
+              ],
+              "reference_writes": [
+                "fpcw",
+                "fpr0",
+                "fpr1",
+                "fpr2",
+                "fpr3",
+                "fpr4",
+                "fpr5",
+                "fpr6",
+                "fpr7",
+                "fpsw",
+                "fptw",
+                "rax"
+              ],
+              "reference_memory": "none"
+            },
+            "ddd9": {
+              "reference_reads": [
+                "fpcw",
+                "fpr0",
+                "fpr1",
+                "fpr2",
+                "fpr3",
+                "fpr4",
+                "fpr5",
+                "fpr6",
+                "fpr7",
+                "fpsw",
+                "fptw"
+              ],
+              "reference_writes": [
+                "fpcw",
+                "fpr0",
+                "fpr1",
+                "fpr2",
+                "fpr3",
+                "fpr4",
+                "fpr5",
+                "fpr6",
+                "fpr7",
+                "fpsw",
+                "fptw"
+              ],
+              "reference_memory": "none"
+            },
+            "dd5c2418": {
+              "reference_reads": [
+                "fpcw",
+                "fpr0",
+                "fpr1",
+                "fpr2",
+                "fpr3",
+                "fpr4",
+                "fpr5",
+                "fpr6",
+                "fpr7",
+                "fpsw",
+                "fptw",
+                "rsp"
+              ],
+              "reference_writes": [
+                "fpcw",
+                "fpr0",
+                "fpr1",
+                "fpr2",
+                "fpr3",
+                "fpr4",
+                "fpr5",
+                "fpr6",
+                "fpr7",
+                "fpsw",
+                "fptw"
+              ],
+              "reference_memory": "rw"
+            },
+            "dd5c2410": {
+              "reference_reads": [
+                "fpcw",
+                "fpr0",
+                "fpr1",
+                "fpr2",
+                "fpr3",
+                "fpr4",
+                "fpr5",
+                "fpr6",
+                "fpr7",
+                "fpsw",
+                "fptw",
+                "rsp"
+              ],
+              "reference_writes": [
+                "fpcw",
+                "fpr0",
+                "fpr1",
+                "fpr2",
+                "fpr3",
+                "fpr4",
+                "fpr5",
+                "fpr6",
+                "fpr7",
+                "fpsw",
+                "fptw"
+              ],
+              "reference_memory": "rw"
+            }
+          },
+          "explanation": "The actual production CLI retains exactly the same 23 x87 instruction sites as the original. The CLI dump omits effect tables; each exact encoding is covered by the permanent native regression asserting all 11 x87 roots, partial-RAX preservation, and memory dependencies, and those expected contracts were independently matched to the original raw IR here. Arithmetic remains unsupported in both implementations. The raw unknown-free passed:false result is unchanged.",
+          "effect_contract_provenance": {
+            "previous_effect_comparison": {
+              "path": "../corpus-validation/84b898e-production/lua-x87-parity-qualification.json",
+              "sha256": "a7c0398b7b74bfceb3bb17a9b8247f6522b022415178468ffc7f15c55e78ce0d",
+              "bytes": 16725
+            },
+            "previous_source_commit": "84b898e50e84774afa91045d7178e8ff3be8b87f",
+            "previous_executable_sha256": "b72bfb2357f8c7e79ac5e3acabcace03babdeb32debfacf3f1b56ab7a5d64f85",
+            "effect_fixture_unchanged_from_previous_comparison": true,
+            "artifacts_unchanged_during_capture": true
+          }
+        }
+      },
+      {
+        "input": "minigzip-gcc-O2",
+        "input_path": "../corpus-native/bin/minigzip-gcc-O2",
+        "input_sha256": "7cc03cd75833375aa7f4be7b238eb1bb2be3a6a25a99fedbc32023f24da8e0f4",
+        "recorded_upstream_input_sha256": "7cc03cd75833375aa7f4be7b238eb1bb2be3a6a25a99fedbc32023f24da8e0f4",
+        "exact_upstream_hash": true,
+        "reference": {
+          "binary": "minigzip-gcc-O2",
+          "sha256": "7cc03cd75833375aa7f4be7b238eb1bb2be3a6a25a99fedbc32023f24da8e0f4",
+          "upstream_sha256": "7cc03cd75833375aa7f4be7b238eb1bb2be3a6a25a99fedbc32023f24da8e0f4",
+          "exact_binary_match": true,
+          "functions_checked": 172,
+          "machine_instructions": 14215,
+          "functions_passed": 172,
+          "likely_withdrawn": 0,
+          "verification_failures": 0,
+          "internal_errors": 0,
+          "size_cutoffs": 0
+        },
+        "selected_observation": {
+          "functions": 181,
+          "unknown_effects": 0,
+          "verification_failures": 0,
+          "IR_execution_samples_matched": 90,
+          "IR_execution_samples_skipped": 272,
+          "output_bytes": 10171719,
+          "source_commit": "a92a82817d5f1bf4e30885f3ecc4b0fa6ca6b47f",
+          "binary_sha256": "2e9a0b15762df3508ffd5f348494e8678c8bcdd360ea44bda857872881762421",
+          "executable": "bin/decomp-prod-a92a828",
+          "input": "minigzip-gcc-O2",
+          "input_sha256": "7cc03cd75833375aa7f4be7b238eb1bb2be3a6a25a99fedbc32023f24da8e0f4",
+          "started_utc": "2026-11-30T23:40:05.585055+00:00",
+          "timeout_seconds": 600,
+          "address_space_limit_gib": 4,
+          "seeds": 2,
+          "jobs": 2,
+          "command": [
+            "bin/decomp-prod-a92a828",
+            "selfcheck",
+            "../corpus-native/bin/minigzip-gcc-O2",
+            "--no-project",
+            "--jobs",
+            "2",
+            "--seeds",
+            "2"
+          ],
+          "log": {
+            "path": "../corpus-validation/a92a828-production/minigzip-gcc-O2.log",
+            "sha256": "f5895585b4fe4c318faabac9cd6462419fc7910957b7758d600ab86b755545e9",
+            "bytes": 448
+          },
+          "finished_utc": "2026-11-30T23:40:21.593776+00:00",
+          "status": "completed",
+          "exit": 0,
+          "wall_seconds": 16.009,
+          "peak_rss_kib": 168380,
+          "cpu_seconds": 17.52,
+          "last_process_state": "S (sleeping)",
+          "binary_sha256_after": "2e9a0b15762df3508ffd5f348494e8678c8bcdd360ea44bda857872881762421",
+          "input_sha256_after": "7cc03cd75833375aa7f4be7b238eb1bb2be3a6a25a99fedbc32023f24da8e0f4",
+          "observed_diagnostics": [],
+          "runtime_diagnostic": false,
+          "artifacts_unchanged_during_run": true,
+          "passed": true,
+          "manifest": {
+            "path": "../corpus-validation/a92a828-production/minigzip-gcc-O2.json",
+            "sha256": "93a875f0ffeccd3de260321e83216f8a4e5a4ca00744eaab2c3680e463a56cb7",
+            "bytes": 1529
+          }
+        }
+      },
+      {
+        "input": "sqlite-gcc-O0",
+        "input_path": "../corpus-native/bin/sqlite-gcc-O0",
+        "input_sha256": "cfcfffd264b489cc1fb10e5e99431ae35e62b1a4c146b8f11919266799562133",
+        "recorded_upstream_input_sha256": "cfcfffd264b489cc1fb10e5e99431ae35e62b1a4c146b8f11919266799562133",
+        "exact_upstream_hash": true,
+        "reference": {
+          "binary": "sqlite-gcc-O0",
+          "sha256": "cfcfffd264b489cc1fb10e5e99431ae35e62b1a4c146b8f11919266799562133",
+          "upstream_sha256": "cfcfffd264b489cc1fb10e5e99431ae35e62b1a4c146b8f11919266799562133",
+          "exact_binary_match": true,
+          "functions_checked": 2678,
+          "machine_instructions": 255480,
+          "functions_passed": 2678,
+          "likely_withdrawn": 1,
+          "verification_failures": 0,
+          "internal_errors": 0,
+          "size_cutoffs": 0
+        },
+        "selected_observation": {
+          "functions": 2679,
+          "unknown_effects": 0,
+          "verification_failures": 0,
+          "IR_execution_samples_matched": 504,
+          "IR_execution_samples_skipped": 4854,
+          "output_bytes": 149251490,
+          "source_commit": "a92a82817d5f1bf4e30885f3ecc4b0fa6ca6b47f",
+          "binary_sha256": "2e9a0b15762df3508ffd5f348494e8678c8bcdd360ea44bda857872881762421",
+          "executable": "bin/decomp-prod-a92a828",
+          "input": "sqlite-gcc-O0",
+          "input_sha256": "cfcfffd264b489cc1fb10e5e99431ae35e62b1a4c146b8f11919266799562133",
+          "started_utc": "2026-11-30T23:56:16.677473+00:00",
+          "timeout_seconds": 600,
+          "address_space_limit_gib": 4,
+          "seeds": 2,
+          "jobs": 2,
+          "command": [
+            "bin/decomp-prod-a92a828",
+            "selfcheck",
+            "../corpus-native/bin/sqlite-gcc-O0",
+            "--no-project",
+            "--jobs",
+            "2",
+            "--seeds",
+            "2"
+          ],
+          "log": {
+            "path": "../corpus-validation/a92a828-production/sqlite-gcc-O0.log",
+            "sha256": "c9d2cee776ce9080c9792fefd2e812f08a388a557a83a986b2da8800556db435",
+            "bytes": 458
+          },
+          "finished_utc": "2026-12-01T00:02:19.377811+00:00",
+          "status": "completed",
+          "exit": 0,
+          "wall_seconds": 362.7,
+          "peak_rss_kib": 2004724,
+          "cpu_seconds": 410.34,
+          "last_process_state": "S (sleeping)",
+          "binary_sha256_after": "2e9a0b15762df3508ffd5f348494e8678c8bcdd360ea44bda857872881762421",
+          "input_sha256_after": "cfcfffd264b489cc1fb10e5e99431ae35e62b1a4c146b8f11919266799562133",
+          "observed_diagnostics": [],
+          "runtime_diagnostic": false,
+          "artifacts_unchanged_during_run": true,
+          "passed": true,
+          "manifest": {
+            "path": "../corpus-validation/a92a828-production/sqlite-gcc-O0.json",
+            "sha256": "7096f6fdde6f485e73184b832c7361e1d025b18e66a36b35adebe80f6db63779",
+            "bytes": 1528
+          }
+        }
+      },
+      {
+        "input": "sqlite-gcc-O2",
+        "input_path": "../corpus-native/bin/sqlite-gcc-O2",
+        "input_sha256": "af0d49f562dd9d0dd980cb6722cd84a0ba29a3fb6c6c3f071de6afc5e00b8988",
+        "recorded_upstream_input_sha256": "af0d49f562dd9d0dd980cb6722cd84a0ba29a3fb6c6c3f071de6afc5e00b8988",
+        "exact_upstream_hash": true,
+        "reference": {
+          "binary": "sqlite-gcc-O2",
+          "sha256": "af0d49f562dd9d0dd980cb6722cd84a0ba29a3fb6c6c3f071de6afc5e00b8988",
+          "upstream_sha256": "af0d49f562dd9d0dd980cb6722cd84a0ba29a3fb6c6c3f071de6afc5e00b8988",
+          "exact_binary_match": true,
+          "functions_checked": 1646,
+          "machine_instructions": 214508,
+          "functions_passed": 1646,
+          "likely_withdrawn": 1,
+          "verification_failures": 0,
+          "internal_errors": 0,
+          "size_cutoffs": 0
+        },
+        "selected_observation": {
+          "functions": 1681,
+          "unknown_effects": 0,
+          "verification_failures": 0,
+          "IR_execution_samples_matched": 298,
+          "IR_execution_samples_skipped": 3064,
+          "output_bytes": 202946553,
+          "source_commit": "a92a82817d5f1bf4e30885f3ecc4b0fa6ca6b47f",
+          "binary_sha256": "2e9a0b15762df3508ffd5f348494e8678c8bcdd360ea44bda857872881762421",
+          "executable": "bin/decomp-prod-a92a828",
+          "input": "sqlite-gcc-O2",
+          "input_sha256": "af0d49f562dd9d0dd980cb6722cd84a0ba29a3fb6c6c3f071de6afc5e00b8988",
+          "started_utc": "2026-11-30T23:20:10.675043+00:00",
+          "timeout_seconds": 600,
+          "address_space_limit_gib": 4,
+          "seeds": 2,
+          "jobs": 2,
+          "command": [
+            "bin/decomp-prod-a92a828",
+            "selfcheck",
+            "../corpus-native/bin/sqlite-gcc-O2",
+            "--no-project",
+            "--jobs",
+            "2",
+            "--seeds",
+            "2"
+          ],
+          "log": {
+            "path": "../corpus-validation/a92a828-production/sqlite-gcc-O2.log",
+            "sha256": "ebf8d03898c3ebcab4bece4b81a644a2bcbcb5e7d217ef36bc25abfa78200166",
+            "bytes": 458
+          },
+          "finished_utc": "2026-11-30T23:29:42.627135+00:00",
+          "status": "completed",
+          "exit": 0,
+          "wall_seconds": 571.952,
+          "peak_rss_kib": 1224188,
+          "cpu_seconds": 565.47,
+          "last_process_state": "S (sleeping)",
+          "binary_sha256_after": "2e9a0b15762df3508ffd5f348494e8678c8bcdd360ea44bda857872881762421",
+          "input_sha256_after": "af0d49f562dd9d0dd980cb6722cd84a0ba29a3fb6c6c3f071de6afc5e00b8988",
+          "observed_diagnostics": [],
+          "runtime_diagnostic": false,
+          "artifacts_unchanged_during_run": true,
+          "passed": true,
+          "manifest": {
+            "path": "../corpus-validation/a92a828-production/sqlite-gcc-O2.json",
+            "sha256": "cafc2e86652db9b3ad250c47abfa628daaa71a08a7fd67bf7c4aa2e35b223a14",
+            "bytes": 1530
+          }
+        }
+      },
+      {
+        "input": "sqlite-gcc-O2-distro",
+        "input_path": "../corpus-native/bin/sqlite-gcc-O2-distro",
+        "input_sha256": "292a8b64dc792bd887ea3966e6b5d3a4ade883f02a829ad1bcd8972deb967606",
+        "recorded_upstream_input_sha256": "61c3c2397805391b2b18337e1443e0575dba1e49bd86f527db920630e678765b",
+        "exact_upstream_hash": false,
+        "reference": {
+          "binary": "sqlite-gcc-O2-distro",
+          "sha256": "292a8b64dc792bd887ea3966e6b5d3a4ade883f02a829ad1bcd8972deb967606",
+          "upstream_sha256": "61c3c2397805391b2b18337e1443e0575dba1e49bd86f527db920630e678765b",
+          "exact_binary_match": false,
+          "functions_checked": 2150,
+          "machine_instructions": 279960,
+          "functions_passed": 2150,
+          "likely_withdrawn": 1,
+          "verification_failures": 0,
+          "internal_errors": 0,
+          "size_cutoffs": 0
+        },
+        "selected_observation": {
+          "functions": 2236,
+          "unknown_effects": 0,
+          "verification_failures": 0,
+          "IR_execution_samples_matched": 299,
+          "IR_execution_samples_skipped": 4173,
+          "output_bytes": 248511302,
+          "source_commit": "a92a82817d5f1bf4e30885f3ecc4b0fa6ca6b47f",
+          "binary_sha256": "2e9a0b15762df3508ffd5f348494e8678c8bcdd360ea44bda857872881762421",
+          "executable": "bin/decomp-prod-a92a828",
+          "input": "sqlite-gcc-O2-distro",
+          "input_sha256": "292a8b64dc792bd887ea3966e6b5d3a4ade883f02a829ad1bcd8972deb967606",
+          "started_utc": "2026-11-30T23:06:48.282654+00:00",
+          "timeout_seconds": 1200,
+          "address_space_limit_gib": 4,
+          "seeds": 2,
+          "jobs": 2,
+          "command": [
+            "bin/decomp-prod-a92a828",
+            "selfcheck",
+            "../corpus-native/bin/sqlite-gcc-O2-distro",
+            "--no-project",
+            "--jobs",
+            "2",
+            "--seeds",
+            "2"
+          ],
+          "log": {
+            "path": "../corpus-validation/a92a828-production/sqlite-gcc-O2-distro.log",
+            "sha256": "ad99e825ca4dd8564f3e2be06a70a9899ae9dbaf5d266da14ba75dfa0c8aa2de",
+            "bytes": 423
+          },
+          "finished_utc": "2026-11-30T23:19:46.268695+00:00",
+          "status": "completed",
+          "exit": 0,
+          "wall_seconds": 777.986,
+          "peak_rss_kib": 2033444,
+          "cpu_seconds": 803.24,
+          "last_process_state": "S (sleeping)",
+          "binary_sha256_after": "2e9a0b15762df3508ffd5f348494e8678c8bcdd360ea44bda857872881762421",
+          "input_sha256_after": "292a8b64dc792bd887ea3966e6b5d3a4ade883f02a829ad1bcd8972deb967606",
+          "observed_diagnostics": [],
+          "runtime_diagnostic": false,
+          "artifacts_unchanged_during_run": true,
+          "passed": true,
+          "manifest": {
+            "path": "../corpus-validation/a92a828-production/sqlite-gcc-O2-distro.json",
+            "sha256": "84f72fbccad823c50c7c2c4c1fd720fd72a8ad31f1ba365cb7ca71364aa05998",
+            "bytes": 1552
+          }
+        }
+      },
+      {
+        "input": "sqlite-gcc-O2-stripped",
+        "input_path": "../corpus-native/bin/sqlite-gcc-O2-stripped",
+        "input_sha256": "bb7855a0894226973f3694f8bf914a2b3c3cb6d9aa33457d97e31201afa1a094",
+        "recorded_upstream_input_sha256": "bb7855a0894226973f3694f8bf914a2b3c3cb6d9aa33457d97e31201afa1a094",
+        "exact_upstream_hash": true,
+        "reference": {
+          "binary": "sqlite-gcc-O2-stripped",
+          "sha256": "bb7855a0894226973f3694f8bf914a2b3c3cb6d9aa33457d97e31201afa1a094",
+          "upstream_sha256": "bb7855a0894226973f3694f8bf914a2b3c3cb6d9aa33457d97e31201afa1a094",
+          "exact_binary_match": true,
+          "functions_checked": 1646,
+          "machine_instructions": 214508,
+          "functions_passed": 1646,
+          "likely_withdrawn": 1,
+          "verification_failures": 0,
+          "internal_errors": 0,
+          "size_cutoffs": 0
+        },
+        "selected_observation": {
+          "functions": 1647,
+          "unknown_effects": 0,
+          "verification_failures": 0,
+          "IR_execution_samples_matched": 304,
+          "IR_execution_samples_skipped": 2990,
+          "output_bytes": 201819317,
+          "source_commit": "a92a82817d5f1bf4e30885f3ecc4b0fa6ca6b47f",
+          "binary_sha256": "2e9a0b15762df3508ffd5f348494e8678c8bcdd360ea44bda857872881762421",
+          "executable": "bin/decomp-prod-a92a828",
+          "input": "sqlite-gcc-O2-stripped",
+          "input_sha256": "bb7855a0894226973f3694f8bf914a2b3c3cb6d9aa33457d97e31201afa1a094",
+          "started_utc": "2026-11-30T23:29:52.026421+00:00",
+          "timeout_seconds": 600,
+          "address_space_limit_gib": 4,
+          "seeds": 2,
+          "jobs": 2,
+          "command": [
+            "bin/decomp-prod-a92a828",
+            "selfcheck",
+            "../corpus-native/bin/sqlite-gcc-O2-stripped",
+            "--no-project",
+            "--jobs",
+            "2",
+            "--seeds",
+            "2"
+          ],
+          "log": {
+            "path": "../corpus-validation/a92a828-production/sqlite-gcc-O2-stripped.log",
+            "sha256": "603ec949b581d0ec4a77ce3bbd6b613925897288577437d5e34c5daa4697e383",
+            "bytes": 458
+          },
+          "finished_utc": "2026-11-30T23:37:46.892633+00:00",
+          "status": "completed",
+          "exit": 0,
+          "wall_seconds": 474.863,
+          "peak_rss_kib": 1862096,
+          "cpu_seconds": 562.95,
+          "last_process_state": "S (sleeping)",
+          "binary_sha256_after": "2e9a0b15762df3508ffd5f348494e8678c8bcdd360ea44bda857872881762421",
+          "input_sha256_after": "bb7855a0894226973f3694f8bf914a2b3c3cb6d9aa33457d97e31201afa1a094",
+          "observed_diagnostics": [],
+          "runtime_diagnostic": false,
+          "artifacts_unchanged_during_run": true,
+          "passed": true,
+          "manifest": {
+            "path": "../corpus-validation/a92a828-production/sqlite-gcc-O2-stripped.json",
+            "sha256": "54d07570f084945487b93ee7815b9a426f74363dd15d41ab41ae3279eb100170",
+            "bytes": 1557
+          }
+        }
+      },
+      {
+        "input": "sqlite-gcc-O3",
+        "input_path": "../corpus-native/bin/sqlite-gcc-O3",
+        "input_sha256": "9860730e7ae67dd2b76519e1ef44d567c71e33c98a652c08b62e321f34deea5d",
+        "recorded_upstream_input_sha256": "9860730e7ae67dd2b76519e1ef44d567c71e33c98a652c08b62e321f34deea5d",
+        "exact_upstream_hash": true,
+        "reference": {
+          "binary": "sqlite-gcc-O3",
+          "sha256": "9860730e7ae67dd2b76519e1ef44d567c71e33c98a652c08b62e321f34deea5d",
+          "upstream_sha256": "9860730e7ae67dd2b76519e1ef44d567c71e33c98a652c08b62e321f34deea5d",
+          "exact_binary_match": true,
+          "functions_checked": 1538,
+          "machine_instructions": 283043,
+          "functions_passed": 1538,
+          "likely_withdrawn": 4,
+          "verification_failures": 0,
+          "internal_errors": 0,
+          "size_cutoffs": 0
+        },
+        "selected_observation": {
+          "functions": 1575,
+          "unknown_effects": 0,
+          "verification_failures": 0,
+          "IR_execution_samples_matched": 302,
+          "IR_execution_samples_skipped": 2848,
+          "output_bytes": 289266712,
+          "source_commit": "a92a82817d5f1bf4e30885f3ecc4b0fa6ca6b47f",
+          "binary_sha256": "2e9a0b15762df3508ffd5f348494e8678c8bcdd360ea44bda857872881762421",
+          "executable": "bin/decomp-prod-a92a828",
+          "input": "sqlite-gcc-O3",
+          "input_sha256": "9860730e7ae67dd2b76519e1ef44d567c71e33c98a652c08b62e321f34deea5d",
+          "started_utc": "2026-11-30T23:40:32.078183+00:00",
+          "timeout_seconds": 1200,
+          "address_space_limit_gib": 4,
+          "seeds": 2,
+          "jobs": 2,
+          "command": [
+            "bin/decomp-prod-a92a828",
+            "selfcheck",
+            "../corpus-native/bin/sqlite-gcc-O3",
+            "--no-project",
+            "--jobs",
+            "2",
+            "--seeds",
+            "2"
+          ],
+          "log": {
+            "path": "../corpus-validation/a92a828-production/sqlite-gcc-O3.log",
+            "sha256": "3272036b0a1bd5bc0b10f51161263f24720ac0893b70269e18bd5131b61ae5fd",
+            "bytes": 458
+          },
+          "finished_utc": "2026-11-30T23:50:38.939717+00:00",
+          "status": "completed",
+          "exit": 0,
+          "wall_seconds": 606.861,
+          "peak_rss_kib": 1837016,
+          "cpu_seconds": 719.52,
+          "last_process_state": "S (sleeping)",
+          "binary_sha256_after": "2e9a0b15762df3508ffd5f348494e8678c8bcdd360ea44bda857872881762421",
+          "input_sha256_after": "9860730e7ae67dd2b76519e1ef44d567c71e33c98a652c08b62e321f34deea5d",
+          "observed_diagnostics": [],
+          "runtime_diagnostic": false,
+          "artifacts_unchanged_during_run": true,
+          "passed": true,
+          "manifest": {
+            "path": "../corpus-validation/a92a828-production/sqlite-gcc-O3.json",
+            "sha256": "1b99495deb368e72bf532048ee869b244c063d43d3a5303ccf9a083f2c2b8041",
+            "bytes": 1531
+          }
+        }
+      },
+      {
+        "input": "sqlite-gcc-Os",
+        "input_path": "../corpus-native/bin/sqlite-gcc-Os",
+        "input_sha256": "1b5474008eb0ba2a5a26b0dbc64d92da9d8108e29dcf15bb1930c995941c4d51",
+        "recorded_upstream_input_sha256": "1b5474008eb0ba2a5a26b0dbc64d92da9d8108e29dcf15bb1930c995941c4d51",
+        "exact_upstream_hash": true,
+        "reference": {
+          "binary": "sqlite-gcc-Os",
+          "sha256": "1b5474008eb0ba2a5a26b0dbc64d92da9d8108e29dcf15bb1930c995941c4d51",
+          "upstream_sha256": "1b5474008eb0ba2a5a26b0dbc64d92da9d8108e29dcf15bb1930c995941c4d51",
+          "exact_binary_match": true,
+          "functions_checked": 1951,
+          "machine_instructions": 147092,
+          "functions_passed": 1951,
+          "likely_withdrawn": 11,
+          "verification_failures": 0,
+          "internal_errors": 0,
+          "size_cutoffs": 0
+        },
+        "selected_observation": {
+          "functions": 1952,
+          "unknown_effects": 0,
+          "verification_failures": 0,
+          "IR_execution_samples_matched": 366,
+          "IR_execution_samples_skipped": 3538,
+          "output_bytes": 133096312,
+          "source_commit": "a92a82817d5f1bf4e30885f3ecc4b0fa6ca6b47f",
+          "binary_sha256": "2e9a0b15762df3508ffd5f348494e8678c8bcdd360ea44bda857872881762421",
+          "executable": "bin/decomp-prod-a92a828",
+          "input": "sqlite-gcc-Os",
+          "input_sha256": "1b5474008eb0ba2a5a26b0dbc64d92da9d8108e29dcf15bb1930c995941c4d51",
+          "started_utc": "2026-11-30T23:50:48.103951+00:00",
+          "timeout_seconds": 600,
+          "address_space_limit_gib": 4,
+          "seeds": 2,
+          "jobs": 2,
+          "command": [
+            "bin/decomp-prod-a92a828",
+            "selfcheck",
+            "../corpus-native/bin/sqlite-gcc-Os",
+            "--no-project",
+            "--jobs",
+            "2",
+            "--seeds",
+            "2"
+          ],
+          "log": {
+            "path": "../corpus-validation/a92a828-production/sqlite-gcc-Os.log",
+            "sha256": "0bf315df97be37d760956a58367d907189bbc03b1ecd2e50b6c5ae7e5660201a",
+            "bytes": 514
+          },
+          "finished_utc": "2026-11-30T23:56:06.624140+00:00",
+          "status": "completed",
+          "exit": 0,
+          "wall_seconds": 318.521,
+          "peak_rss_kib": 1184568,
+          "cpu_seconds": 357.31,
+          "last_process_state": "S (sleeping)",
+          "binary_sha256_after": "2e9a0b15762df3508ffd5f348494e8678c8bcdd360ea44bda857872881762421",
+          "input_sha256_after": "1b5474008eb0ba2a5a26b0dbc64d92da9d8108e29dcf15bb1930c995941c4d51",
+          "observed_diagnostics": [],
+          "runtime_diagnostic": false,
+          "artifacts_unchanged_during_run": true,
+          "passed": true,
+          "manifest": {
+            "path": "../corpus-validation/a92a828-production/sqlite-gcc-Os.json",
+            "sha256": "6f3204973c137066d9391758a9fe10c2561b9fde13af0986b6e0727a34055a63",
+            "bytes": 1530
+          }
+        }
+      }
+    ],
+    "prior_observations_not_added_to_coverage": [
+      {
+        "functions": 2679,
+        "unknown_effects": 0,
+        "verification_failures": 0,
+        "IR_execution_samples_matched": 504,
+        "IR_execution_samples_skipped": 4854,
+        "output_bytes": 149251490,
+        "started_utc": "2026-11-30T22:38:09.281371+00:00",
+        "finished_utc": "2026-11-30T22:44:21.654835+00:00",
+        "source_commit": "1ceb8280faafd907ea833b2780ddc5f1e09ca571",
+        "binary_sha256": "2995d90b91ee07a13333e0baa7bc1871db53f8927e26e3b4c2561dbe353c1c23",
+        "executable": "bin/decomp-prod-1ceb828",
+        "input": "sqlite-gcc-O0",
+        "input_sha256": "cfcfffd264b489cc1fb10e5e99431ae35e62b1a4c146b8f11919266799562133",
+        "timeout_seconds": 600,
+        "address_space_limit_gib": 4,
+        "seeds": 2,
+        "jobs": 2,
+        "command": [
+          "bin/decomp-prod-1ceb828",
+          "selfcheck",
+          "../corpus-native/bin/sqlite-gcc-O0",
+          "--no-project",
+          "--jobs",
+          "2",
+          "--seeds",
+          "2"
+        ],
+        "log": {
+          "path": "../corpus-validation/1ceb828-production/sqlite-gcc-O0.log",
+          "sha256": "8f54be681331015cf64fb4093927a4c0103ca785c927d1d5af7f10a096efc2f3",
+          "bytes": 458
+        },
+        "status": "completed",
+        "exit": 0,
+        "wall_seconds": 372.373,
+        "peak_rss_kib": 2176644,
+        "cpu_seconds": 432.86,
+        "last_process_state": "S (sleeping)",
+        "binary_sha256_after": "2995d90b91ee07a13333e0baa7bc1871db53f8927e26e3b4c2561dbe353c1c23",
+        "input_sha256_after": "cfcfffd264b489cc1fb10e5e99431ae35e62b1a4c146b8f11919266799562133",
+        "observed_diagnostics": [],
+        "runtime_diagnostic": false,
+        "artifacts_unchanged_during_run": true,
+        "passed": true,
+        "manifest": {
+          "path": "../corpus-validation/1ceb828-production/sqlite-gcc-O0.json",
+          "sha256": "41b4aadd8c4d93b313290ef8af153d5240c12c6a08839561962ab6e50415bb59",
+          "bytes": 1530
+        }
+      },
+      {
+        "functions": 1575,
+        "unknown_effects": 0,
+        "verification_failures": 0,
+        "IR_execution_samples_matched": 302,
+        "IR_execution_samples_skipped": 2848,
+        "output_bytes": 289266712,
+        "started_utc": "2026-11-30T22:23:02.368299+00:00",
+        "finished_utc": "2026-11-30T22:32:38.890513+00:00",
+        "source_commit": "1ceb8280faafd907ea833b2780ddc5f1e09ca571",
+        "binary_sha256": "2995d90b91ee07a13333e0baa7bc1871db53f8927e26e3b4c2561dbe353c1c23",
+        "executable": "bin/decomp-prod-1ceb828",
+        "input": "sqlite-gcc-O3",
+        "input_sha256": "9860730e7ae67dd2b76519e1ef44d567c71e33c98a652c08b62e321f34deea5d",
+        "timeout_seconds": 1200,
+        "address_space_limit_gib": 4,
+        "seeds": 2,
+        "jobs": 2,
+        "command": [
+          "bin/decomp-prod-1ceb828",
+          "selfcheck",
+          "../corpus-native/bin/sqlite-gcc-O3",
+          "--no-project",
+          "--jobs",
+          "2",
+          "--seeds",
+          "2"
+        ],
+        "log": {
+          "path": "../corpus-validation/1ceb828-production/sqlite-gcc-O3.log",
+          "sha256": "d87d435481c0a262fe3ab940d63f46e23153663f557f91828a34e67d2bd951c7",
+          "bytes": 458
+        },
+        "status": "completed",
+        "exit": 0,
+        "wall_seconds": 576.522,
+        "peak_rss_kib": 1659040,
+        "cpu_seconds": 699.66,
+        "last_process_state": "S (sleeping)",
+        "binary_sha256_after": "2995d90b91ee07a13333e0baa7bc1871db53f8927e26e3b4c2561dbe353c1c23",
+        "input_sha256_after": "9860730e7ae67dd2b76519e1ef44d567c71e33c98a652c08b62e321f34deea5d",
+        "observed_diagnostics": [],
+        "runtime_diagnostic": false,
+        "artifacts_unchanged_during_run": true,
+        "passed": true,
+        "manifest": {
+          "path": "../corpus-validation/1ceb828-production/sqlite-gcc-O3.json",
+          "sha256": "96725e59cbb0351f31cc216b826d0db90051ae727101f68fea62d3b0b246b7e4",
+          "bytes": 1531
+        }
+      },
+      {
+        "functions": 1952,
+        "unknown_effects": 0,
+        "verification_failures": 0,
+        "IR_execution_samples_matched": 366,
+        "IR_execution_samples_skipped": 3538,
+        "output_bytes": 133096312,
+        "started_utc": "2026-11-30T22:32:52.865633+00:00",
+        "finished_utc": "2026-11-30T22:37:57.224244+00:00",
+        "source_commit": "1ceb8280faafd907ea833b2780ddc5f1e09ca571",
+        "binary_sha256": "2995d90b91ee07a13333e0baa7bc1871db53f8927e26e3b4c2561dbe353c1c23",
+        "executable": "bin/decomp-prod-1ceb828",
+        "input": "sqlite-gcc-Os",
+        "input_sha256": "1b5474008eb0ba2a5a26b0dbc64d92da9d8108e29dcf15bb1930c995941c4d51",
+        "timeout_seconds": 600,
+        "address_space_limit_gib": 4,
+        "seeds": 2,
+        "jobs": 2,
+        "command": [
+          "bin/decomp-prod-1ceb828",
+          "selfcheck",
+          "../corpus-native/bin/sqlite-gcc-Os",
+          "--no-project",
+          "--jobs",
+          "2",
+          "--seeds",
+          "2"
+        ],
+        "log": {
+          "path": "../corpus-validation/1ceb828-production/sqlite-gcc-Os.log",
+          "sha256": "325b038ca7dbd40123a009e4a23670750d584e8bf5552790ea14355e95acb25e",
+          "bytes": 514
+        },
+        "status": "completed",
+        "exit": 0,
+        "wall_seconds": 304.359,
+        "peak_rss_kib": 1341220,
+        "cpu_seconds": 358.48,
+        "last_process_state": "S (sleeping)",
+        "binary_sha256_after": "2995d90b91ee07a13333e0baa7bc1871db53f8927e26e3b4c2561dbe353c1c23",
+        "input_sha256_after": "1b5474008eb0ba2a5a26b0dbc64d92da9d8108e29dcf15bb1930c995941c4d51",
+        "observed_diagnostics": [],
+        "runtime_diagnostic": false,
+        "artifacts_unchanged_during_run": true,
+        "passed": true,
+        "manifest": {
+          "path": "../corpus-validation/1ceb828-production/sqlite-gcc-Os.json",
+          "sha256": "a14d84bdbbfdd71e5364d295b81b288855d7ef3ae3a65c39195177f89f48eaa2",
+          "bytes": 1530
+        }
+      },
+      {
+        "functions": 786,
+        "unknown_effects": 23,
+        "verification_failures": 0,
+        "IR_execution_samples_matched": 50,
+        "IR_execution_samples_skipped": 1522,
+        "output_bytes": 141194936,
+        "started_utc": "2026-11-30T20:31:40.359159+00:00",
+        "finished_utc": "2026-11-30T20:33:46.783222+00:00",
+        "source_commit": "489a0061f4dcf6b23a976402977270d5eb503ad9",
+        "binary_sha256": "a695f0cbb3107db583ff5879a04de344d5dc5cb8b50fad72b2f736bda5da9918",
+        "executable": "bin/decomp-prod-489a006",
+        "input": "lua-gcc-O2",
+        "input_sha256": "4cba541a56a44137394a6caf43ee9b90980f087d48d3c83699756384b9ebb1ab",
+        "timeout_seconds": 600,
+        "address_space_limit_gib": 4,
+        "seeds": 2,
+        "jobs": 2,
+        "command": [
+          "bin/decomp-prod-489a006",
+          "selfcheck",
+          "../corpus-native/bin/lua-gcc-O2",
+          "--no-project",
+          "--jobs",
+          "2",
+          "--seeds",
+          "2"
+        ],
+        "log": {
+          "path": "../corpus-validation/489a006-production/lua-gcc-O2.log",
+          "sha256": "5758f84cec945f1dca524618398f85621757e42e21f8fbdb695117c6dc9229f5",
+          "bytes": 513
+        },
+        "status": "completed",
+        "exit": 0,
+        "wall_seconds": 126.424,
+        "peak_rss_kib": 577760,
+        "cpu_seconds": 124.86,
+        "last_process_state": "S (sleeping)",
+        "binary_sha256_after": "a695f0cbb3107db583ff5879a04de344d5dc5cb8b50fad72b2f736bda5da9918",
+        "input_sha256_after": "4cba541a56a44137394a6caf43ee9b90980f087d48d3c83699756384b9ebb1ab",
+        "observed_diagnostics": [],
+        "runtime_diagnostic": false,
+        "artifacts_unchanged_during_run": true,
+        "passed": false,
+        "manifest": {
+          "path": "../corpus-validation/489a006-production/lua-gcc-O2.json",
+          "sha256": "a0eb5e9d7ef6eac935aaf6fda7ca6f1924bda36e57549de654c67fe063ca04b6",
+          "bytes": 1520
+        }
+      },
+      {
+        "functions": 181,
+        "unknown_effects": 0,
+        "verification_failures": 0,
+        "IR_execution_samples_matched": 90,
+        "IR_execution_samples_skipped": 272,
+        "output_bytes": 16023699,
+        "started_utc": "2026-11-30T20:34:41.520416+00:00",
+        "finished_utc": "2026-11-30T20:35:01.547293+00:00",
+        "source_commit": "489a0061f4dcf6b23a976402977270d5eb503ad9",
+        "binary_sha256": "a695f0cbb3107db583ff5879a04de344d5dc5cb8b50fad72b2f736bda5da9918",
+        "executable": "bin/decomp-prod-489a006",
+        "input": "minigzip-gcc-O2",
+        "input_sha256": "7cc03cd75833375aa7f4be7b238eb1bb2be3a6a25a99fedbc32023f24da8e0f4",
+        "timeout_seconds": 600,
+        "address_space_limit_gib": 4,
+        "seeds": 2,
+        "jobs": 2,
+        "command": [
+          "bin/decomp-prod-489a006",
+          "selfcheck",
+          "../corpus-native/bin/minigzip-gcc-O2",
+          "--no-project",
+          "--jobs",
+          "2",
+          "--seeds",
+          "2"
+        ],
+        "log": {
+          "path": "../corpus-validation/489a006-production/minigzip-gcc-O2.log",
+          "sha256": "eec7d923ab7ba1a2a948042f2370214f007d0812058cbbe731eb5ec206506755",
+          "bytes": 448
+        },
+        "status": "completed",
+        "exit": 0,
+        "wall_seconds": 20.027,
+        "peak_rss_kib": 159580,
+        "cpu_seconds": 21.4,
+        "last_process_state": "S (sleeping)",
+        "binary_sha256_after": "a695f0cbb3107db583ff5879a04de344d5dc5cb8b50fad72b2f736bda5da9918",
+        "input_sha256_after": "7cc03cd75833375aa7f4be7b238eb1bb2be3a6a25a99fedbc32023f24da8e0f4",
+        "observed_diagnostics": [],
+        "runtime_diagnostic": false,
+        "artifacts_unchanged_during_run": true,
+        "passed": true,
+        "manifest": {
+          "path": "../corpus-validation/489a006-production/minigzip-gcc-O2.json",
+          "sha256": "49475997162770356cea8bf8237454ceb9309c9391ad4f4f425055af0fa78195",
+          "bytes": 1528
+        }
+      },
+      {
+        "functions": 2679,
+        "unknown_effects": 0,
+        "verification_failures": 0,
+        "IR_execution_samples_matched": 504,
+        "IR_execution_samples_skipped": 4854,
+        "output_bytes": 5193733140,
+        "started_utc": "2026-11-30T20:36:43.047008+00:00",
+        "finished_utc": "2026-11-30T20:43:35.771120+00:00",
+        "source_commit": "489a0061f4dcf6b23a976402977270d5eb503ad9",
+        "binary_sha256": "a695f0cbb3107db583ff5879a04de344d5dc5cb8b50fad72b2f736bda5da9918",
+        "executable": "bin/decomp-prod-489a006",
+        "input": "sqlite-gcc-O0",
+        "input_sha256": "cfcfffd264b489cc1fb10e5e99431ae35e62b1a4c146b8f11919266799562133",
+        "timeout_seconds": 600,
+        "address_space_limit_gib": 4,
+        "seeds": 2,
+        "jobs": 2,
+        "command": [
+          "bin/decomp-prod-489a006",
+          "selfcheck",
+          "../corpus-native/bin/sqlite-gcc-O0",
+          "--no-project",
+          "--jobs",
+          "2",
+          "--seeds",
+          "2"
+        ],
+        "log": {
+          "path": "../corpus-validation/489a006-production/sqlite-gcc-O0.log",
+          "sha256": "8a31ad21ff51df868904e143fd8f13bfaa5821c7feccab7032ffc1fc55adcb86",
+          "bytes": 459
+        },
+        "status": "completed",
+        "exit": 0,
+        "wall_seconds": 412.724,
+        "peak_rss_kib": 2012160,
+        "cpu_seconds": 469.46,
+        "last_process_state": "S (sleeping)",
+        "binary_sha256_after": "a695f0cbb3107db583ff5879a04de344d5dc5cb8b50fad72b2f736bda5da9918",
+        "input_sha256_after": "cfcfffd264b489cc1fb10e5e99431ae35e62b1a4c146b8f11919266799562133",
+        "observed_diagnostics": [],
+        "runtime_diagnostic": false,
+        "artifacts_unchanged_during_run": true,
+        "passed": true,
+        "manifest": {
+          "path": "../corpus-validation/489a006-production/sqlite-gcc-O0.json",
+          "sha256": "30b2fb8678fc4ef72297be3b718eb0ab36ade0eeacbd0cd61dc9fe88aab13233",
+          "bytes": 1531
+        }
+      },
+      {
+        "functions": 786,
+        "unknown_effects": 23,
+        "verification_failures": 0,
+        "IR_execution_samples_matched": 50,
+        "IR_execution_samples_skipped": 1522,
+        "output_bytes": 35014104,
+        "started_utc": "2026-11-30T21:02:39.508826+00:00",
+        "finished_utc": "2026-11-30T21:04:19.610493+00:00",
+        "source_commit": "84b898e50e84774afa91045d7178e8ff3be8b87f",
+        "binary_sha256": "b72bfb2357f8c7e79ac5e3acabcace03babdeb32debfacf3f1b56ab7a5d64f85",
+        "executable": "bin/decomp-prod-84b898e",
+        "input": "lua-gcc-O2",
+        "input_sha256": "4cba541a56a44137394a6caf43ee9b90980f087d48d3c83699756384b9ebb1ab",
+        "timeout_seconds": 600,
+        "address_space_limit_gib": 4,
+        "seeds": 2,
+        "jobs": 2,
+        "command": [
+          "bin/decomp-prod-84b898e",
+          "selfcheck",
+          "../corpus-native/bin/lua-gcc-O2",
+          "--no-project",
+          "--jobs",
+          "2",
+          "--seeds",
+          "2"
+        ],
+        "log": {
+          "path": "../corpus-validation/84b898e-production/lua-gcc-O2.log",
+          "sha256": "b2bb240c8b68fbc55101676dcedf42ac8117ef098febe500a9d143f0b6a25fcf",
+          "bytes": 510
+        },
+        "status": "completed",
+        "exit": 0,
+        "wall_seconds": 100.102,
+        "peak_rss_kib": 618168,
+        "cpu_seconds": 111.99,
+        "last_process_state": "S (sleeping)",
+        "binary_sha256_after": "b72bfb2357f8c7e79ac5e3acabcace03babdeb32debfacf3f1b56ab7a5d64f85",
+        "input_sha256_after": "4cba541a56a44137394a6caf43ee9b90980f087d48d3c83699756384b9ebb1ab",
+        "observed_diagnostics": [],
+        "runtime_diagnostic": false,
+        "artifacts_unchanged_during_run": true,
+        "passed": false,
+        "manifest": {
+          "path": "../corpus-validation/84b898e-production/lua-gcc-O2.json",
+          "sha256": "286ee76973ac2014c86d2abd332c985e482a5ca0858cee8e9144f7843b816ef8",
+          "bytes": 1519
+        }
+      },
+      {
+        "functions": 181,
+        "unknown_effects": 0,
+        "verification_failures": 0,
+        "IR_execution_samples_matched": 90,
+        "IR_execution_samples_skipped": 272,
+        "output_bytes": 10171719,
+        "started_utc": "2026-11-30T21:10:39.241396+00:00",
+        "finished_utc": "2026-11-30T21:10:57.267143+00:00",
+        "source_commit": "84b898e50e84774afa91045d7178e8ff3be8b87f",
+        "binary_sha256": "b72bfb2357f8c7e79ac5e3acabcace03babdeb32debfacf3f1b56ab7a5d64f85",
+        "executable": "bin/decomp-prod-84b898e",
+        "input": "minigzip-gcc-O2",
+        "input_sha256": "7cc03cd75833375aa7f4be7b238eb1bb2be3a6a25a99fedbc32023f24da8e0f4",
+        "timeout_seconds": 600,
+        "address_space_limit_gib": 4,
+        "seeds": 2,
+        "jobs": 2,
+        "command": [
+          "bin/decomp-prod-84b898e",
+          "selfcheck",
+          "../corpus-native/bin/minigzip-gcc-O2",
+          "--no-project",
+          "--jobs",
+          "2",
+          "--seeds",
+          "2"
+        ],
+        "log": {
+          "path": "../corpus-validation/84b898e-production/minigzip-gcc-O2.log",
+          "sha256": "23e3b3508a520b53938bb150e3415da2773b37245550507868b0758c1e87daf7",
+          "bytes": 448
+        },
+        "status": "completed",
+        "exit": 0,
+        "wall_seconds": 18.026,
+        "peak_rss_kib": 229512,
+        "cpu_seconds": 20.23,
+        "last_process_state": "S (sleeping)",
+        "binary_sha256_after": "b72bfb2357f8c7e79ac5e3acabcace03babdeb32debfacf3f1b56ab7a5d64f85",
+        "input_sha256_after": "7cc03cd75833375aa7f4be7b238eb1bb2be3a6a25a99fedbc32023f24da8e0f4",
+        "observed_diagnostics": [],
+        "runtime_diagnostic": false,
+        "artifacts_unchanged_during_run": true,
+        "passed": true,
+        "manifest": {
+          "path": "../corpus-validation/84b898e-production/minigzip-gcc-O2.json",
+          "sha256": "f5d40278b1b81565dd09d3cd5f71441ac9c7c9a7891b09e372534e8e8bf70828",
+          "bytes": 1529
+        }
+      },
+      {
+        "functions": null,
+        "unknown_effects": null,
+        "verification_failures": null,
+        "IR_execution_samples_matched": null,
+        "IR_execution_samples_skipped": null,
+        "output_bytes": null,
+        "started_utc": "2026-11-30T21:11:35.742093+00:00",
+        "finished_utc": "2026-11-30T21:21:35.809412+00:00",
+        "source_commit": "84b898e50e84774afa91045d7178e8ff3be8b87f",
+        "binary_sha256": "b72bfb2357f8c7e79ac5e3acabcace03babdeb32debfacf3f1b56ab7a5d64f85",
+        "executable": "bin/decomp-prod-84b898e",
+        "input": "sqlite-gcc-O2-distro",
+        "input_sha256": "292a8b64dc792bd887ea3966e6b5d3a4ade883f02a829ad1bcd8972deb967606",
+        "timeout_seconds": 600,
+        "address_space_limit_gib": 4,
+        "seeds": 2,
+        "jobs": 2,
+        "command": [
+          "bin/decomp-prod-84b898e",
+          "selfcheck",
+          "../corpus-native/bin/sqlite-gcc-O2-distro",
+          "--no-project",
+          "--jobs",
+          "2",
+          "--seeds",
+          "2"
+        ],
+        "log": {
+          "path": "../corpus-validation/84b898e-production/sqlite-gcc-O2-distro.log",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "bytes": 0
+        },
+        "status": "timeout",
+        "exit": -9,
+        "wall_seconds": 600.067,
+        "peak_rss_kib": 2119356,
+        "cpu_seconds": 714.49,
+        "last_process_state": "S (sleeping)",
+        "binary_sha256_after": "b72bfb2357f8c7e79ac5e3acabcace03babdeb32debfacf3f1b56ab7a5d64f85",
+        "input_sha256_after": "292a8b64dc792bd887ea3966e6b5d3a4ade883f02a829ad1bcd8972deb967606",
+        "observed_diagnostics": [],
+        "runtime_diagnostic": false,
+        "artifacts_unchanged_during_run": true,
+        "passed": false,
+        "manifest": {
+          "path": "../corpus-validation/84b898e-production/sqlite-gcc-O2-distro.json",
+          "sha256": "d475a74fae1f25b319f1c5fa98c0849aa24965124d1326fa405501f9bc323048",
+          "bytes": 1368
+        }
+      },
+      {
+        "functions": 1647,
+        "unknown_effects": 0,
+        "verification_failures": 0,
+        "IR_execution_samples_matched": 304,
+        "IR_execution_samples_skipped": 2990,
+        "output_bytes": 201819317,
+        "started_utc": "2026-11-30T21:33:24.285739+00:00",
+        "finished_utc": "2026-11-30T21:41:24.811577+00:00",
+        "source_commit": "84b898e50e84774afa91045d7178e8ff3be8b87f",
+        "binary_sha256": "b72bfb2357f8c7e79ac5e3acabcace03babdeb32debfacf3f1b56ab7a5d64f85",
+        "executable": "bin/decomp-prod-84b898e",
+        "input": "sqlite-gcc-O2-stripped",
+        "input_sha256": "bb7855a0894226973f3694f8bf914a2b3c3cb6d9aa33457d97e31201afa1a094",
+        "timeout_seconds": 600,
+        "address_space_limit_gib": 4,
+        "seeds": 2,
+        "jobs": 2,
+        "command": [
+          "bin/decomp-prod-84b898e",
+          "selfcheck",
+          "../corpus-native/bin/sqlite-gcc-O2-stripped",
+          "--no-project",
+          "--jobs",
+          "2",
+          "--seeds",
+          "2"
+        ],
+        "log": {
+          "path": "../corpus-validation/84b898e-production/sqlite-gcc-O2-stripped.log",
+          "sha256": "92df7d2796b07d1ea2e1a0f2e78d98899fb7ffcfa408d7058db4b62abc1143a0",
+          "bytes": 458
+        },
+        "status": "completed",
+        "exit": 0,
+        "wall_seconds": 480.526,
+        "peak_rss_kib": 1780816,
+        "cpu_seconds": 590.99,
+        "last_process_state": "S (sleeping)",
+        "binary_sha256_after": "b72bfb2357f8c7e79ac5e3acabcace03babdeb32debfacf3f1b56ab7a5d64f85",
+        "input_sha256_after": "bb7855a0894226973f3694f8bf914a2b3c3cb6d9aa33457d97e31201afa1a094",
+        "observed_diagnostics": [],
+        "runtime_diagnostic": false,
+        "artifacts_unchanged_during_run": true,
+        "passed": true,
+        "manifest": {
+          "path": "../corpus-validation/84b898e-production/sqlite-gcc-O2-stripped.json",
+          "sha256": "bf7277c40e1b872505b6b697a0bc181435b115c106cb9ba752896bf372711cf5",
+          "bytes": 1557
+        }
+      },
+      {
+        "functions": 1681,
+        "unknown_effects": 0,
+        "verification_failures": 0,
+        "IR_execution_samples_matched": 298,
+        "IR_execution_samples_skipped": 3064,
+        "output_bytes": 202946553,
+        "started_utc": "2026-11-30T21:24:55.783400+00:00",
+        "finished_utc": "2026-11-30T21:33:16.468340+00:00",
+        "source_commit": "84b898e50e84774afa91045d7178e8ff3be8b87f",
+        "binary_sha256": "b72bfb2357f8c7e79ac5e3acabcace03babdeb32debfacf3f1b56ab7a5d64f85",
+        "executable": "bin/decomp-prod-84b898e",
+        "input": "sqlite-gcc-O2",
+        "input_sha256": "af0d49f562dd9d0dd980cb6722cd84a0ba29a3fb6c6c3f071de6afc5e00b8988",
+        "timeout_seconds": 600,
+        "address_space_limit_gib": 4,
+        "seeds": 2,
+        "jobs": 2,
+        "command": [
+          "bin/decomp-prod-84b898e",
+          "selfcheck",
+          "../corpus-native/bin/sqlite-gcc-O2",
+          "--no-project",
+          "--jobs",
+          "2",
+          "--seeds",
+          "2"
+        ],
+        "log": {
+          "path": "../corpus-validation/84b898e-production/sqlite-gcc-O2.log",
+          "sha256": "0105e8feddcf0895a91a7bad1528dd2a5856f34916ff6908cd9c48b0f9796640",
+          "bytes": 458
+        },
+        "status": "completed",
+        "exit": 0,
+        "wall_seconds": 500.685,
+        "peak_rss_kib": 1709724,
+        "cpu_seconds": 588.69,
+        "last_process_state": "S (sleeping)",
+        "binary_sha256_after": "b72bfb2357f8c7e79ac5e3acabcace03babdeb32debfacf3f1b56ab7a5d64f85",
+        "input_sha256_after": "af0d49f562dd9d0dd980cb6722cd84a0ba29a3fb6c6c3f071de6afc5e00b8988",
+        "observed_diagnostics": [],
+        "runtime_diagnostic": false,
+        "artifacts_unchanged_during_run": true,
+        "passed": true,
+        "manifest": {
+          "path": "../corpus-validation/84b898e-production/sqlite-gcc-O2.json",
+          "sha256": "ded870b68adfe33fb8ce06cb9359f9fedfe3e34acfdea9b2d61a12ae45a79202",
+          "bytes": 1530
+        }
+      },
+      {
+        "functions": 1575,
+        "unknown_effects": 0,
+        "verification_failures": 1,
+        "IR_execution_samples_matched": 302,
+        "IR_execution_samples_skipped": 2846,
+        "output_bytes": 269662109,
+        "started_utc": "2026-11-30T21:41:28.520325+00:00",
+        "finished_utc": "2026-11-30T21:51:01.131551+00:00",
+        "source_commit": "84b898e50e84774afa91045d7178e8ff3be8b87f",
+        "binary_sha256": "b72bfb2357f8c7e79ac5e3acabcace03babdeb32debfacf3f1b56ab7a5d64f85",
+        "executable": "bin/decomp-prod-84b898e",
+        "input": "sqlite-gcc-O3",
+        "input_sha256": "9860730e7ae67dd2b76519e1ef44d567c71e33c98a652c08b62e321f34deea5d",
+        "timeout_seconds": 1200,
+        "address_space_limit_gib": 4,
+        "seeds": 2,
+        "jobs": 2,
+        "command": [
+          "bin/decomp-prod-84b898e",
+          "selfcheck",
+          "../corpus-native/bin/sqlite-gcc-O3",
+          "--no-project",
+          "--jobs",
+          "2",
+          "--seeds",
+          "2"
+        ],
+        "log": {
+          "path": "../corpus-validation/84b898e-production/sqlite-gcc-O3.log",
+          "sha256": "9d00c8a448e9dbed5a410ab08d2a7a7a3da85441e7a89db8905870bf8fc2f17a",
+          "bytes": 518
+        },
+        "status": "completed",
+        "exit": 1,
+        "wall_seconds": 572.611,
+        "peak_rss_kib": 2042652,
+        "cpu_seconds": 695.36,
+        "last_process_state": "S (sleeping)",
+        "binary_sha256_after": "b72bfb2357f8c7e79ac5e3acabcace03babdeb32debfacf3f1b56ab7a5d64f85",
+        "input_sha256_after": "9860730e7ae67dd2b76519e1ef44d567c71e33c98a652c08b62e321f34deea5d",
+        "observed_diagnostics": [
+          "0xf0590: assigned: statement dataflow exceeds 128 MiB bound"
+        ],
+        "runtime_diagnostic": false,
+        "artifacts_unchanged_during_run": true,
+        "passed": false,
+        "manifest": {
+          "path": "../corpus-validation/84b898e-production/sqlite-gcc-O3.json",
+          "sha256": "47a25a063cf9e3e371aa4b56f6210cf93999877bbb84990eacca3794f06dd0d2",
+          "bytes": 1601
+        }
+      },
+      {
+        "functions": null,
+        "unknown_effects": null,
+        "verification_failures": null,
+        "IR_execution_samples_matched": null,
+        "IR_execution_samples_skipped": null,
+        "output_bytes": null,
+        "started_utc": "2026-11-30T19:45:08.035248+00:00",
+        "finished_utc": null,
+        "source_commit": "010cfc379e7fb26da354d4978d6838da8cf50f47",
+        "binary_sha256": "969d8479e0d2ce7b3108a1b646b47c28dc13b2502efc7c2ee45999a8d6e8517d",
+        "executable": "bin/decomp-prod-final",
+        "input": "lua-gcc-O2",
+        "input_sha256": "4cba541a56a44137394a6caf43ee9b90980f087d48d3c83699756384b9ebb1ab",
+        "timeout_seconds": 300,
+        "address_space_limit_gib": 4,
+        "seeds": 2,
+        "jobs": 2,
+        "status": "timeout",
+        "exit": -9,
+        "wall_seconds": 300.044,
+        "log": {
+          "path": "../corpus-validation/final-lua-gcc-O2.log",
+          "sha256": "b9226c38131e1c2e986145bb4aef699cfdd12bcc591d4823be1106354cb6d912",
+          "bytes": 140
+        },
+        "runtime_diagnostic": false,
+        "passed": false,
+        "observed_diagnostics": [
+          "0x19090: missing label for block 1",
+          "0x1cb10: missing label for block 1",
+          "0x24dc0: missing label for block 6",
+          "0x25f10: missing label for block 2"
+        ],
+        "manifest": {
+          "path": "../corpus-validation/final-lua-gcc-O2.json",
+          "sha256": "f3b7124d0e67da424a88c926f40325e2804a7959347ac6bf454ac45249e30116",
+          "bytes": 879
+        }
+      },
+      {
+        "functions": null,
+        "unknown_effects": null,
+        "verification_failures": null,
+        "IR_execution_samples_matched": null,
+        "IR_execution_samples_skipped": null,
+        "output_bytes": null,
+        "started_utc": "2026-11-30T19:50:59.068704+00:00",
+        "finished_utc": null,
+        "source_commit": "010cfc379e7fb26da354d4978d6838da8cf50f47",
+        "binary_sha256": "969d8479e0d2ce7b3108a1b646b47c28dc13b2502efc7c2ee45999a8d6e8517d",
+        "executable": "bin/decomp-prod-final",
+        "input": "sqlite-gcc-O0",
+        "input_sha256": "cfcfffd264b489cc1fb10e5e99431ae35e62b1a4c146b8f11919266799562133",
+        "timeout_seconds": 300,
+        "address_space_limit_gib": 4,
+        "seeds": 2,
+        "jobs": 2,
+        "peak_rss_kib": 973396,
+        "cpu_seconds": 279.95,
+        "last_process_state": "R (running)",
+        "status": "timeout",
+        "exit": -9,
+        "wall_seconds": 301.01,
+        "log": {
+          "path": "../corpus-validation/final-sqlite-gcc-O0.log",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "bytes": 0
+        },
+        "runtime_diagnostic": false,
+        "passed": false,
+        "observed_diagnostics": [],
+        "manifest": {
+          "path": "../corpus-validation/final-sqlite-gcc-O0.json",
+          "sha256": "3404eb3b8de3681cb251b8ec06c779e0d8b12857ee494484c7fd7a4b1907c98f",
+          "bytes": 804
+        }
+      }
+    ]
+  },
+  "original_rust_tests": {
+    "manifest": {
+      "path": "../upstream-recovery/summary.json",
+      "sha256": "74769a13f9693a45135cae5d1b47b37b2d3f665326db7d4b451f080cf159e2d0",
+      "bytes": 6185
+    },
+    "upstream_commit": "b64727aded1f6bcd60d866de425a349978522f7b",
+    "toolchain": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+    "test_executables": 106,
+    "targets_passed": 99,
+    "targets_failed": 7,
+    "tests_passed_including_conditional_returns": 1084,
+    "tests_failed": 44,
+    "tests_ignored": 11,
+    "corpus_dependent_early_returns": 39,
+    "failure_reason": "All 44 failures originate from sandbox refusal of PTRACE_TRACEME in native execution tests. Upstream source and tests were not modified.",
+    "doc_tests": {
+      "targets": 17,
+      "exit": 0,
+      "passed": 6,
+      "failed": 0,
+      "ignored": 2
+    },
+    "recovery": "Initial cargo run was interrupted by loss of its exec session. Completed target summaries were preserved; remaining executables were run directly with individual exit-status manifests.",
+    "failed_targets": [
+      {
+        "id": 57,
+        "source": "crates/fd-x86/tests/v1.rs",
+        "tests_failed": 1
+      },
+      {
+        "id": 62,
+        "source": "crates/fd-testkit/tests/fixtures.rs",
+        "tests_failed": 1
+      },
+      {
+        "id": 66,
+        "source": "crates/fd-x86/tests/fusion.rs",
+        "tests_failed": 1
+      },
+      {
+        "id": 68,
+        "source": "crates/fd-testkit/tests/generator.rs",
+        "tests_failed": 2
+      },
+      {
+        "id": 75,
+        "source": "crates/fd-testkit/tests/native_exec.rs",
+        "tests_failed": 36
+      },
+      {
+        "id": 80,
+        "source": "crates/fd-x86/tests/sequence.rs",
+        "tests_failed": 1
+      },
+      {
+        "id": 90,
+        "source": "crates/fd-testkit/src/lib.rs",
+        "tests_failed": 2
+      }
+    ],
+    "conditional_returns": [
+      {
+        "target": "crates/fd-pipeline/src/lib.rs",
+        "test": "tests::a_lost_block_is_structured_again_without_unthreading"
+      },
+      {
+        "target": "crates/fd-pipeline/src/lib.rs",
+        "test": "tests::a_worker_allocates_little_on_the_corpus"
+      },
+      {
+        "target": "crates/fd-pipeline/src/lib.rs",
+        "test": "tests::a_failed_unthreaded_tree_is_structured_again_without_unthreading"
+      },
+      {
+        "target": "crates/fd-pipeline/src/lib.rs",
+        "test": "tests::the_corpus_export_does_not_depend_on_which_callees_are_done"
+      },
+      {
+        "target": "crates/fd-pipeline/tests/resident.rs",
+        "test": "session_texts_equal_the_export_after_annotations_on_the_corpus"
+      },
+      {
+        "target": "crates/fd-pipeline/tests/resident.rs",
+        "test": "session_texts_equal_the_export_on_the_corpus"
+      },
+      {
+        "target": "crates/fd-pipeline/tests/msvc.rs",
+        "test": "msvc_shapes_in_openttd"
+      },
+      {
+        "target": "crates/fd-pipeline/tests/corpus.rs",
+        "test": "corpus_output_is_identical_for_1_2_and_6_threads"
+      },
+      {
+        "target": "crates/fd-pipeline/tests/corpus.rs",
+        "test": "sqlite3_subquery_column_types_reaches_its_blob_affinity"
+      },
+      {
+        "target": "crates/fd-pipeline/tests/corpus.rs",
+        "test": "selfcheck_passes_on_the_corpus"
+      },
+      {
+        "target": "crates/fd-cli/tests/project.rs",
+        "test": "every_command_of_agents_md_runs_on_the_corpus"
+      },
+      {
+        "target": "crates/fd-cli/tests/project.rs",
+        "test": "the_agent_loop_on_the_corpus"
+      },
+      {
+        "target": "crates/fd-pipeline/tests/libsig.rs",
+        "test": "msvc_corpus_precision"
+      },
+      {
+        "target": "crates/fd-cli/tests/serve.rs",
+        "test": "every_request_of_agents_md_runs_on_the_corpus"
+      },
+      {
+        "target": "crates/fd-cli/tests/serve.rs",
+        "test": "session_texts_equal_the_export_files_on_the_corpus"
+      },
+      {
+        "target": "crates/fd-pipeline/tests/msvc_sigs.rs",
+        "test": "corpus_images_name_their_compiler_family"
+      },
+      {
+        "target": "crates/fd-names/tests/pdb.rs",
+        "test": "corpus_pdbs"
+      },
+      {
+        "target": "crates/fd-names/tests/dwarf.rs",
+        "test": "node_dwarf"
+      },
+      {
+        "target": "crates/fd-emit/tests/corpus.rs",
+        "test": "small_binaries_behave_like_their_ir"
+      },
+      {
+        "target": "crates/fd-emit/tests/corpus.rs",
+        "test": "sqlite_functions_behave_like_their_ir"
+      },
+      {
+        "target": "crates/fd-analysis/tests/corpus.rs",
+        "test": "corpus_functions_verify_and_agree"
+      },
+      {
+        "target": "crates/fd-discover/tests/corpus.rs",
+        "test": "a_call_through_the_guard_dispatch_register_reaches_its_stub"
+      },
+      {
+        "target": "crates/fd-discover/tests/corpus.rs",
+        "test": "deterministic_across_thread_counts"
+      },
+      {
+        "target": "crates/fd-discover/tests/corpus.rs",
+        "test": "instructions_agree_with_objdump"
+      },
+      {
+        "target": "crates/fd-discover/tests/corpus.rs",
+        "test": "jump_tables"
+      },
+      {
+        "target": "crates/fd-discover/tests/corpus.rs",
+        "test": "function_symbols_are_covered"
+      },
+      {
+        "target": "crates/fd-discover/tests/corpus.rs",
+        "test": "pe_instructions_agree_with_objdump"
+      },
+      {
+        "target": "crates/fd-discover/tests/corpus.rs",
+        "test": "stripped_sqlite_matches_its_symbols"
+      },
+      {
+        "target": "crates/fd-discover/tests/corpus.rs",
+        "test": "other_architectures_are_refused"
+      },
+      {
+        "target": "crates/fd-discover/tests/corpus.rs",
+        "test": "the_lifter_accepts_every_graph"
+      },
+      {
+        "target": "crates/fd-opt/tests/corpus.rs",
+        "test": "lifted_corpus_functions_keep_their_behaviour"
+      },
+      {
+        "target": "crates/fd-x86/tests/corpus.rs",
+        "test": "corpus_functions_lift_and_verify"
+      },
+      {
+        "target": "crates/fd-testkit/tests/fixtures.rs",
+        "test": "corpus_binaries_are_enumerated_by_target_and_tier"
+      },
+      {
+        "target": "crates/fd-opt/tests/unthread.rs",
+        "test": "corpus_functions"
+      },
+      {
+        "target": "crates/fd-libdata/tests/coverage.rs",
+        "test": "corpus_import_coverage"
+      },
+      {
+        "target": "crates/fd-image/tests/corpus.rs",
+        "test": "corpus_macho_matches_the_open_decomp_export"
+      },
+      {
+        "target": "crates/fd-image/tests/corpus.rs",
+        "test": "corpus_bin"
+      },
+      {
+        "target": "crates/fd-image/tests/corpus.rs",
+        "test": "corpus_small"
+      },
+      {
+        "target": "crates/fd-image/tests/corpus.rs",
+        "test": "corpus_big"
+      }
+    ],
+    "reported_passes_include_early_returns": true,
+    "blocked_and_ignored_checks_reclassified_as_passes": false
+  },
+  "focused_assignment": {
+    "historical_projection": {
+      "manifest": {
+        "path": "build/assignment-probe/evidence.json",
+        "sha256": "2b43b6ba9c12fbdd0d9059e916c93741540702996334fcdc9873ee319a3e6ea7",
+        "bytes": 7667
+      },
+      "schema_version": 1,
+      "recorded_utc": "2026-11-30T22:17:23.120102+00:00",
+      "status": "focused_checks_passed",
+      "provenance": "Compile and test outcomes were observed during the focused invocations; source and artifact hashes were consolidated after the correction was committed. This is not a full production corpus result.",
+      "baseline_commit": "84b898e50e84774afa91045d7178e8ff3be8b87f",
+      "source_commit": "1ceb8280faafd907ea833b2780ddc5f1e09ca571",
+      "source_tree": "4113d416de1abc0e43cbe8dbab58e1a4ccc6abfc",
+      "original_rust_commit": "b64727aded1f6bcd60d866de425a349978522f7b",
+      "v_compiler_commit": "bcc7f9b287e07a8f2dbaaeed4b01c659445840a4",
+      "baseline_checker_sha256": "322b8900f812c2b859c807bf3b015df90162c9b6d26cf261b975b9b6cf0f5782",
+      "production_failure": {
+        "manifest": "../corpus-validation/84b898e-production/sqlite-gcc-O3.json",
+        "log": "../corpus-validation/84b898e-production/sqlite-gcc-O3.log",
+        "exit": 1,
+        "functions": 1575,
+        "verification_failures": 1,
+        "unknown_effects": 0,
+        "diagnostic": "0xf0590: assigned: statement dataflow exceeds 128 MiB bound",
+        "note": "The failed function did not receive concrete execution samples in this run."
+      },
+      "correction": {
+        "domain": "Valid IDs read by checked statements; original IDs remain the validation and diagnostic identities.",
+        "proof": "Projection onto queried values commutes with intersection and union with generated definitions, preserving the retained must-analysis equations and fixed-point result.",
+        "unchanged": [
+          "reachable-block policy",
+          "unreachable_reads option",
+          "definitions-anywhere policy",
+          "entry state",
+          "joins",
+          "loop fixed point",
+          "statement ordering",
+          "diagnostic ordering",
+          "128 MiB per-matrix guard"
+        ],
+        "empty_domain": "Still scans checked reads, including invalid IDs; no zero-word early return.",
+        "memory_accounting": "The existing guard is per matrix. Incoming, outgoing, generated and auxiliary storage remain separate allocations."
+      },
+      "native_regression": {
+        "source": "ir/ast_assigned_test.v",
+        "test_functions": 6,
+        "compiler_flags": [
+          "-ownership",
+          "-cc",
+          "cc",
+          "-cflags",
+          "-pipe -g0"
+        ],
+        "before": {
+          "compile_exit": 0,
+          "compile_seconds": 20.384,
+          "run_exit": 1,
+          "failed_tests": [
+            "test_assigned_sparse_ids_do_not_size_flow_by_eliminated_instructions",
+            "test_assigned_empty_domain_still_validates_checked_reads"
+          ],
+          "compile_log": "build/assignment-probe/test-before-compile.log",
+          "run_log": "build/assignment-probe/test-before-run.log"
+        },
+        "after": {
+          "compile_exit": 0,
+          "compile_seconds": 16.883,
+          "run_exit": 0,
+          "run_seconds": 0.033,
+          "allocator_diagnostics_clean": true,
+          "compile_log": "build/assignment-probe/test-after-compile.log",
+          "run_log": "build/assignment-probe/test-after-run.log"
+        },
+        "coverage": [
+          "sparse instruction and local IDs",
+          "one-arm and both-arm definitions at joins",
+          "first loop iteration before back edge",
+          "unreachable reads and anywhere definitions",
+          "invalid reads with empty domain",
+          "unused result RHS reads and error ordering"
+        ]
+      },
+      "exact_function_probe": {
+        "input": "../corpus-native/bin/sqlite-gcc-O3",
+        "input_sha256": "9860730e7ae67dd2b76519e1ef44d567c71e33c98a652c08b62e321f34deea5d",
+        "function": "sqlite3VdbeExec",
+        "address": "0xf0590",
+        "compiler_flags": [
+          "-ownership",
+          "-cc",
+          "cc",
+          "-cflags",
+          "-O1 -pipe -g0"
+        ],
+        "scope": [
+          "pipeline.open with no project and one job",
+          "select exact address",
+          "native-image lift",
+          "entry-fact optimization with register 22 equal to zero",
+          "prepare_structure",
+          "lower_ast with its verifier",
+          "explicit check_ast"
+        ],
+        "exclusions": [
+          "whole-program preparation",
+          "full production selfcheck",
+          "concrete execution comparison"
+        ],
+        "after_checker_matches_committed_source_except_dimension_logging": true,
+        "other_copied_ir_sources_match_committed_source": true,
+        "before": {
+          "compile_exit": 0,
+          "compile_seconds": 78.958,
+          "exit": 1,
+          "wall_seconds": 81.248,
+          "peak_rss_kib": 1057592,
+          "compile_log": "build/assignment-probe/compile-before.log",
+          "result": "build/assignment-probe/raw-before.json",
+          "log": "build/assignment-probe/raw-before.log"
+        },
+        "after": {
+          "compile_exit": 0,
+          "compile_seconds": 76.976,
+          "exit": 0,
+          "wall_seconds": 83.709,
+          "peak_rss_kib": 1013060,
+          "allocator_diagnostics_clean": true,
+          "checker_invocations_observed": 2,
+          "compile_log": "build/assignment-probe/compile-after.log",
+          "result": "build/assignment-probe/raw-after.json",
+          "log": "build/assignment-probe/raw-after.log"
+        },
+        "identical_dimensions_before_and_after": {
+          "machine_instructions": 10192,
+          "discovered_blocks": 2197,
+          "final_instruction_ids": 249444,
+          "locals": 19802,
+          "raw_value_ids": 269246,
+          "read_value_ids": 87731,
+          "statements": 167645,
+          "statement_blocks": 4805,
+          "raw_words_per_block": 4207,
+          "compact_words_per_block": 1371,
+          "raw_bytes_per_matrix": 161717080,
+          "compact_bytes_per_matrix": 52701240,
+          "unchanged_guard_bytes_per_matrix": 134217728
+        }
+      },
+      "artifacts_sha256": {
+        "ir/ast_assigned.v": "331cbd0b00ac2e8c59e110b60c5882a18e9c7c61a22e7a5c16dc1ef3069b2ffe",
+        "ir/ast_assigned_test.v": "a0a96ead84fb7cae2b289657e7cc8965b0bcc44ee4bfb41d1ae5a1c279230d3b",
+        "build/assignment-probe/main.v": "d9634df0a5e622665e803933339f8148d4d714419429fd287d918a388595ddc6",
+        "build/assignment-probe/ir/ast_assigned.v": "c44cdd286b2fbf8d50e99947e5c85303444c674a48d74eaa5a95070f420e229b",
+        "build/assignment-probe/assigned-before": "f12c91b2cec7d54d04a4355994ed6b9177633b076793b1ba0e04caf0423a63c6",
+        "build/assignment-probe/assigned-after": "583f13dcfeb288f121460f8d2f2bb35c294deec8d4081d6a239ccf5490bb4dd3",
+        "build/assignment-probe/assignment-probe": "1bee0e7818ed3761a905c22962d8e50dde163397ea79360ef9ac806bf4ec9b2a",
+        "build/assignment-probe/assignment-probe-after": "aa942ec54d82e972601ef9630758564a2f5705deb1cb62388b9e90bad23b4467",
+        "build/assignment-probe/compile-before.log": "a1e094ba016fb8eca9abfbd14256bbfe25dda8b08b758e3ab5f3da1d953de57e",
+        "build/assignment-probe/compile-after.log": "a1e094ba016fb8eca9abfbd14256bbfe25dda8b08b758e3ab5f3da1d953de57e",
+        "build/assignment-probe/test-before-compile.log": "6d15c4796a4128baed4443d85ce15f257af561eed6184170dbf56127f72f25d9",
+        "build/assignment-probe/test-before-run.log": "58f80f37ed45d58a9887405abfd98cea947f0f44501f22c00a12d372d1335450",
+        "build/assignment-probe/test-after-compile.log": "6d15c4796a4128baed4443d85ce15f257af561eed6184170dbf56127f72f25d9",
+        "build/assignment-probe/test-after-run.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "build/assignment-probe/raw-before.json": "055a451ef2d1c6f8be88909726831b421d46cf33cac79b9ba7f6693ecab17c60",
+        "build/assignment-probe/raw-before.log": "a4899f9b56c6176b4817c6ce40cbf1c0f277c1172229bc439ff44d66a98a9f61",
+        "build/assignment-probe/raw-after.json": "0cd91a64bbd4588f37e95ed82d93c4853e2ecdb8dd404488541734634422f67f",
+        "build/assignment-probe/raw-after.log": "67780e6b079643dcce66ad856c67324dc2bd5d996c200a88b94d469d9839cd75"
+      },
+      "evidence_role": "Historical first projection correction at 1ceb828, not current-source full validation",
+      "artifact_resolutions": {
+        "ir/ast_assigned.v": {
+          "path": "build/assignment-probe/committed-1ceb828-ast_assigned.v.txt",
+          "sha256": "331cbd0b00ac2e8c59e110b60c5882a18e9c7c61a22e7a5c16dc1ef3069b2ffe",
+          "bytes": 6526
+        },
+        "ir/ast_assigned_test.v": {
+          "path": "build/assignment-probe/committed-1ceb828-ast_assigned_test.v.txt",
+          "sha256": "a0a96ead84fb7cae2b289657e7cc8965b0bcc44ee4bfb41d1ae5a1c279230d3b",
+          "bytes": 4605
+        },
+        "build/assignment-probe/main.v": {
+          "path": "build/assignment-probe/main.v",
+          "sha256": "d9634df0a5e622665e803933339f8148d4d714419429fd287d918a388595ddc6",
+          "bytes": 1766
+        },
+        "build/assignment-probe/ir/ast_assigned.v": {
+          "path": "build/assignment-probe/ir/ast_assigned.v",
+          "sha256": "c44cdd286b2fbf8d50e99947e5c85303444c674a48d74eaa5a95070f420e229b",
+          "bytes": 6960
+        },
+        "build/assignment-probe/assigned-before": {
+          "path": "build/assignment-probe/assigned-before",
+          "sha256": "f12c91b2cec7d54d04a4355994ed6b9177633b076793b1ba0e04caf0423a63c6",
+          "bytes": 1986480
+        },
+        "build/assignment-probe/assigned-after": {
+          "path": "build/assignment-probe/assigned-after",
+          "sha256": "583f13dcfeb288f121460f8d2f2bb35c294deec8d4081d6a239ccf5490bb4dd3",
+          "bytes": 1986480
+        },
+        "build/assignment-probe/assignment-probe": {
+          "path": "build/assignment-probe/assignment-probe",
+          "sha256": "1bee0e7818ed3761a905c22962d8e50dde163397ea79360ef9ac806bf4ec9b2a",
+          "bytes": 7311856
+        },
+        "build/assignment-probe/assignment-probe-after": {
+          "path": "build/assignment-probe/assignment-probe-after",
+          "sha256": "aa942ec54d82e972601ef9630758564a2f5705deb1cb62388b9e90bad23b4467",
+          "bytes": 7311824
+        },
+        "build/assignment-probe/compile-before.log": {
+          "path": "build/assignment-probe/compile-before.log",
+          "sha256": "a1e094ba016fb8eca9abfbd14256bbfe25dda8b08b758e3ab5f3da1d953de57e",
+          "bytes": 3538
+        },
+        "build/assignment-probe/compile-after.log": {
+          "path": "build/assignment-probe/compile-after.log",
+          "sha256": "a1e094ba016fb8eca9abfbd14256bbfe25dda8b08b758e3ab5f3da1d953de57e",
+          "bytes": 3538
+        },
+        "build/assignment-probe/test-before-compile.log": {
+          "path": "build/assignment-probe/test-before-compile.log",
+          "sha256": "6d15c4796a4128baed4443d85ce15f257af561eed6184170dbf56127f72f25d9",
+          "bytes": 1633
+        },
+        "build/assignment-probe/test-before-run.log": {
+          "path": "build/assignment-probe/test-before-run.log",
+          "sha256": "58f80f37ed45d58a9887405abfd98cea947f0f44501f22c00a12d372d1335450",
+          "bytes": 492
+        },
+        "build/assignment-probe/test-after-compile.log": {
+          "path": "build/assignment-probe/test-after-compile.log",
+          "sha256": "6d15c4796a4128baed4443d85ce15f257af561eed6184170dbf56127f72f25d9",
+          "bytes": 1633
+        },
+        "build/assignment-probe/test-after-run.log": {
+          "path": "build/assignment-probe/test-after-run.log",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "bytes": 0
+        },
+        "build/assignment-probe/raw-before.json": {
+          "path": "build/assignment-probe/raw-before.json",
+          "sha256": "055a451ef2d1c6f8be88909726831b421d46cf33cac79b9ba7f6693ecab17c60",
+          "bytes": 174
+        },
+        "build/assignment-probe/raw-before.log": {
+          "path": "build/assignment-probe/raw-before.log",
+          "sha256": "a4899f9b56c6176b4817c6ce40cbf1c0f277c1172229bc439ff44d66a98a9f61",
+          "bytes": 526
+        },
+        "build/assignment-probe/raw-after.json": {
+          "path": "build/assignment-probe/raw-after.json",
+          "sha256": "0cd91a64bbd4588f37e95ed82d93c4853e2ecdb8dd404488541734634422f67f",
+          "bytes": 219
+        },
+        "build/assignment-probe/raw-after.log": {
+          "path": "build/assignment-probe/raw-after.log",
+          "sha256": "67780e6b079643dcce66ad856c67324dc2bd5d996c200a88b94d469d9839cd75",
+          "bytes": 724
+        }
+      }
+    },
+    "current_padding": {
+      "manifest": {
+        "path": "build/assignment-padding-probe/evidence.json",
+        "sha256": "68cd72705014c0d4750dbb29834f4851edb946b2bddb699916119d15dbc9f457",
+        "bytes": 10577
+      },
+      "schema_version": 1,
+      "recorded_utc": "2026-11-30T22:53:06.204531+00:00",
+      "status": "focused_checks_passed",
+      "baseline_checker_commit": "84b898e50e84774afa91045d7178e8ff3be8b87f",
+      "regressed_checker_commit": "1ceb8280faafd907ea833b2780ddc5f1e09ca571",
+      "candidate_commit": "a92a82817d5f1bf4e30885f3ecc4b0fa6ca6b47f",
+      "candidate_identity": "The tested corrected source hashes match this committed source exactly. The after-run metadata retains its accurate pre-commit invocation status.",
+      "compiler_revision": "bcc7f9b287e07a8f2dbaaeed4b01c659445840a4",
+      "compiler_flags": [
+        "-ownership",
+        "-cc",
+        "cc",
+        "-cflags",
+        "-O1 -pipe -g0"
+      ],
+      "fixture": {
+        "raw_value_count": 64,
+        "queried_value_count": 1,
+        "entry_definitions": 64,
+        "reverse_ordered_jump_blocks": 10002,
+        "statement_count": 10068,
+        "total_tape_blocks": 10004,
+        "all_blocks_reachable": true,
+        "only_read": "return value 0 after the reversed chain",
+        "source": {
+          "path": "build/assignment-padding-probe/padding_probe_test.v.txt",
+          "sha256": "ded8340d33331eb04941d3f58ab49e9362224859d39870ed9e5c9d3881d4f74c",
+          "bytes": 1022
+        }
+      },
+      "diagnosis": "The regressed one-column domain initialized 63 padding bits to one. Entry cleared those bits and the reverse-layout graph propagated each nonsemantic change one block per sweep, exhausting the 10000-pass cap while the queried assignment bit was already settled.",
+      "correction": "Initialize top only within valid compact columns; clone that masked top into incoming/outgoing and nonentry states. Keep entry zero. Generated, anywhere and final ordered checks are unchanged.",
+      "limits_unchanged": {
+        "fixed_point_passes": 10000,
+        "bytes_per_matrix": 134217728
+      },
+      "source_snapshots": {
+        "old84": {
+          "path": "build/assignment-padding-probe/old84-ast_assigned.v.txt",
+          "sha256": "322b8900f812c2b859c807bf3b015df90162c9b6d26cf261b975b9b6cf0f5782",
+          "bytes": 5774
+        },
+        "current1ceb": {
+          "path": "build/assignment-padding-probe/current1ceb-ast_assigned.v.txt",
+          "sha256": "331cbd0b00ac2e8c59e110b60c5882a18e9c7c61a22e7a5c16dc1ef3069b2ffe",
+          "bytes": 6526
+        },
+        "corrected_checker": {
+          "path": "build/assignment-padding-probe/fixed-ast_assigned.v.txt",
+          "sha256": "719f63f15576fe7e4ceb2c0c4a1d34f01d06a9f41f8bc6d73747a079dc2a7db6",
+          "bytes": 6804
+        },
+        "corrected_tests": {
+          "path": "build/assignment-padding-probe/fixed-ast_assigned_test.v.txt",
+          "sha256": "6da5bade30bf4b7c4ea6d99952ac2a7a244eb92c2d4219d57e87bbdf33df1cd0",
+          "bytes": 6499
+        }
+      },
+      "comparison": {
+        "source_commit": "1ceb8280faafd907ea833b2780ddc5f1e09ca571",
+        "fixture_sha256": "ded8340d33331eb04941d3f58ab49e9362224859d39870ed9e5c9d3881d4f74c",
+        "compiler_revision": "bcc7f9b287e07a8f2dbaaeed4b01c659445840a4",
+        "runs": [
+          {
+            "checker": "old84",
+            "checker_sha256": "322b8900f812c2b859c807bf3b015df90162c9b6d26cf261b975b9b6cf0f5782",
+            "compile": {
+              "command": [
+                "../v-pinned/v",
+                "-ownership",
+                "-cc",
+                "cc",
+                "-cflags",
+                "-O1 -pipe -g0",
+                "-o",
+                "build/assignment-padding-probe/padding-old84",
+                "build/assignment-padding-probe/ir/padding_probe_test.v"
+              ],
+              "status": "completed",
+              "exit": 0,
+              "seconds": 27.519,
+              "log": "build/assignment-padding-probe/old84-compile.log"
+            },
+            "run": {
+              "command": [
+                "build/assignment-padding-probe/padding-old84"
+              ],
+              "status": "completed",
+              "exit": 0,
+              "seconds": 0.032,
+              "log": "build/assignment-padding-probe/old84-run.log"
+            },
+            "binary_sha256": "cec8963703afa922a14ab3373aff36492123c18ad20a15149b4f797a550f04f4"
+          },
+          {
+            "checker": "current1ceb",
+            "checker_sha256": "331cbd0b00ac2e8c59e110b60c5882a18e9c7c61a22e7a5c16dc1ef3069b2ffe",
+            "compile": {
+              "command": [
+                "../v-pinned/v",
+                "-ownership",
+                "-cc",
+                "cc",
+                "-cflags",
+                "-O1 -pipe -g0",
+                "-o",
+                "build/assignment-padding-probe/padding-current1ceb",
+                "build/assignment-padding-probe/ir/padding_probe_test.v"
+              ],
+              "status": "completed",
+              "exit": 0,
+              "seconds": 16.837,
+              "log": "build/assignment-padding-probe/current1ceb-compile.log"
+            },
+            "run": {
+              "command": [
+                "build/assignment-padding-probe/padding-current1ceb"
+              ],
+              "status": "completed",
+              "exit": 1,
+              "seconds": 15.158,
+              "log": "build/assignment-padding-probe/current1ceb-run.log"
+            },
+            "binary_sha256": "3dc8f6c3906cda5725ac106e4ee16b1e46eb52d5ad6e988d2331ddcacd857c46"
+          }
+        ]
+      },
+      "after": {
+        "base_commit": "1ceb8280faafd907ea833b2780ddc5f1e09ca571",
+        "candidate_status": "uncommitted two-file correction",
+        "compiler_revision": "bcc7f9b287e07a8f2dbaaeed4b01c659445840a4",
+        "checker_sha256": "719f63f15576fe7e4ceb2c0c4a1d34f01d06a9f41f8bc6d73747a079dc2a7db6",
+        "tests_sha256": "6da5bade30bf4b7c4ea6d99952ac2a7a244eb92c2d4219d57e87bbdf33df1cd0",
+        "runs": [
+          {
+            "check": "fixed-probe",
+            "compile": {
+              "command": [
+                "../v-pinned/v",
+                "-ownership",
+                "-cc",
+                "cc",
+                "-cflags",
+                "-O1 -pipe -g0",
+                "-o",
+                "build/assignment-padding-probe/fixed-probe",
+                "build/assignment-padding-probe/ir/padding_probe_test.v"
+              ],
+              "status": "completed",
+              "exit": 0,
+              "seconds": 27.983,
+              "log": "build/assignment-padding-probe/fixed-probe-compile.log"
+            },
+            "run": {
+              "command": [
+                "build/assignment-padding-probe/fixed-probe"
+              ],
+              "status": "completed",
+              "exit": 0,
+              "seconds": 0.033,
+              "log": "build/assignment-padding-probe/fixed-probe-run.log"
+            },
+            "binary_sha256": "18b03dbfa073038d3aa3a54a4b593752e7031d6a2c1b18fb215d30b90342b3aa",
+            "allocator_diagnostics_clean": true
+          },
+          {
+            "check": "all-eight-after",
+            "compile": {
+              "command": [
+                "../v-pinned/v",
+                "-ownership",
+                "-cc",
+                "cc",
+                "-cflags",
+                "-O1 -pipe -g0",
+                "-o",
+                "build/assignment-padding-probe/all-eight-after",
+                "ir/ast_assigned_test.v"
+              ],
+              "status": "completed",
+              "exit": 0,
+              "seconds": 17.365,
+              "log": "build/assignment-padding-probe/all-eight-after-compile.log"
+            },
+            "run": {
+              "command": [
+                "build/assignment-padding-probe/all-eight-after"
+              ],
+              "status": "completed",
+              "exit": 0,
+              "seconds": 0.064,
+              "log": "build/assignment-padding-probe/all-eight-after-run.log"
+            },
+            "binary_sha256": "bc4fbb2bbc1ac924fa8abe696456ff7f5638b3a095622f8b36d60bf6f11d0975",
+            "allocator_diagnostics_clean": true
+          }
+        ]
+      },
+      "permanent_regressions": {
+        "file": "ir/ast_assigned_test.v",
+        "test_functions": 8,
+        "previous_test_functions_retained": 6,
+        "new_tests": [
+          "reverse-layout chain beyond the iteration limit",
+          "63/64/65 queried-column boundaries with positive and missing-last-definition cases"
+        ],
+        "all_passed": true,
+        "allocator_diagnostics_clean": true
+      },
+      "verification": {
+        "pinned_formatter": "both files already formatted",
+        "git_diff_check": "passed",
+        "independent_review": "CI agent and root found no issue in the actual two-file diff"
+      },
+      "scope": "Focused assignment checker proof only; production, full native and corpus gates for the corrected commit are recorded separately.",
+      "artifact_hashes": [
+        {
+          "path": "build/assignment-padding-probe/after.json",
+          "sha256": "1dda7a045575b7c911759c529e41cc71b9b3a1011c28bb8fabff299e3f67ff98",
+          "bytes": 2480
+        },
+        {
+          "path": "build/assignment-padding-probe/all-eight-after-compile.log",
+          "sha256": "6d15c4796a4128baed4443d85ce15f257af561eed6184170dbf56127f72f25d9",
+          "bytes": 1633
+        },
+        {
+          "path": "build/assignment-padding-probe/all-eight-after-run.log",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "bytes": 0
+        },
+        {
+          "path": "build/assignment-padding-probe/comparison.json",
+          "sha256": "c58f1a0e4972040a24e8967587b282ef4770868e4022d9ee308e2588a08e3a26",
+          "bytes": 2456
+        },
+        {
+          "path": "build/assignment-padding-probe/current1ceb-compile.log",
+          "sha256": "6d15c4796a4128baed4443d85ce15f257af561eed6184170dbf56127f72f25d9",
+          "bytes": 1633
+        },
+        {
+          "path": "build/assignment-padding-probe/current1ceb-run.log",
+          "sha256": "38811c8e6b7a3738fa25620489f1cb4b6581f58ca7bf61810234d7f512804b61",
+          "bytes": 327
+        },
+        {
+          "path": "build/assignment-padding-probe/fixed-probe-compile.log",
+          "sha256": "6d15c4796a4128baed4443d85ce15f257af561eed6184170dbf56127f72f25d9",
+          "bytes": 1633
+        },
+        {
+          "path": "build/assignment-padding-probe/fixed-probe-run.log",
+          "sha256": "a4b7dbb2b208f1105511b0cdad9c86682ba63b0b25affe4871496b21624f5d6f",
+          "bytes": 97
+        },
+        {
+          "path": "build/assignment-padding-probe/old84-compile.log",
+          "sha256": "6d15c4796a4128baed4443d85ce15f257af561eed6184170dbf56127f72f25d9",
+          "bytes": 1633
+        },
+        {
+          "path": "build/assignment-padding-probe/old84-run.log",
+          "sha256": "a4b7dbb2b208f1105511b0cdad9c86682ba63b0b25affe4871496b21624f5d6f",
+          "bytes": 97
+        }
+      ],
+      "candidate_tree": "06e5d9d62ec4e697f0192e2e103cc83b24bec8ef",
+      "finalized_utc": "2026-11-30T22:58:40.881155+00:00",
+      "evidence_role": "Current-source padding correction with the original projection regressions retained"
+    }
+  },
+  "corpus_inventory": {
+    "manifest": {
+      "path": "build/corpus-scope.json",
+      "sha256": "c3106960aa1a2c0d56e98eb22fbf7e5881313745b2feaa5b5a042314b0c45a22",
+      "bytes": 16418
+    },
+    "schema_version": 1,
+    "reviewed_utc": "2026-11-30T22:36:31.861770+00:00",
+    "original_reference_commit": "b64727aded1f6bcd60d866de425a349978522f7b",
+    "v_application_commit": "1ceb8280faafd907ea833b2780ddc5f1e09ca571",
+    "review_scope": "Read-only corpus inventory; no downloads, builds, decompiler runs or current network availability probes",
+    "original_29_entry_composition": {
+      "source_built_x86_64": 17,
+      "big_release_entries": 6,
+      "msvc_release_entries": 6
+    },
+    "covered_recipe_inventory": {
+      "small": 4,
+      "medium": 8,
+      "total": 12,
+      "recorded_hash_matches": 11,
+      "recorded_hash_mismatches": [
+        "bin/sqlite-gcc-O2-distro"
+      ],
+      "outcomes": "Inventory only; final medium outcome evidence is recorded separately"
+    },
+    "remaining_counted_entries": 17,
+    "remaining_distinct_executables": 16,
+    "duplicate_entry_groups": [
+      [
+        "big/openttd-msvc.exe",
+        "msvc/openttd-14.1/openttd.exe"
+      ]
+    ],
+    "remaining": [
+      {
+        "entry": "small/m-clang-O2",
+        "group": "source_build",
+        "upstream_expected_sha256": "9a01d5d748c3875bdba778f7ae87476654ee8c6855f4252db1fa086f07065ca2",
+        "requirement": "Zig 0.17.1 optional cross-build with existing sources, then validation",
+        "local_status": "not built; optional --zig phase was omitted",
+        "evidence": "../upstream-fast-decomp/scripts/corpus/build.sh",
+        "format": "ELF x86-64",
+        "requires_windows_or_macos_host": false
+      },
+      {
+        "entry": "small/m-pe-O2.exe",
+        "group": "source_build",
+        "upstream_expected_sha256": "667ded5dca586365b2858e5c02693951eef744acd06880ac132fae819235cb97",
+        "requirement": "Zig 0.17.1 optional cross-build with existing sources, then validation",
+        "local_status": "not built; optional --zig phase was omitted",
+        "evidence": "../upstream-fast-decomp/scripts/corpus/build.sh",
+        "format": "PE x86-64",
+        "requires_windows_or_macos_host": false
+      },
+      {
+        "entry": "bin/sqlite-clang-O2",
+        "group": "source_build",
+        "upstream_expected_sha256": "d9efff31b92b144eb1c0f56c4843e9585c684d8c98a96ea099a32457efc9ddfa",
+        "requirement": "Zig 0.17.1 optional cross-build with existing sources, then validation",
+        "local_status": "not built; optional --zig phase was omitted",
+        "evidence": "../upstream-fast-decomp/scripts/corpus/build.sh",
+        "format": "ELF x86-64",
+        "requires_windows_or_macos_host": false
+      },
+      {
+        "entry": "bin/sqlite-pe-O2.exe",
+        "group": "source_build",
+        "upstream_expected_sha256": "2528dbef3656caa63431c10284771bdd6c5a81f05c05307250cdf461f80ca937",
+        "requirement": "Zig 0.17.1 optional cross-build with existing sources, then validation",
+        "local_status": "not built; optional --zig phase was omitted",
+        "evidence": "../upstream-fast-decomp/scripts/corpus/build.sh",
+        "format": "PE x86-64",
+        "requires_windows_or_macos_host": false
+      },
+      {
+        "entry": "bin/lua-pe-O2.exe",
+        "group": "source_build",
+        "upstream_expected_sha256": "8e74a0184632fbdd0a6de5ce89b821fa2586a5a869c0f53ba24169bb3b566987",
+        "requirement": "Zig 0.17.1 optional cross-build with existing sources, then validation",
+        "local_status": "not built; optional --zig phase was omitted",
+        "evidence": "../upstream-fast-decomp/scripts/corpus/build.sh",
+        "format": "PE x86-64",
+        "requires_windows_or_macos_host": false
+      },
+      {
+        "entry": "big/godot-win64.exe",
+        "group": "big_release",
+        "upstream_expected_sha256": "b554ba80fb2ad8f1817bc21242ac8adbb9e41f806c49ad5cc73603db71fee32f",
+        "release": "Godot 4.3",
+        "requirement": "Acquire prescribed release executable, verify expected hash, then validate",
+        "local_status": "absent; big/ is empty",
+        "evidence": "../upstream-fast-decomp/docs/CONTRIBUTING.md#big-release-downloads",
+        "requires_windows_or_macos_host": false
+      },
+      {
+        "entry": "big/openttd-msvc.exe",
+        "group": "big_release",
+        "upstream_expected_sha256": "d8ef27fb59b57a4a0de4829d7a985b44e879679d886ee804acded9b95fd23434",
+        "release": "OpenTTD 14.1",
+        "requirement": "Acquire prescribed release executable, verify expected hash, then validate",
+        "local_status": "absent; big/ is empty",
+        "evidence": "../upstream-fast-decomp/docs/CONTRIBUTING.md#big-release-downloads",
+        "requires_windows_or_macos_host": false
+      },
+      {
+        "entry": "big/ninja-msvc-nortti.exe",
+        "group": "big_release",
+        "upstream_expected_sha256": "68865c3276d449d746cea5065fdec2baf755d7813e161ab04205b0907b2629b8",
+        "release": "Ninja 1.12.1",
+        "requirement": "Acquire prescribed release executable, verify expected hash, then validate",
+        "local_status": "absent; big/ is empty",
+        "evidence": "../upstream-fast-decomp/docs/CONTRIBUTING.md#big-release-downloads",
+        "requires_windows_or_macos_host": false
+      },
+      {
+        "entry": "big/node",
+        "group": "big_release",
+        "upstream_expected_sha256": null,
+        "upstream_measured_version": "24.22.2",
+        "upstream_allows_any_linux_x86_64_release": true,
+        "requirement": "Identify and hash a Linux x86-64 release input, then validate",
+        "local_status": "absent from corpus; host Node is available but has not been inventoried as a corpus input",
+        "evidence": "../upstream-fast-decomp/docs/CONTRIBUTING.md#big-release-downloads",
+        "requires_windows_or_macos_host": false
+      },
+      {
+        "entry": "big/bun",
+        "group": "big_release",
+        "upstream_expected_sha256": null,
+        "upstream_measured_version": "1.3.11",
+        "upstream_allows_any_linux_x86_64_release": true,
+        "requirement": "Identify and hash a Linux x86-64 release input, then validate",
+        "local_status": "absent from corpus and current PATH",
+        "evidence": "../upstream-fast-decomp/docs/CONTRIBUTING.md#big-release-downloads",
+        "requires_windows_or_macos_host": false
+      },
+      {
+        "entry": "big/zig",
+        "group": "big_release",
+        "upstream_expected_sha256": null,
+        "upstream_measured_version": "0.17.1",
+        "upstream_allows_any_linux_x86_64_release": true,
+        "requirement": "Identify and hash a Linux x86-64 release input, then validate",
+        "local_status": "absent from corpus and current PATH",
+        "evidence": "../upstream-fast-decomp/docs/CONTRIBUTING.md#big-release-downloads",
+        "requires_windows_or_macos_host": false
+      },
+      {
+        "entry": "msvc/openttd-14.1/openttd.exe",
+        "group": "msvc_release",
+        "upstream_expected_sha256": "d8ef27fb59b57a4a0de4829d7a985b44e879679d886ee804acded9b95fd23434",
+        "origin": [
+          "zip",
+          "https://cdn.openttd.org/openttd-releases/14.1/openttd-14.1-windows-win64.zip",
+          "openttd-14.1-windows-win64/openttd.exe"
+        ],
+        "release": "14.1",
+        "requirement": "Acquire prescribed executable and verify hash; original routine uses --no-debug",
+        "local_status": "absent; msvc/ is absent",
+        "evidence": "../upstream-fast-decomp/scripts/corpus/fetch_msvc.py",
+        "requires_windows_or_macos_host": false,
+        "pdb_or_source_required_for_29_entry_selfcheck": false
+      },
+      {
+        "entry": "msvc/openrct2-0.5.7/openrct2.exe",
+        "group": "msvc_release",
+        "upstream_expected_sha256": "b3499bdbd02efa3a317d053ef077c431460672412b93152c2a1b6ce6294a853a",
+        "origin": [
+          "zip",
+          "https://github.com/OpenRCT2/OpenRCT2/releases/download/v0.5.7/OpenRCT2-v0.5.7-windows-symbols-x64.zip",
+          "openrct2.exe"
+        ],
+        "release": "0.5.7",
+        "requirement": "Acquire prescribed executable and verify hash; original routine uses --no-debug",
+        "local_status": "absent; msvc/ is absent",
+        "evidence": "../upstream-fast-decomp/scripts/corpus/fetch_msvc.py",
+        "requires_windows_or_macos_host": false,
+        "pdb_or_source_required_for_29_entry_selfcheck": false
+      },
+      {
+        "entry": "msvc/gzdoom-4.7.1/gzdoom.exe",
+        "group": "msvc_release",
+        "upstream_expected_sha256": "da5d7958f3a320fe5c33d18c324e80b56ed0c69c7cb237108c45916f986a4a85",
+        "origin": [
+          "zip",
+          "https://github.com/ZDoom/gzdoom/releases/download/g4.7.1/gzdoom-4-7-1-Windows-64bit.zip",
+          "gzdoom.exe"
+        ],
+        "release": "4.7.1",
+        "requirement": "Acquire prescribed executable and verify hash; original routine uses --no-debug",
+        "local_status": "absent; msvc/ is absent",
+        "evidence": "../upstream-fast-decomp/scripts/corpus/fetch_msvc.py",
+        "requires_windows_or_macos_host": false,
+        "pdb_or_source_required_for_29_entry_selfcheck": false
+      },
+      {
+        "entry": "msvc/sumatrapdf-3.6.1/SumatraPDF-3.6.1-64.exe",
+        "group": "msvc_release",
+        "upstream_expected_sha256": "719f689b34f47be8ca105ce8484948474dafde0e106bab599e4a89326070c3d0",
+        "origin": [
+          "zip",
+          "https://files.sumatrapdfreader.org/software/sumatrapdf/rel/3.6.1/SumatraPDF-3.6.1-64.zip",
+          "SumatraPDF-3.6.1-64.exe"
+        ],
+        "release": "3.6.1",
+        "requirement": "Acquire prescribed executable and verify hash; original routine uses --no-debug",
+        "local_status": "absent; msvc/ is absent",
+        "evidence": "../upstream-fast-decomp/scripts/corpus/fetch_msvc.py",
+        "requires_windows_or_macos_host": false,
+        "pdb_or_source_required_for_29_entry_selfcheck": false
+      },
+      {
+        "entry": "msvc/obs-studio-33.0.3/obs64.exe",
+        "group": "msvc_release",
+        "upstream_expected_sha256": "800924d5a9300ff6f0de227cd870bbac86790af5e93899d6740928e2013a359b",
+        "origin": [
+          "zip",
+          "https://github.com/obsproject/obs-studio/releases/download/33.0.3/OBS-Studio-33.0.3-Windows-x64.zip",
+          "bin/64bit/obs64.exe"
+        ],
+        "release": "33.0.3",
+        "requirement": "Acquire prescribed executable and verify hash; original routine uses --no-debug",
+        "local_status": "absent; msvc/ is absent",
+        "evidence": "../upstream-fast-decomp/scripts/corpus/fetch_msvc.py",
+        "requires_windows_or_macos_host": false,
+        "pdb_or_source_required_for_29_entry_selfcheck": false
+      },
+      {
+        "entry": "msvc/obs-studio-33.0.3/obs-browser-page.exe",
+        "group": "msvc_release",
+        "upstream_expected_sha256": "84d17ae7eae51830f494f7e32ed145717f0651e6992c85f78058d580893bfeaf",
+        "origin": [
+          "zip",
+          "https://github.com/obsproject/obs-studio/releases/download/33.0.3/OBS-Studio-33.0.3-Windows-x64.zip",
+          "core/obs-browser/obs-browser-page.exe"
+        ],
+        "release": "33.0.3",
+        "requirement": "Acquire prescribed executable and verify hash; original routine uses --no-debug",
+        "local_status": "absent; msvc/ is absent",
+        "evidence": "../upstream-fast-decomp/scripts/corpus/fetch_msvc.py",
+        "requires_windows_or_macos_host": false,
+        "pdb_or_source_required_for_29_entry_selfcheck": false
+      }
+    ],
+    "covered_input_hashes": [
+      {
+        "entry": "small/m-gcc-O2",
+        "actual_sha256": "4ad04c7ad1084a4fc653c4d82619e0709faa41fac510e97a5c07f680061fed46",
+        "upstream_expected_sha256": "4ad04c7ad1084a4fc653c4d82619e0709faa41fac510e97a5c07f680061fed46",
+        "exact_upstream_hash": true
+      },
+      {
+        "entry": "small/m-gcc-O0",
+        "actual_sha256": "3bf85dfef1574635dfd2eeeed7457784106e9b940cdb9b2263e7abd9f6a5c3f8",
+        "upstream_expected_sha256": "3bf85dfef1574635dfd2eeeed7457784106e9b940cdb9b2263e7abd9f6a5c3f8",
+        "exact_upstream_hash": true
+      },
+      {
+        "entry": "small/m-gcc-O2-stripped",
+        "actual_sha256": "8f14a4b9ba22bdf461a7480d3c7153599c539b1d857d4c924dea32c6683ab6a6",
+        "upstream_expected_sha256": "8f14a4b9ba22bdf461a7480d3c7153599c539b1d857d4c924dea32c6683ab6a6",
+        "exact_upstream_hash": true
+      },
+      {
+        "entry": "small/cpp-gcc-O2",
+        "actual_sha256": "807af0bd20b611bb9fee949c9d3cfcdc8900d8a44d24b8f404532fc8a695ce1d",
+        "upstream_expected_sha256": "807af0bd20b611bb9fee949c9d3cfcdc8900d8a44d24b8f404532fc8a695ce1d",
+        "exact_upstream_hash": true
+      },
+      {
+        "entry": "bin/sqlite-gcc-O2",
+        "actual_sha256": "af0d49f562dd9d0dd980cb6722cd84a0ba29a3fb6c6c3f071de6afc5e00b8988",
+        "upstream_expected_sha256": "af0d49f562dd9d0dd980cb6722cd84a0ba29a3fb6c6c3f071de6afc5e00b8988",
+        "exact_upstream_hash": true
+      },
+      {
+        "entry": "bin/sqlite-gcc-O0",
+        "actual_sha256": "cfcfffd264b489cc1fb10e5e99431ae35e62b1a4c146b8f11919266799562133",
+        "upstream_expected_sha256": "cfcfffd264b489cc1fb10e5e99431ae35e62b1a4c146b8f11919266799562133",
+        "exact_upstream_hash": true
+      },
+      {
+        "entry": "bin/sqlite-gcc-O3",
+        "actual_sha256": "9860730e7ae67dd2b76519e1ef44d567c71e33c98a652c08b62e321f34deea5d",
+        "upstream_expected_sha256": "9860730e7ae67dd2b76519e1ef44d567c71e33c98a652c08b62e321f34deea5d",
+        "exact_upstream_hash": true
+      },
+      {
+        "entry": "bin/sqlite-gcc-Os",
+        "actual_sha256": "1b5474008eb0ba2a5a26b0dbc64d92da9d8108e29dcf15bb1930c995941c4d51",
+        "upstream_expected_sha256": "1b5474008eb0ba2a5a26b0dbc64d92da9d8108e29dcf15bb1930c995941c4d51",
+        "exact_upstream_hash": true
+      },
+      {
+        "entry": "bin/sqlite-gcc-O2-stripped",
+        "actual_sha256": "bb7855a0894226973f3694f8bf914a2b3c3cb6d9aa33457d97e31201afa1a094",
+        "upstream_expected_sha256": "bb7855a0894226973f3694f8bf914a2b3c3cb6d9aa33457d97e31201afa1a094",
+        "exact_upstream_hash": true
+      },
+      {
+        "entry": "bin/sqlite-gcc-O2-distro",
+        "actual_sha256": "292a8b64dc792bd887ea3966e6b5d3a4ade883f02a829ad1bcd8972deb967606",
+        "upstream_expected_sha256": "61c3c2397805391b2b18337e1443e0575dba1e49bd86f527db920630e678765b",
+        "exact_upstream_hash": false
+      },
+      {
+        "entry": "bin/lua-gcc-O2",
+        "actual_sha256": "4cba541a56a44137394a6caf43ee9b90980f087d48d3c83699756384b9ebb1ab",
+        "upstream_expected_sha256": "4cba541a56a44137394a6caf43ee9b90980f087d48d3c83699756384b9ebb1ab",
+        "exact_upstream_hash": true
+      },
+      {
+        "entry": "bin/minigzip-gcc-O2",
+        "actual_sha256": "7cc03cd75833375aa7f4be7b238eb1bb2be3a6a25a99fedbc32023f24da8e0f4",
+        "upstream_expected_sha256": "7cc03cd75833375aa7f4be7b238eb1bb2be3a6a25a99fedbc32023f24da8e0f4",
+        "exact_upstream_hash": true
+      }
+    ],
+    "excluded_from_29": [
+      "small/pdb/m-pe-O2.pdb",
+      "small/m-macho-arm64-O2",
+      "small/cpp-macho-arm64-O2",
+      "bin/pdb/sqlite-pe-O2.pdb",
+      "bin/sqlite-macho-arm64-O2",
+      "bin/pdb/lua-pe-O2.pdb",
+      "bin/lua-macho-arm64-O2"
+    ],
+    "local_prerequisites": {
+      "zig_clang_mingw_on_current_path": false,
+      "source_archives_available": [
+        "lua-5.4.7.tar.gz",
+        "sqlite-amalgamation-3540100.zip",
+        "zlib-1.3.1.tar.gz"
+      ],
+      "host_node_path": "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+      "host_node_version_verified": false,
+      "seven_zip_or_py7zr_available": false,
+      "seven_zip_scope": "Only the GZDoom PDB ground-truth archive, not its executable/no-debug selfcheck"
+    },
+    "limitations": [
+      "Missing release downloads have not been demonstrated unavailable; availability was not probed.",
+      "No Windows/macOS host or local MSVC compiler is required for static analysis of these 17 x86-64 entries.",
+      "Large-input runtime/memory, full-corpus semantics, output and performance parity remain unestablished.",
+      "OpenTTD appears twice in the original 29-entry routine with the same executable hash."
+    ],
+    "evidence": [
+      {
+        "path": "../upstream-fast-decomp/scripts/corpus/SHA256SUMS",
+        "sha256": "60506d086812a4cee143073f9c6cf702a7a89129659dfbaa4e320687ceff664a"
+      },
+      {
+        "path": "../upstream-fast-decomp/scripts/corpus/build.sh",
+        "sha256": "0ff7092d258fd88533a09061ea12f5a71f0f459f9024b4788e0371780dc3c177"
+      },
+      {
+        "path": "../upstream-fast-decomp/scripts/corpus/fetch_msvc.py",
+        "sha256": "e2ed32a2adac3d9a4c2d7fd36e92ca3238c2abb020255a39ca6b70711537ee0e"
+      },
+      {
+        "path": "../upstream-fast-decomp/scripts/selfcheck_all.sh",
+        "sha256": "10d5ccc0e7e2b4596264eaf9785bea615bb57abec8c03ebf0dd850edcf864867"
+      },
+      {
+        "path": "../upstream-fast-decomp/docs/CONTRIBUTING.md",
+        "sha256": "708afcccab8423286bf36ce2c063a7ffd4bacbe222bf380be6910dc18048f8e0"
+      },
+      {
+        "path": "../upstream-fast-decomp/docs/STATUS.md",
+        "sha256": "8e08a21ace945844a513d51ef0b7ec3b8c9e16c0d0f805b8d5951217ff07c314"
+      }
+    ],
+    "inventory_only_not_application_validation": true,
+    "selected_input_hashes_rechecked_for_commit": "a92a82817d5f1bf4e30885f3ecc4b0fa6ca6b47f"
+  },
+  "coverage_accounting": {
+    "unique_small_input_variants": 4,
+    "unique_selected_medium_inputs": 8,
+    "independent_function_comparisons_per_workload": 480672,
+    "application_configurations_rerunning_same_workload": 2,
+    "historical_runs_added_to_coverage": false
+  },
+  "limitations": [
+    "This record accounts for repository gates and 12 selected GCC corpus variants: four small and eight medium. The original 29-entry inventory has 17 unperformed entries representing 16 additional distinct executables; acquisition and validation gaps are not established download or host blockers.",
+    "Each oracle workload performs 480672 source/emitted-C function comparisons. Input cases repeat across source/emitted optimization configurations, and both application builds repeat the same workload; these repeats do not create additional unique input coverage.",
+    "IR matched samples, skipped samples, structural verification, and independent source/emitted-C comparisons are different evidence categories and are not added together.",
+    "The original Rust 1084 reported passes include 39 corpus-dependent early returns; its 44 ptrace-blocked failures and 11 ignored tests remain failures and unexecuted checks.",
+    "Lua x87 arithmetic remains unsupported in both implementations. A qualification of matching instruction sites and tested effects never changes its raw strict passed:false result.",
+    "Unavailable metrics remain null. A timeout, empty log, or absence of diagnostics is not evidence of successful completion or zero failures.",
+    "The local distro SQLite input differs from the catalogued upstream hash, although both implementations were tested on the same local bytes.",
+    "Historical and repeated runs are retained separately and do not enlarge the selected input coverage.",
+    "The exact assignment probe uses the raw function pipeline; it is not a full production selfcheck or concrete execution oracle.",
+    "The assignment guard remains 128 MiB per matrix, not an aggregate process-memory limit; incoming, outgoing, generated and auxiliary allocations are separate.",
+    "V retains 64-bit vector lanes and whole-program resident refresh. Unsupported instruction effects do not imply concrete arithmetic support.",
+    "The ARM64 Mach-O fixture covers metadata, not ARM64 execution. V does not mirror Import.defined_at; no decompiler consumer was found in the pinned original, and complete metadata API/schema parity is not claimed.",
+    "Ownership uses the actual compiler flag with the default GC; it does not establish leak-free gc-none behavior.",
+    "Universal semantic equivalence, complete output-byte equality, performance parity, and platform-host parity are not established. Timings are validation observations, not controlled cross-language benchmarks.",
+    "This local record makes no claim about remote CI success or publication."
+  ],
+  "generator": {
+    "path": "build/make_validation_record.py",
+    "sha256": "7d49dfab0c8cde20a26b7cf433ac99efc76f8bce39eeec01157b2ca0b2616667",
+    "bytes": 42154
+  }
+}

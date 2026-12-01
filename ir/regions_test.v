@@ -180,3 +180,82 @@ fn test_region_switch_ladder_grouping_and_execution() {
 		assert before.return_value == after.return_value
 	}
 }
+
+// fd-structure/tests/shapes.rs::switch_in_loop_continue_and_break, with a
+// third comparison for this port's switch ladder and finite execution paths.
+fn region_switch_loop_fixture() Function {
+	mut f := new_function('switch_continue', 0x1000, .sysv)
+	for block in 0 .. 11 { f.add_block(0x1000 + u64(block * 16)) }
+	zero := f.append(0, Inst{ op: .constant, imm: 0 })
+	for reg in [1, 2] { f.append(0, Inst{ op: .set_reg, reg: reg, a: zero }) }
+	selector := f.append(0, Inst{ op: .get_reg, reg: 7 })
+	f.set_term(0, Term{ kind: .jump, target: 1 })
+	counter := f.append(1, Inst{ op: .get_reg, reg: 1 })
+	one := f.append(1, Inst{ op: .constant, imm: 1 })
+	next := f.append(1, Inst{ op: .add, a: counter, b: one })
+	f.append(1, Inst{ op: .set_reg, reg: 1, a: next })
+	limit := f.append(1, Inst{ op: .constant, imm: 4 })
+	condition := f.append(1, Inst{ op: .ult, bits: 1, a: next, b: limit })
+	f.set_term(1, Term{ kind: .branch, cond: condition, target: 2, other: 10 })
+	for block in 2 .. 5 {
+		value := f.append(block, Inst{ op: .constant, imm: u64(block - 1) })
+		test := f.append(block, Inst{ op: .eq, bits: 1, a: selector, b: value })
+		f.set_term(block, Term{
+			kind:   .branch
+			cond:   test
+			target: block + 3
+			other:  if block < 4 {
+				block + 1
+			} else {
+				8
+			}
+		})
+	}
+	for position, amount in [u64(1), 10, 100, 1000, 10000] {
+		block := position + 5
+		old := f.append(block, Inst{ op: .get_reg, reg: 2 })
+		step := f.append(block, Inst{ op: .constant, imm: amount })
+		sum := f.append(block, Inst{ op: .add, a: old, b: step })
+		f.append(block, Inst{ op: .set_reg, reg: 2, a: sum })
+		f.set_term(block, Term{ kind: .jump, target: if block in [5, 9] { 1 } else { 9 } })
+	}
+	result := f.append(10, Inst{ op: .get_reg, reg: 2 })
+	f.set_term(10, Term{ kind: .ret, value: result })
+	return f
+}
+
+fn test_switch_continue_targets_nearest_loop_without_a_label() {
+	f := region_switch_loop_fixture()
+	tree := regions(&f)!
+	assert tree.metrics().loops == 1 && tree.metrics().switches == 1
+	assert tree.transfers[5 * 2].kind == .continue_node
+	assert !tree.labels[1]
+	verify_regions(&f, &tree)!
+	ast := lower_plain_ast(&f)!
+	text := emit_ast(&ast, &Presentation{})
+	assert text.contains('switch (') && text.contains('continue;')
+	memory := map[u64]u8{}
+	for input, expected in [u64(33000), 3, 30030, 30300, 33000] {
+		mut registers := []u64{len: register_count}
+		registers[7] = u64(input)
+		before := evaluate(&f, &registers, &memory, 1000)!
+		after := evaluate_ast(&ast, &registers, &memory, 1000)!
+		assert before.return_value == expected
+		assert after.return_value == before.return_value
+		assert after.registers == before.registers
+	}
+}
+
+fn test_continue_across_an_inner_loop_still_requires_a_label() {
+	f := region_fixture('jump 1\nif 2 7\nif 3 5\nif 1 4\njump 2\njump 6\njump 1\nret')
+	mut tree := regions(&f)!
+	assert tree.metrics().loops == 2
+	assert tree.transfers[3 * 2].kind == .continue_node
+	assert tree.labels[1]
+	tree.labels[1] = false
+	if _ := verify_regions(&f, &tree) {
+		assert false, 'outer-loop continue without its label was accepted'
+	} else {
+		assert err.msg() == 'missing label for block 1'
+	}
+}

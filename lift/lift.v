@@ -109,7 +109,14 @@ pub fn function(img &image.Image, program &discover.Program, graph &discover.Fun
 						dispatch = fallback
 					}
 				}
-				f.set_term(dispatch, ir.Term{ kind: .indirect_jump, value: value, address: last.address })
+				// Discovery proves exhaustive selectors only for immutable tables.
+				// Preserve that proof instead of inventing an unknown continuation,
+				// which otherwise hides valid parameter and return-value facts.
+				if value >= 0 && complete_table_dispatch(img, graph, block, last.address, &blocks) {
+					f.set_term(dispatch, ir.Term{ kind: .unreachable, address: last.address })
+				} else {
+					f.set_term(dispatch, ir.Term{ kind: .indirect_jump, value: value, address: last.address })
+				}
 			}
 			.trap {
 				f.set_term(current, ir.Term{ kind: .trap, address: last.address, note: f.add_note(last.text.clone()) })
@@ -129,6 +136,46 @@ pub fn function(img &image.Image, program &discover.Program, graph &discover.Fun
 		f.set_term(block, ir.Term{ kind: .tail_call, target_address: target, site: site, address: target })
 	}
 	return f
+}
+
+fn complete_table_dispatch(img &image.Image, graph &discover.Function, block &discover.Block, jump u64, blocks &map[u64]int) bool {
+	if block.table < 0 || block.table >= graph.tables.len || block.dangling || block.unknown_flow {
+		return false
+	}
+	table := &graph.tables[block.table]
+	if !table.bound_proven || table.jump != jump || table.targets.len == 0 || table.targets.len != block.edges.len || table.extents.len == 0 {
+		return false
+	}
+	for index, target in table.targets {
+		if target !in blocks || block.edges[index].kind != 'table' || block.edges[index].target != target {
+			return false
+		}
+	}
+	for extent in table.extents {
+		if extent.end <= extent.start { return false }
+		mut address := extent.start
+		for address < extent.end {
+			mapping := img.mapping_at(address) or { return false }
+			if !mapping.readable || (mapping.writable && !mapping.relro) { return false }
+			span := img.file_span(address) or { return false }
+			if span.size <= 0 { return false }
+			remaining := extent.end - address
+			address += if remaining < u64(span.size) { remaining } else { u64(span.size) }
+		}
+		// Imports and resolver-backed slots are runtime data even in RELRO.
+		low := if extent.start >= 7 { extent.start - 7 } else { u64(0) }
+		for imported in img.imports {
+			if imported.slot != 0 && imported.slot >= low && imported.slot < extent.end {
+				return false
+			}
+		}
+		for pointer in img.pointers {
+			if pointer.ifunc && pointer.slot >= low && pointer.slot < extent.end {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 fn synthetic_block(mut f ir.Function) int {
@@ -535,13 +582,91 @@ fn lift_instruction(mut f ir.Function, block int, ins &x86.Instruction) bool {
 	return false
 }
 
+// Match fd-x86::cx::writes_whole_root. A partial opaque write depends on the
+// preserved part of its root, including XMM writes and sub-32-bit GPR writes.
+fn unknown_writes_whole_root(reg x86.Register) bool {
+	r := int(reg)
+	return (reg.is_gpr() && reg.width() in [32, 64])
+		|| (r >= int(x86.Register.ymm0) && r <= int(x86.Register.ymm31))
+		|| (r >= int(x86.Register.zmm0) && r <= int(x86.Register.zmm31))
+		|| (r >= int(x86.Register.mm0) && r <= int(x86.Register.mm7))
+		|| (r >= int(x86.Register.k0) && r <= int(x86.Register.k7))
+}
+
+fn unknown_saved_state() x86.RegSet {
+	mut state := x86.RegSet{}
+	for root in x86.root_xmm0 .. x86.root_mxcsr + 1 { state.insert(root) }
+	for root in x86.root_fpr0 .. x86.root_avx512 + 1 { state.insert(root) }
+	return state
+}
+
 fn unknown(mut f ir.Function, block int, ins &x86.Instruction) {
-	site := f.add_effect(ir.EffectSite{ name: 'unlifted ${ins.text}', reads: expand_vector_roots(ins.read_regs.roots()), writes: expand_vector_roots(ins.write_regs.roots()), reads_memory: ins.reads_memory, writes_memory: ins.writes_memory })
+	mut reads := ins.read_regs
+	mut writes := ins.write_regs
+	// fd-x86 bounds every opaque memory write as a read/write effect.
+	mut reads_memory := ins.reads_memory || ins.writes_memory
+	mut writes_memory := ins.writes_memory
+	for operand in ins.operands {
+		if operand.kind == .reg && operand.write && !unknown_writes_whole_root(operand.reg) {
+			reads.add_register(operand.reg)
+		}
+	}
+	// Decoder operand lists omit these implicit machine-state effects. Keep
+	// the same conservative supplements as fd-x86::cx::special_state.
+	match ins.mnemonic {
+		'syscall', 'sysenter', 'int', 'int1', 'into' {
+			for root in [x86.root_rax, x86.root_rdi, x86.root_rsi, x86.root_rdx, 10, 8, 9,
+				x86.root_rsp] {
+				reads.insert(root)
+			}
+			for root in [x86.root_rax, x86.root_rcx, 11] { writes.insert(root) }
+			reads_memory = true
+			writes_memory = true
+		}
+		'fxsave', 'fxsave64', 'xsave', 'xsave64', 'xsavec', 'xsavec64', 'xsaveopt', 'xsaveopt64',
+		'xsaves', 'xsaves64' {
+			reads = reads.union(unknown_saved_state())
+			reads_memory = true
+			writes_memory = true
+		}
+		'fxrstor', 'fxrstor64', 'xrstor', 'xrstor64', 'xrstors', 'xrstors64' {
+			writes = writes.union(unknown_saved_state())
+			reads_memory = true
+		}
+		'ldmxcsr', 'vldmxcsr' {
+			writes.insert(x86.root_mxcsr)
+			reads_memory = true
+		}
+		'emms', 'femms' {
+			writes.insert(x86.root_fpsw)
+			writes.insert(x86.root_fptw)
+		}
+		else {
+			if ins.x87 {
+				// The stack top is not tracked, so an opaque x87 operation may
+				// touch every physical data register and control/status/tag word.
+				for root in x86.root_fpr0 .. x86.root_fptw + 1 {
+					reads.insert(root)
+					writes.insert(root)
+				}
+			} else {
+				for operand in ins.operands {
+					if operand.kind == .reg && operand.visible && int(operand.reg) >= int(x86.Register.mm0) && int(operand.reg) <= int(x86.Register.mm7) {
+						writes.insert(x86.root_fpsw)
+						writes.insert(x86.root_fptw)
+						break
+					}
+				}
+			}
+		}
+	}
+	site := f.add_effect(ir.EffectSite{ name: 'unlifted ${ins.text}', reads: expand_vector_roots(reads.roots()), writes: expand_vector_roots(writes.roots()), reads_memory: reads_memory, writes_memory: writes_memory })
 	f.append(block, ir.Inst{ op: .unknown, bits: 0, imm: u64(site), address: ins.address })
 }
 
 fn callee_name(program &discover.Program, img &image.Image, target u64, slot u64) string {
-	for f in program.functions {
+	for index in 0 .. program.functions.len {
+		f := &program.functions[index]
 		if f.address == target {
 			return if f.c_name.len > 0 { f.c_name.clone() } else { discover.identifier(&f.name) }
 		}

@@ -317,6 +317,10 @@ pub fn (s &Session) decompile_using(index int, prepared &Prepared) !Result {
 }
 
 fn (s &Session) decompile_prepared(index int, prepared &Prepared, headers bool) !Result {
+	if index < 0 || index >= s.program.functions.len { return error('function index out of range') }
+	if index >= prepared.schedule.unit_of.len || prepared.schedule.unit_of[index] < 0 {
+		return error('function is not included in prepared analysis')
+	}
 	analyzed := s.analyze_function(index, prepared, true, s.verify_runs > 0)!
 	f := &analyzed.function
 	verification := analyzed.verification.clone()

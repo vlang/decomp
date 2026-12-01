@@ -238,6 +238,7 @@ fn lift_double_shift(mut f ir.Function, block int, ins &x86.Instruction) bool {
 	address := ins.address
 	a := read_operand(mut f, block, dst, bits, address)
 	b := read_operand(mut f, block, &ins.operands[1], bits, address)
+	if zero_immediate_shift(mut f, block, ins, 2, a) { return true }
 	raw := read_operand(mut f, block, &ins.operands[2], bits, address)
 	mask := constant(mut f, block, if bits == 64 { u64(63) } else { u64(31) }, bits, address)
 	count := binary(mut f, block, .band, raw, mask, bits, address)
@@ -292,6 +293,7 @@ fn lift_carry_rotate(mut f ir.Function, block int, ins &x86.Instruction) bool {
 	if bits !in [8, 16, 32, 64] { return false }
 	address := ins.address
 	a := read_operand(mut f, block, dst, bits, address)
+	if zero_immediate_shift(mut f, block, ins, 1, a) { return true }
 	raw := read_operand(mut f, block, &ins.operands[1], bits, address)
 	mask := constant(mut f, block, if bits == 64 { u64(63) } else { u64(31) }, bits, address)
 	masked_count := binary(mut f, block, .band, raw, mask, bits, address)

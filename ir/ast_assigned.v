@@ -100,22 +100,44 @@ pub fn check_assigned(ast &AstProgram, unreachable_reads bool) ! {
 			}
 		}
 	}
-	count := ast.function.insts.len + ast.function.local_bits.len
-	words := (count + 63) / 64
-	if words == 0 { return }
+	value_count := ast.function.insts.len + ast.function.local_bits.len
+	// The instruction arena keeps stable IDs after optimization removes values.
+	// Only values read by checked statements need a dataflow column. Projection
+	// onto these columns preserves intersection and union with generated values.
+	mut columns := map[int]int{}
+	for b, block in blocks {
+		if !reachable[b] && !unreachable_reads { continue }
+		for pc in block.start .. block.end {
+			for value in assigned_reads(ast, ast.statements[pc]) {
+				if value >= 0 && value < value_count && value !in columns {
+					columns[value] = columns.len
+				}
+			}
+		}
+	}
+	words := (columns.len + 63) / 64
+	// Even an empty domain must reach the ordered read checks below: an invalid
+	// read has no column, and must still be rejected at its original statement.
 	if u64(words) * u64(blocks.len) > 16777216 {
 		return error('assigned: statement dataflow exceeds 128 MiB bound')
 	}
-	mut incoming := [][]u64{len: blocks.len, init: []u64{len: words, init: ~u64(0)}}
+	mut top := []u64{len: words, init: ~u64(0)}
+	last_bits := columns.len % 64
+	if words > 0 && last_bits != 0 {
+		top[words - 1] = (u64(1) << last_bits) - 1
+	}
+	// Padding is outside the assignment domain. Keeping it clear prevents
+	// nonsemantic bits from propagating through the graph and delaying settling.
+	mut incoming := [][]u64{len: blocks.len, init: top.clone()}
 	mut outgoing := incoming.clone()
 	mut generated := [][]u64{len: blocks.len, init: []u64{len: words}}
 	mut anywhere := []u64{len: words}
 	for b, block in blocks {
 		for pc in block.start .. block.end {
 			defined := assigned_def(ast, ast.statements[pc])
-			if defined >= 0 && defined < count {
-				generated[b][defined / 64] |= u64(1) << (defined % 64)
-				anywhere[defined / 64] |= u64(1) << (defined % 64)
+			if column := columns[defined] {
+				generated[b][column / 64] |= u64(1) << (column % 64)
+				anywhere[column / 64] |= u64(1) << (column % 64)
 			}
 		}
 	}
@@ -124,7 +146,7 @@ pub fn check_assigned(ast &AstProgram, unreachable_reads bool) ! {
 		mut changed := false
 		for b, block in blocks {
 			if !reachable[b] { continue }
-			mut state := []u64{len: words, init: if b == 0 { u64(0) } else { ~u64(0) }}
+			mut state := if b == 0 { []u64{len: words} } else { top.clone() }
 			for previous in block.previous {
 				if !reachable[previous] { continue }
 				for word in 0 .. words { state[word] &= outgoing[previous][word] }
@@ -151,12 +173,15 @@ pub fn check_assigned(ast &AstProgram, unreachable_reads bool) ! {
 		for pc in block.start .. block.end {
 			statement := ast.statements[pc]
 			for value in assigned_reads(ast, statement) {
-				if value < 0 || value >= count || state[value / 64] & (u64(1) << (value % 64)) == 0 {
+				column := columns[value] or { -1 }
+				if value < 0 || value >= value_count || column < 0 || state[column / 64] & (u64(1) << (column % 64)) == 0 {
 					return error('assigned: value ${value} read before assignment at statement ${pc}')
 				}
 			}
 			defined := assigned_def(ast, statement)
-			if defined >= 0 && defined < count { state[defined / 64] |= u64(1) << (defined % 64) }
+			if column := columns[defined] {
+				state[column / 64] |= u64(1) << (column % 64)
+			}
 		}
 	}
 }

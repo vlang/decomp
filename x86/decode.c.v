@@ -173,6 +173,7 @@ fn from_raw(raw &C.fd_x86_instruction, address u64) Instruction {
 		flags_undefined:     raw.flags_undefined
 		reads_memory:        reads_memory
 		writes_memory:       writes_memory
+		x87:                 raw.category == 6
 		operand_width:       raw.operand_width
 		address_width:       raw.address_width
 		rep:                 raw.rep != 0

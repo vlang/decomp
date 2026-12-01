@@ -316,9 +316,17 @@ fn run(a &Args) ! {
 		}
 		'bench', 'selfcheck' {
 			timer.restart()
+			all := []int{len: s.program.functions.len, init: index}
+			mut preparation_error := ''
+			prepared := s.prepare(&all) or {
+				preparation_error = err.msg()
+				pipeline.Prepared{}
+			}
 			mut failures := 0
 			mut unknown := 0
-			mut bytes := 0
+			// Count the whole-program declarations once, as export does for types.h.
+			// Batch output omits them to avoid allocating a copy for every function.
+			mut bytes := prepared.declarations.text.len
 			mut matched := 0
 			mut skipped := 0
 			mut reasons := []string{}
@@ -329,7 +337,11 @@ fn run(a &Args) ! {
 					s.program.functions.len
 				}
 				indices := []int{len: end - start, init: start + index}
-				results := s.decompile_many(&indices, jobs)
+				results := if preparation_error.len > 0 {
+					[]pipeline.Outcome{len: indices.len, init: pipeline.Outcome{ index: indices[index], error: preparation_error.clone() }}
+				} else {
+					s.decompile_many_prepared(&indices, jobs, &prepared, false)
+				}
 				for outcome in results {
 					if outcome.error.len > 0 {
 						eprintln('0x${s.program.functions[outcome.index].address:x}: ${outcome.error}')

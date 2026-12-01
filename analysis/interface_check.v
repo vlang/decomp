@@ -88,7 +88,31 @@ fn forward_bits(f &ir.Function, id int, masks &[]u64) u64 {
 	return out & ir.width_mask(i.bits)
 }
 
-fn first_observable_read(f &ir.Function, ctx &InterfaceContext, contract &FunctionContract, entry int, bits u64) int {
+fn returned_bits_are_observable(f &ir.Function, cfg &ir.Cfg, masks &[]u64, value int, reg int) bool {
+	if taint_at(masks, value) == 0 { return false }
+	mut pending := [value]
+	mut seen := []bool{len: f.insts.len}
+	for pending.len > 0 {
+		id := resolved(f, pending.pop())
+		if id < 0 || seen[id] { continue }
+		seen[id] = true
+		i := f.insts[id]
+		// A path that returns a register's own unchanged entry value preserves
+		// it, even when another path defines a result and the values join in a
+		// phi. Computed arms must still be checked for every tainted bit.
+		if i.op == .entry_reg && i.reg == reg { continue }
+		if i.op == .phi {
+			for input in f.phis[int(i.imm)].inputs {
+				if cfg.rank[input.pred] >= 0 { pending << input.value }
+			}
+		} else if taint_at(masks, id) != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+fn first_observable_read(f &ir.Function, cfg &ir.Cfg, ctx &InterfaceContext, contract &FunctionContract, entry int, bits u64) int {
 	mut masks := []u64{len: f.insts.len}
 	masks[entry] = bits
 	mut changed := true
@@ -140,17 +164,26 @@ fn first_observable_read(f &ir.Function, ctx &InterfaceContext, contract &Functi
 				if value < 0 || (reg != ir.stack_register(f.abi) && !contract.writes.contains(reg)) {
 					continue
 				}
-				if entry_copy(f, value) == reg { continue }
-				if taint_at(&masks, value) != 0 { return -block - 2 }
+				if returned_bits_are_observable(f, cfg, &masks, value, reg) { return -block - 2 }
 			}
 		} else if t.kind == .tail_call {
 			reads, preserves, _ := tail_sets(f, ctx, block)
+			callee := callee_view(ctx, t.address, t.target_address)
 			for reg, value in b.register_out {
-				if !reads.contains(reg) && !(preserves.contains(reg) && contract.writes.contains(reg)) {
-					continue
+				// A tail argument observes the same width as an ordinary call.
+				// A separately returned register still exposes its full value.
+				read_mask := if reg == ir.stack_register(f.abi) {
+					~u64(0)
+				} else if reads.contains(reg) {
+					ir.width_mask(callee_read_bits(f, ctx, callee, reg))
+				} else {
+					u64(0)
 				}
-				if !reads.contains(reg) && entry_copy(f, value) == reg { continue }
-				if taint_at(&masks, value) != 0 { return -block - 2 }
+				if taint_at(&masks, value) & read_mask != 0 { return -block - 2 }
+				returned := (preserves.contains(reg) || callee.opaque) && contract.writes.contains(reg)
+				if returned && returned_bits_are_observable(f, cfg, &masks, value, reg) {
+					return -block - 2
+				}
 			}
 		} else if t.kind in [.indirect_jump, .invalid] {
 			for value in b.register_out { if taint_at(&masks, value) != 0 { return -block - 2 } }
@@ -164,6 +197,7 @@ fn first_observable_read(f &ir.Function, ctx &InterfaceContext, contract &Functi
 // contract, not proof that a presentation guess is true or false.
 pub fn check_contract(f &ir.Function, ctx &InterfaceContext, frame &FrameInfo, contract &FunctionContract) ! {
 	if !contract.known { return }
+	cfg := ir.control_flow(f)
 	for id, i in f.insts {
 		if i.op != .entry_reg || i.reg == ir.stack_register(f.abi) || ir.is_flag_register(i.reg) {
 			continue
@@ -174,7 +208,7 @@ pub fn check_contract(f &ir.Function, ctx &InterfaceContext, frame &FrameInfo, c
 			~u64(0)
 		}
 		if bits == 0 { continue }
-		at := first_observable_read(f, ctx, contract, id, bits & ir.width_mask(i.bits))
+		at := first_observable_read(f, &cfg, ctx, contract, id, bits & ir.width_mask(i.bits))
 		if at != -1 {
 			return error('entry ${ir.register_name(i.reg)} has an observable use beyond the contract read set/width at ${at}')
 		}

@@ -29,6 +29,21 @@ export and resident decompilation. Source-line counts do not establish parity.
 | `fd-cli` | `cmd/decomp` | Documented commands, libsig tools, projects, resident state/generations/change reports and MCP read tools |
 | `fd-testkit` | Module tests, `tests`, `lift/testdata` | Effect traces, generated CFGs, stage checks, native CPU oracles, independent ASTs, emitted-C and CLI integration |
 
+## Architecture scope
+
+The current V implementation supports x86-64 and little-endian ARM64 (A64)
+images in ELF64, PE64 and Mach-O formats. ARM64 is an extension beyond the
+pinned x86-64 Rust reference: its native V decoder in `arm64`, lifters in
+`lift/arm64*.v`, and architecture-specific discovery feed the shared SSA,
+analysis, statement AST, export, project and service workflows. ABI selection
+uses AAPCS64 for ELF, Apple ARM64 for Mach-O and Windows ARM64 for PE.
+
+The original Rust corpus remains evidence about x86-64 translation. Separate
+ARM64 decoder, IR, ABI, image, project and CLI checks cover the added target;
+the instruction boundary and host-specific native CPU oracle are described in
+[SUPPORTED_INSTRUCTIONS.md](../SUPPORTED_INSTRUCTIONS.md#arm64-aarch64) and
+[PARITY.md](PARITY.md).
+
 ## Evidence boundaries
 
 Machine facts, library identities, likely names and project assertions have
@@ -40,20 +55,26 @@ effects. Runtime helper assumptions retain likely evidence.
 Frames track entry-relative values, alignment, dynamic frames, escapes, liveness,
 callee effects and canaries. Promotion handles scalar slots up to 64 bits;
 wide/overlapping slots remain memory. Typed accesses preserve widths and bits.
-Candidate jump tables check actual targets and retain an unresolved fallback.
+Candidate jump tables check actual targets. Heuristic or incomplete tables
+retain an unresolved fallback; proven immutable tables with exhaustive
+successors use an unreachable default, matching upstream's switch lifting.
 Irreducible flow retains transfers; unresolved calls retain conservative effects.
 Likely argument hiding is withdrawn when it would discard computations.
 
 The AST has an independent executable tape, assignment checks and effect traces.
+Assignment dataflow uses dense columns for values read by checked statements,
+so eliminated stable instruction IDs do not inflate its matrices. The
+intersection/union equations, ordered read checks and matrix bound are retained.
 Emitted-C tests separately exercise fields, floating bits, signed boundaries,
 loops, class layouts and result pairs. They do not prove arbitrary output is a
 complete recompilable translation unit.
 
 ## Remaining differences
 
-* **Decoder and representation:** Zydis replaces iced-x86. V arenas and scalar
-  lane IDs change IR dumps, names and some diagnostics. Instruction fingerprints
-  use Zydis vocabulary. Scalar IR values are limited to 64 bits; upstream has
+* **Decoder and representation:** Zydis replaces iced-x86 for x86-64; ARM64 uses
+  a native V decoder. V arenas and scalar lane IDs change IR dumps, names and
+  some diagnostics. The x86 instruction fingerprints use Zydis vocabulary.
+  Scalar IR values are limited to 64 bits; upstream has
   first-class values up to 512 bits. Vector semantics use scalar lanes, so wide
   simplifications operate on a different representation. Output byte
   compatibility is not claimed.
@@ -63,18 +84,28 @@ complete recompilable translation unit.
   sparse maps over 64-bit addresses and sequential internal worklists. Import
   and global names are cached per preparation and return owned strings, rather
   than using the source packed-name arena and allocation-free lookup contract.
-  Export parallelism is retained; no relative performance has been measured.
+  Export parallelism is retained. Bench/selfcheck reuse one preparation across
+  bounded output batches; profiling found substantial repeated work in the
+  former per-batch preparation. A substantial performance gap remains on the
+  measured medium input, so performance parity is not claimed.
 * **Instruction boundary:** unsupported x87/MMX/EVEX-AVX512/XOP and other forms
   remain explicit unknowns; some AES and reciprocal operations are opaque
-  intrinsics. Exact forms, FP assumptions and CPU skips are documented in
-  `SUPPORTED_INSTRUCTIONS.md`. REP zero-count address-size behavior retains
-  the source CPU premise, with known host differences reported by tests.
+  intrinsics. ARM64 pointer authentication, SVE/SME, exclusive/LSE atomics,
+  FP16/FP128 arithmetic and unlisted NEON/system forms also remain explicit
+  unknowns. Exact forms, FP assumptions and CPU skips are documented in
+  [SUPPORTED_INSTRUCTIONS.md](../SUPPORTED_INSTRUCTIONS.md). REP zero-count
+  address-size behavior retains the source CPU premise, with known host
+  differences reported by tests.
 * **Execution model:** static code, the platform ABI and sequential memory are
-  assumed. LOCK modeling is not a concurrent-memory model. FP modeling uses the
-  default control environment, without arbitrary exception delivery or rounding
-  state. ARM64 Mach-O metadata can be read, but lifting is x86-64 only.
+  assumed. x86 LOCK operations and ARM64 ordered barriers do not simulate a
+  concurrent-memory model. FP modeling uses the default control environment,
+  without arbitrary exception delivery or rounding state.
 * **Debug data:** readers recover supported ranges, names, types and signatures;
   they are not complete DWARF location-expression interpreters or source debuggers.
+* **Image metadata:** the original Mach-O fixture checks import slots, stubs and
+  function classification. V does not mirror the original `Import.defined_at`
+  field. No decompiler consumer was found in the pinned original, but complete
+  metadata API/schema compatibility is not claimed.
 * **Project compatibility:** native metadata additionally binds SHA-256. The
   quick hash matches upstream, but arbitrary upstream project/fingerprint
   migrations are not guaranteed compatible. Project constant expressions use
@@ -84,18 +115,30 @@ complete recompilable translation unit.
   generations. Refresh reanalyzes/renders the whole program; dependency-driven
   incremental recomputation and its performance have not been reproduced.
 * **Validation scope:** native instruction, scalar rewrite, generated graph,
-  parser grammar, emitted-C and CLI regressions are included. The upstream
-  29-binary corpus is not available here and has not been run. No full corpus
-  or performance parity is claimed.
+  parser grammar, emitted-C and CLI regressions are included. Four original
+  small-corpus variants and a committed upstream Mach-O fixture have repeatable
+  parity checks; see [PARITY.md](PARITY.md). The recorded `a92a828` run predates
+  ARM64 integration: it passed 83 native suites and four CLI suites and completed
+  eight medium x86-64 inputs with zero verification failures. Those medium
+  results comprise seven strict passes and Lua with 23 explicitly qualified x87
+  unknowns shared with the original. This historical record does not validate
+  the combined ARM64 integration or an ARM64 host. See
+  [VALIDATION.md](VALIDATION.md) and [the result record](validation-record.json)
+  for exact source/input identities, skipped samples and original-test limits.
+  Seventeen entries in the original 29-entry corpus remain unperformed; they
+  represent 16 additional distinct executables. No full corpus or performance
+  parity is claimed.
 * **Runtime:** ownership checking and the default GC are the supported setup;
-  there is no `-gc none` guarantee. The tested host is Linux x86-64. Reading
+  there is no `-gc none` guarantee. CI is configured for Linux x86-64 and ARM64
+  hosts; the historical validation record above covers Linux x86-64. Reading
   PE/Mach-O is distinct from validating Windows/macOS host builds.
 
 ## Checks
 
 `make check` runs ownership checking and formatter verification. `make test`
 compiles each V test separately with `-ownership`, rejects allocator diagnostics
-even on exit 0, and runs three CLI integration suites. Individual compilation
+even on exit 0, and runs five CLI integration suites, including the cross-host
+ARM64 fixture and the original x86-64 source oracle. Individual compilation
 avoids reliance on a V test-driver build that may itself lack ownership support.
 A deliberately invalid fixture must fail with a use-after-move diagnostic.
 

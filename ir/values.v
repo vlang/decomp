@@ -103,7 +103,7 @@ pub fn (f &Function) value_uses() [][]int {
 		}
 	}
 	for bid, block in f.blocks {
-		if block.term.kind == .tail_call {
+		if block.term.kind in [.ret, .tail_call] {
 			for value in block.register_out { if value >= 0 { users[value] << -bid - 1 } }
 		}
 		if block.term.kind == .tail_call && block.term.site >= 0 {

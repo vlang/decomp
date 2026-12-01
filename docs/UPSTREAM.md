@@ -18,6 +18,14 @@ Rust/MSVC grammar compatibility fixtures retain their dependencies' MIT notices
 under `thirdparty/licenses`. The V
 module map and substantive differences are documented in `PORTING.md`.
 
+The unchanged original `scripts/corpus/m.c` and `cpp.cpp` are retained under
+`tests/upstream` for reproducible corpus and independent emitted-C checks.
+The original ARM64 Mach-O loader fixture and its C source are retained under
+`image/testdata`; it is read as metadata and never executed. Both directories
+document their pinned provenance and hashes. Additional regression cases port
+the original floating-point NaN rules, zero-count shift effects, exhaustive
+switch lifting and Mach-O import/stub relationships.
+
 The decoder dependency is Zydis 4.1.1 at
 `a2278f1d254e492f6a6b39f6cb5d1f5d515659dc`, with Zycore at
 `0b2432ced0884fd152b471d97ecf0258ff4d859f`. The generated amalgamation and a small

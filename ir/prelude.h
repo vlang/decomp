@@ -211,9 +211,24 @@ static inline float fd_float32(uint64_t raw) { uint32_t bits = (uint32_t)raw; fl
 static inline double fd_float64(uint64_t raw) { double f; memcpy(&f, &raw, sizeof(f)); return f; }
 static inline uint64_t fd_bits32(float f) { uint32_t raw; memcpy(&raw, &f, sizeof(raw)); return raw; }
 static inline uint64_t fd_bits64(double f) { uint64_t raw; memcpy(&raw, &f, sizeof(raw)); return raw; }
+static inline int fd_is_nan_bits(uint64_t value, unsigned bits) {
+    const uint64_t exponent = bits == 32 ? UINT64_C(0x7f800000) : UINT64_C(0x7ff0000000000000);
+    const uint64_t fraction = bits == 32 ? UINT64_C(0x007fffff) : UINT64_C(0x000fffffffffffff);
+    return (value & exponent) == exponent && (value & fraction) != 0;
+}
+static inline uint64_t fd_quiet_nan(uint64_t value, unsigned bits) {
+    return (value | (bits == 32 ? UINT64_C(0x00400000) : UINT64_C(0x0008000000000000))) & __width_mask(bits);
+}
+static inline uint64_t fd_float_result(uint64_t value, unsigned bits) {
+    if (!fd_is_nan_bits(value, bits)) return value;
+    return bits == 32 ? UINT64_C(0xffc00000) : UINT64_C(0xfff8000000000000);
+}
 #define FD_FLOAT_ARITH(name, op) \
 static inline uint64_t name(uint64_t a, uint64_t b, unsigned bits) { \
-    return bits == 32 ? fd_bits32(fd_float32(a) op fd_float32(b)) : fd_bits64(fd_float64(a) op fd_float64(b)); \
+    if (fd_is_nan_bits(a, bits)) return fd_quiet_nan(a, bits); \
+    if (fd_is_nan_bits(b, bits)) return fd_quiet_nan(b, bits); \
+    uint64_t result = bits == 32 ? fd_bits32(fd_float32(a) op fd_float32(b)) : fd_bits64(fd_float64(a) op fd_float64(b)); \
+    return fd_float_result(result, bits); \
 }
 FD_FLOAT_ARITH(__fadd, +)
 FD_FLOAT_ARITH(__fsub, -)
@@ -221,13 +236,18 @@ FD_FLOAT_ARITH(__fmul, *)
 FD_FLOAT_ARITH(__fdiv, /)
 #undef FD_FLOAT_ARITH
 static inline uint64_t __fsqrt(uint64_t a, unsigned bits) {
-    return bits == 32 ? fd_bits32(sqrtf(fd_float32(a))) : fd_bits64(sqrt(fd_float64(a)));
+    if (fd_is_nan_bits(a, bits)) return fd_quiet_nan(a, bits);
+    return fd_float_result(bits == 32 ? fd_bits32(sqrtf(fd_float32(a))) : fd_bits64(sqrt(fd_float64(a))), bits);
 }
 static inline uint64_t __ffma(uint64_t a, uint64_t b, uint64_t c, unsigned bits) {
-    return bits == 32 ? fd_bits32(fmaf(fd_float32(a), fd_float32(b), fd_float32(c)))
-                      : fd_bits64(fma(fd_float64(a), fd_float64(b), fd_float64(c)));
+    if (fd_is_nan_bits(a, bits)) return fd_quiet_nan(a, bits);
+    if (fd_is_nan_bits(b, bits)) return fd_quiet_nan(b, bits);
+    if (fd_is_nan_bits(c, bits)) return fd_quiet_nan(c, bits);
+    return fd_float_result(bits == 32 ? fd_bits32(fmaf(fd_float32(a), fd_float32(b), fd_float32(c)))
+                                    : fd_bits64(fma(fd_float64(a), fd_float64(b), fd_float64(c))), bits);
 }
 static inline uint64_t __fround(uint64_t a, unsigned bits, unsigned mode) {
+    if (fd_is_nan_bits(a, bits)) return fd_quiet_nan(a, bits);
     double value = bits == 32 ? (double)fd_float32(a) : fd_float64(a), rounded;
     if (!isfinite(value) || value == 0.0) return a;
     switch (mode & 3) {
@@ -260,6 +280,11 @@ static inline uint64_t __sitofp(uint64_t a, unsigned from, unsigned to) {
     return to == 32 ? fd_bits32((float)value) : fd_bits64((double)value);
 }
 static inline uint64_t __fconvert(uint64_t a, unsigned from, unsigned to) {
+    if (fd_is_nan_bits(a, from)) {
+        if (from == to) return fd_quiet_nan(a, to);
+        if (to == 64) return (a >> 31) << 63 | UINT64_C(0x7ff8000000000000) | (a & UINT64_C(0x007fffff)) << 29;
+        return (a >> 63) << 31 | UINT64_C(0x7fc00000) | (a >> 29 & UINT64_C(0x007fffff));
+    }
     const double value = from == 32 ? (double)fd_float32(a) : fd_float64(a);
     return to == 32 ? fd_bits32((float)value) : fd_bits64(value);
 }
