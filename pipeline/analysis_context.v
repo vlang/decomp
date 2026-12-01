@@ -238,7 +238,9 @@ fn (s &Session) analysis_inputs() !AnalysisInputs {
 }
 
 fn (s &Session) fill_analysis_inputs(mut inputs AnalysisInputs) ! {
-	for index, function in s.program.functions { inputs.function_indices[function.address] = index }
+	for index in 0 .. s.program.functions.len {
+		inputs.function_indices[s.program.functions[index].address] = index
+	}
 	abi := image_abi(&s.img)
 	// Project record IDs remain the first IDs, followed by the library records
 	// that selected prototypes actually reference. Both use one type-tag arena.
@@ -305,7 +307,8 @@ fn (s &Session) fill_analysis_inputs(mut inputs AnalysisInputs) ! {
 	}
 	s.runtime_helpers(mut inputs)
 	// Import thunks carry the same identity-bound prototype as their import slot.
-	for function in s.program.functions {
+	for i in 0 .. s.program.functions.len {
+		function := &s.program.functions[i]
 		if function.import_thunk {
 			for call in function.calls {
 				target := if call.slot != 0 { call.slot } else { call.target }

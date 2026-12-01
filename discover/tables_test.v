@@ -99,6 +99,23 @@ fn test_unproven_table_requires_three_entries_and_preserves_uncertainty() {
 	assert r.functions[0].tables.len == 0
 }
 
+fn test_unbounded_table_that_fills_the_scan_limit_stays_unproven() {
+	// mov eax,edi; jmp [rax*8+0x2000]. Every scanned entry is valid, but
+	// the register can address entries beyond the discovery scan limit.
+	mut img := table_fixture([u8(0x89), 0xf8, 0xff, 0x24, 0xc5, 0, 0x20, 0, 0], [],
+		false, false)
+	img.data << []u8{len: 0x2_000 - 0x100}
+	img.mappings[1] = image.Mapping{ va: 0x2000, size: 0x2000, file_size: 0x2000, file_offset: 0x1000, readable: true }
+	for i in 0 .. 1024 {
+		img.data[0x1000 + i * 8] = 0x80
+		img.data[0x1001 + i * 8] = 0x10
+	}
+	p := discover(&img, &Options{ gap_scan: false, pointer_scan: false, unproven_tables: true })!
+	assert p.functions[0].tables.len == 1
+	assert p.functions[0].tables[0].targets.len == 1024
+	assert !p.functions[0].tables[0].bound_proven
+}
+
 fn test_low_mask_and_exclusive_guard_bounds() {
 	mask := table_fixture([u8(0x83), 0xe7, 3, 0xff, 0x24, 0xfd, 0, 0x20, 0, 0], [
 		u64(0x1080),

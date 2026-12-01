@@ -51,8 +51,10 @@ pub fn check_types_for_target(path &string, declaration &string, abi TargetAbi) 
 	if !declaration.trim_space().ends_with(';') {
 		return error('C declaration must end in a semicolon')
 	}
-	previous := read_bounded(os.join_path(*path, 'types.h'), 4 * 1024 * 1024, true)!
-	combined := previous + '\n' + *declaration + '\n'
+	previous := read_bounded(os.join_path(*path, 'types.h'), type_header_limit, true)!
+	separator := if previous.len == 0 || previous.ends_with('\n') { '' } else { '\n' }
+	combined := previous + separator + *declaration + '\n'
+	if combined.len > type_header_limit { return error('types.h exceeds 4 MiB') }
 	mut p := Project{ path: path.clone(), types: combined }
 	p.read_annotations()!
 	p.validate_for_target(abi)!
@@ -74,7 +76,7 @@ pub fn append_checked(path &string, record &Annotation, windows bool) ! {
 pub fn append_checked_for_target(path &string, record &Annotation, abi TargetAbi) ! {
 	line := encode_record(record)
 	parsed := parse_record(&line)!
-	mut p := Project{ path: path.clone(), types: read_bounded(os.join_path(*path, 'types.h'), 4 * 1024 * 1024, true)! }
+	mut p := Project{ path: path.clone(), types: read_bounded(os.join_path(*path, 'types.h'), type_header_limit, true)! }
 	p.read_annotations()!
 	p.records << parsed
 	p.record_lines << p.next_line

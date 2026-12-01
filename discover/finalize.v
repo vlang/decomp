@@ -12,15 +12,15 @@ fn edge_compare(a &CallEdge, b &CallEdge) int {
 
 fn finish_program(img &image.Image, mut d DiscoveryDriver) Program {
 	d.freeze()
-	mut p := Program{ diagnostics: d.diagnostics.clone(), stats: d.stats }
-	mut entries := []u64{}
-	for seed in d.seeds { if seed.alive { entries << seed.address } }
-	entries.sort()
-	for address in entries {
-		id := d.by_entry[address]
+	mut p := Program{ diagnostics: d.diagnostics.clone(), stats: d.stats, functions: []Function{cap: d.functions.len} }
+	for d.functions.len > 0 {
+		// Functions and seeds share indices. Pop each graph to transfer ownership.
+		mut f := d.functions.pop()
+		id := d.functions.len
+		if !d.seeds[id].alive { continue }
+		address := d.seeds[id].address
 		// Keep an invalid explicit seed reviewable, while confidence and flags
 		// expose that no instruction could be recovered there.
-		mut f := d.functions[id].clone()
 		f.address = address
 		f.evidence = d.seeds[id].evidence
 		f.stage = d.seeds[id].stage
@@ -40,28 +40,33 @@ fn finish_program(img &image.Image, mut d DiscoveryDriver) Program {
 		}
 		p.functions << f
 	}
+	p.functions.sort(a.address < b.address)
+	mut incoming := []bool{len: p.functions.len}
 	for i in 0 .. p.functions.len {
 		f := &p.functions[i]
 		p.stats.functions++
 		p.stats.blocks += u64(f.blocks.len)
-		for b in f.blocks { p.stats.instructions += u64(b.instructions.len) }
-		p.stats.call_sites += u64(f.calls.filter(!it.tail).len)
+		for bi in 0 .. f.blocks.len { p.stats.instructions += u64(f.blocks[bi].instructions.len) }
 		if f.noreturn { p.stats.noreturn_functions++ }
 		if f.import_thunk { p.stats.import_thunks++ }
 		p.stats.jump_tables += f.tables.len
 		for table in f.tables { if !table.bound_proven { p.stats.jump_tables_unproven++ } }
 		p.stats.unresolved_table_like += f.unresolved_table_like
 		p.stats.unresolved_other += f.unresolved_other
-		for call in f.calls {
+		for ci in 0 .. f.calls.len {
+			call := &f.calls[ci]
+			if !call.tail { p.stats.call_sites++ }
 			if call.heuristic { p.stats.calls_cut++ }
 			if call.tail && call.target == 0 && call.slot == 0 { p.stats.indirect_tail_calls++ }
 			if call.import_index >= 0 {
 				p.import_sites << ImportSite{ address: call.address, import_index: call.import_index }
 			}
 			if callee := p.function_at(call.target) {
+				incoming[callee] = true
 				p.call_edges << CallEdge{ caller: i, callee: callee, tail: call.tail }
 				if p.functions[callee].import_thunk && p.functions[callee].calls.len > 0 {
-					p.import_sites << ImportSite{ address: call.address, import_index: p.functions[callee].calls[0].import_index }
+					index := p.functions[callee].calls[0].import_index
+					p.import_sites << ImportSite{ address: call.address, import_index: index }
 				}
 			}
 		}
@@ -73,6 +78,7 @@ fn finish_program(img &image.Image, mut d DiscoveryDriver) Program {
 				p.stats.exits_on_frame++
 			}
 			if callee := p.function_at(exit.target) {
+				incoming[callee] = true
 				p.call_edges << CallEdge{ caller: i, callee: callee, tail: true }
 			}
 		}
@@ -89,15 +95,7 @@ fn finish_program(img &image.Image, mut d DiscoveryDriver) Program {
 	p.import_sites = sites
 	p.stats.import_sites = u64(p.import_sites.len)
 	for i in 0 .. p.functions.len {
-		if p.functions[i].source != 'call' { continue }
-		mut any := false
-		for edge in p.call_edges {
-			if edge.callee == i {
-				any = true
-				break
-			}
-		}
-		if !any { p.functions[i].confidence = .low }
+		if p.functions[i].source == 'call' && !incoming[i] { p.functions[i].confidence = .low }
 	}
 	coverage(img, &d, mut p.stats)
 	p.diagnostics.sort()

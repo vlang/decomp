@@ -14,6 +14,7 @@ struct CToken {
 	kind   CTokenKind
 	line   int
 	column int
+	offset int
 }
 
 fn ctype_lex(text &string) ![]CToken {
@@ -80,7 +81,7 @@ fn ctype_lex(text &string) ![]CToken {
 			}
 			if !matched { return error('types:${line}:${column}: unexpected character') }
 		}
-		tokens << CToken{ text: s[start..at].clone(), kind: kind, line: line, column: column }
+		tokens << CToken{ text: s[start..at].clone(), kind: kind, line: line, column: column, offset: start }
 		if tokens.len > 1000000 { return error('too many type declaration tokens') }
 	}
 	return tokens

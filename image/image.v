@@ -151,6 +151,7 @@ pub mut:
 	functions          []FunctionHint
 	entries            []EntryPoint
 	pointers           []PointerSlot
+	relocations        []Relocation
 	warnings           []string
 	libraries          []string
 	debug_file         string
@@ -216,6 +217,7 @@ fn (mut img Image) finish() ! {
 	img.functions.sort(a.address < b.address)
 	img.symbols.sort(a.address < b.address)
 	img.pointers.sort(a.slot < b.slot)
+	img.relocations.sort_with_compare(relocation_order)
 	img.imports.sort(a.slot < b.slot)
 	img.tables_sorted = true
 }
@@ -230,15 +232,42 @@ pub fn (img &Image) mapping_at(va u64) ?Mapping {
 
 pub fn (img &Image) is_executable(va u64) bool {
 	m := img.mapping_at(va) or { return false }
-	return m.executable
+	if !m.executable { return false }
+	if img.format != .macho || img.sections.len == 0 { return true }
+	// Mach-O maps constants and unwind records in the same segment as code.
+	for i in 0 .. img.sections.len {
+		section := &img.sections[i]
+		if section.executable && va >= section.address && va - section.address < section.size {
+			return true
+		}
+	}
+	return false
 }
 
 pub fn (img &Image) import_index(target u64, slot u64) ?int {
 	resolved := if target != 0 { img.import_stubs[target] or { slot } } else { slot }
-	for index, imported in img.imports {
+	for index in 0 .. img.imports.len {
+		imported := &img.imports[index]
 		if (resolved != 0 && imported.slot == resolved) || (target != 0 && imported.stub == target) {
 			return index
 		}
+	}
+	return none
+}
+
+pub fn (img &Image) function_symbol_index(address u64) ?int {
+	mut lo := 0
+	if img.tables_sorted {
+		mut hi := img.symbols.len
+		for lo < hi {
+			mid := lo + (hi - lo) / 2
+			if img.symbols[mid].address < address { lo = mid + 1 } else { hi = mid }
+		}
+	}
+	for i in lo .. img.symbols.len {
+		symbol := &img.symbols[i]
+		if img.tables_sorted && symbol.address != address { break }
+		if symbol.address == address && symbol.kind == .function { return i }
 	}
 	return none
 }

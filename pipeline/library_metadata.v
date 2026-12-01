@@ -8,7 +8,8 @@ import libdata
 
 fn (s &Session) static_library_prototypes(mut own map[u64]int, mut recognised map[u64]int) {
 	mut entries := map[u64]bool{}
-	for function in s.program.functions {
+	for i in 0 .. s.program.functions.len {
+		function := &s.program.functions[i]
 		if !function.import_thunk { entries[function.address] = true }
 	}
 	mut conflicting := map[u64]bool{}
@@ -32,7 +33,8 @@ fn (s &Session) static_library_prototypes(mut own map[u64]int, mut recognised ma
 	}
 	for address, _ in conflicting { own.delete(address) }
 	if !s.has_recognition { return }
-	for index, function in s.program.functions {
+	for index in 0 .. s.program.functions.len {
+		function := &s.program.functions[index]
 		if function.import_thunk || function.address in own || !function.source.starts_with('libsig:') {
 			continue
 		}

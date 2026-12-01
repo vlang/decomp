@@ -17,10 +17,13 @@ pub:
 
 pub struct DescribedParameter implements IClone {
 pub:
-	name     string
-	location string
-	status   string
-	typ      string @[json: 'type']
+	position      int
+	name          string
+	location      string
+	status        string
+	typ           string @[json: 'type']
+	name_override string @[omitempty]
+	type_override string @[omitempty]
 }
 
 pub struct DescribedParameterList implements IClone {
@@ -37,6 +40,19 @@ pub:
 	void_     bool @[json: 'void']
 	status    string
 	typ       string @[json: 'type']
+}
+
+pub struct DescribedFrameSlot implements IClone {
+pub:
+	offset        string
+	base          int
+	size          int
+	kind          string
+	area          string
+	outgoing      bool
+	name          string @[omitempty]
+	name_override string @[omitempty]
+	can_rename    bool
 }
 
 pub struct DescribedSignature implements IClone {
@@ -122,6 +138,7 @@ pub mut:
 	size         u64
 	instructions int
 	signature    DescribedSignature
+	frame_slots  []DescribedFrameSlot @[omitempty]
 	callees      []DescribedCall
 	callers      []DescribedCall
 	strings      []DescribedString
@@ -182,7 +199,11 @@ fn (s &Session) describe_signature(f &ir.Function, iface &analysis.FunctionInter
 	asserted := annotation.sig.len > 0
 	mut params := []DescribedParameter{}
 	for index, parameter in shown.params {
-		local := s.annotations['param:0x${f.address:x}:${index + 1}'].clone()
+		local := if asserted {
+			project.Facts{}
+		} else {
+			s.annotations['param:0x${f.address:x}:${index + 1}'].clone()
+		}
 		status := if asserted || local.name.len > 0 || local.typ.len > 0 {
 			'asserted'
 		} else if parameter.likely {
@@ -190,7 +211,7 @@ fn (s &Session) describe_signature(f &ir.Function, iface &analysis.FunctionInter
 		} else {
 			'proven'
 		}
-		params << DescribedParameter{ name: parameter.name.clone(), location: described_location(&parameter), status: status, typ: parameter.typ.declaration() }
+		params << DescribedParameter{ position: index + 1, name: parameter.name.clone(), location: described_location(&parameter), status: status, typ: parameter.typ.declaration(), name_override: local.name.clone(), type_override: local.typ.clone() }
 	}
 	mut extra := []string{}
 	for reg in iface.params_extra.registers() { extra << ir.register_name(reg) }
@@ -212,6 +233,8 @@ fn (s &Session) describe_signature(f &ir.Function, iface &analysis.FunctionInter
 		text:        ir.signature(f, shown)
 		source:      if asserted {
 			'project'
+		} else if shown.debug_signature {
+			'dwarf'
 		} else {
 			'analysis'
 		}
@@ -219,6 +242,42 @@ fn (s &Session) describe_signature(f &ir.Function, iface &analysis.FunctionInter
 		params_list: DescribedParameterList{ status: list_status, also_read: extra, also_read_by: why }
 		result:      described_result(shown, asserted)
 	}
+}
+
+fn (s &Session) describe_frame_slots(f &ir.Function, frame &analysis.FrameInfo, shown &ir.Presentation) []DescribedFrameSlot {
+	if frame.slots.len == 0 { return [] }
+	mut addresses := map[i64]bool{}
+	for id, value in frame.addresses {
+		if id >= f.insts.len { break }
+		if frame_alias_address(&f.insts[id], value) { addresses[value.offset] = true }
+	}
+	mut aliases := map[i64]string{}
+	for alias in shown.frame_aliases { aliases[alias.offset] = alias.name.clone() }
+	mut rows := []DescribedFrameSlot{cap: frame.slots.len}
+	for slot in frame.slots {
+		offset := project.signed_hex(slot.offset)
+		mut name := ''
+		mut name_override := ''
+		if slot.base == 0 {
+			name = aliases[slot.offset].clone()
+			name_override = s.annotations['frame:0x${f.address:x}:${offset}'].name.clone()
+		}
+		rows << DescribedFrameSlot{
+			offset:        offset
+			base:          slot.base
+			size:          slot.size
+			kind:          slot.kind.str()
+			area:          slot.area.str()
+			outgoing:      slot.outgoing
+			name:          name
+			name_override: name_override
+			can_rename:    slot.base == 0 && slot.area == .local && slot.kind in [
+				.memory,
+				.promoted,
+			] && !slot.outgoing && slot.offset > -i64(4294967296) && slot.offset in addresses
+		}
+	}
+	return rows
 }
 
 fn (s &Session) describe_calls(index int, mut description DecompileDescription) {
@@ -421,6 +480,7 @@ fn (s &Session) describe(index int, analyzed &Analyzed, prepared &Prepared, supp
 		size:         graph.size
 		instructions: graph.instructions.len
 		signature:    s.describe_signature(f, &analyzed.facts.interface, shown)
+		frame_slots:  s.describe_frame_slots(f, &analyzed.facts.frame, shown)
 		project:      s.describe_project(index, f, prepared)
 	}
 	if description.name_source != none { description.demangled = described_text(&graph.demangled) }

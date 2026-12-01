@@ -4,9 +4,15 @@ Usage: decomp COMMAND FILE [OPTIONS]
 
 Commands:
   info          Image headers, sections, imports and discovery statistics
+  memory-map    List mapped ranges, permissions and file backing (--json)
+  bytes         Read mapped bytes (--address VA, --length N, --json)
+  compare       Compare functions across two binaries (OLD NEW, --json)
+  diff          Compare mapped bytes, metadata, and projects (OLD NEW, --json)
+  transfer      Preview project annotation transfer (OLD NEW, --apply [--expect-plan SHA256], --json)
   functions     List functions (--name SUBSTRING, --json)
   imports       Imported symbols and library interfaces (--name, --json)
   disasm        Disassemble (--function NAME or --address VA)
+  cfg           Export a function's control-flow graph as DOT or --json (--calls includes resolved calls)
   ir            Print the IR (--stage lifted|opt); source addresses are retained
   decompile     Print C-like pseudocode (--function NAME or --address VA, --json)
   export        Write all functions (--out PATH, --single-file, --name FILTER)
@@ -21,15 +27,23 @@ Commands:
   class         Show recovered classes and bases (--name SUBSTRING, --json)
   bench         Time whole-program decompilation
   selfcheck     Check IR structure and bounded execution comparisons
-  serve         Resident JSON-lines service on stdin/stdout
+  serve         Resident JSON-lines service on stdin/stdout (--read-only)
   mcp           MCP read tools over stdin/stdout
   libsig        build|merge|info|match|archive (libsig --help for options)
   project       init|check|status|compact FILE [--dir PATH]
+                types FILE [--json] [--replace-from HEADER [--expect-types SHA256]]
+  bookmark      FILE list|set|remove [--address VA] [--type TYPE] [--category NAME]
+                [--comment TEXT on set] [--json on list]
+  function-tag  FILE list|create|edit|assign|unassign|delete [--name NAME]
+                [--new-name NAME on edit] [--comment TEXT on create/edit]
+                [--address VA on list/assign/unassign] [--json]
   annotate      FILE func|line|global ADDRESS [--name NAME] [--comment TEXT]
                 [--sig SIGNATURE] [--type TYPE] [--delete]
+                [--clear-name] [--clear-sig on func] [--clear-comment]
                 [--by AUTHOR] [--note PROVENANCE]
-                FILE param FUNCTION N|aN [--name NAME] [--type TYPE]
-                FILE frame FUNCTION OFFSET|local_HEX [--name NAME]
+                FILE param FUNCTION N|aN [--name NAME | --clear-name]
+                [--type TYPE | --clear-type]
+                FILE frame FUNCTION OFFSET|local_HEX [--name NAME | --clear-name]
                 FILE field STRUCT OFFSET --name NAME --type TYPE [--comment TEXT]
                 FILE types --decl DECLARATION
 
@@ -40,6 +54,33 @@ Output: --json where listed, --addresses on decompile/export
 Checks: --verify and --seeds N on decompile/export/bench; selfcheck defaults to 4
 
 Selection addresses are hexadecimal (0x...) or decimal image virtual addresses.
+The memory map reports exclusive end addresses. Byte reads include mapped
+zero-fill and accept lengths from 1 through 65,536 bytes.
+Compare takes two binaries with the same architecture and calling convention.
+It matches unique symbols, exact recovered bytes, and masked code signatures,
+and reports ambiguous candidates. It accepts --no-debug and --no-gap-scan.
+Diff compares virtual addresses by default. --relative starts at each image's
+first mapped address. Use --address VA --length N to compare one memory range.
+--max-ranges N caps listed byte ranges, with 1,000 by default.
+--projects includes verified OLD.fdproj and NEW.fdproj overlays. Set
+--source-project DIR or --project DIR to select a project directory and enable
+overlay comparison, including bookmarks. A range limits annotations and
+bookmarks to addressed subjects within it.
+--references compares recovered code and data references. A range filters their
+source addresses. In relative mode, the source, destination, and slot use offsets.
+--stack-references compares explicit stack reads and writes with proven offsets
+from the stack pointer at function entry. It can be combined with --references.
+--register-references compares explicit register operands with proven origins
+in ABI argument registers. Both variable reference options use source ranges.
+--instructions compares recovered instructions at matching starts. A range
+includes any instruction whose bytes intersect it.
+--data compares sized object symbols and loader slots. With --projects, it also
+compares the resolved types and extents of annotated globals.
+Bookmark set and remove require a verified project and --address. The default
+type is Note with an empty category. Use --project DIR to select a project.
+Transfer uses verified projects at OLD.fdproj and NEW.fdproj by default.
+Use --source-project DIR and --project DIR to select their directories.
+Review the preview before adding --apply to write eligible properties.
 Unknown instructions and unresolved transfers remain explicit. Output is
 pseudocode; C type recovery is incomplete. Execution samples that need external
 models, unavailable memory or unknown semantics are reported as skipped.

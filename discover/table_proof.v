@@ -79,6 +79,24 @@ fn (entry EntryEncoding) decode(value u64) u64 {
 	return entry.base + (raw << entry.shift)
 }
 
+// Only loader-final data can replace a runtime table read with a selector.
+pub fn (table &JumpTable) immutable_targets(img &image.Image) bool {
+	if !table.bound_proven || table.extents.len != 1 || table.targets.len == 0 {
+		return false
+	}
+	size := table.encoding.size
+	if size !in [1, 2, 4, 8] || u64(table.targets.len) > (~u64(0) - table.address) / u64(size) {
+		return false
+	}
+	for i, target in table.targets {
+		raw := img.read_constant(table.address + u64(i) * u64(size), size * 8) or {
+			return false
+		}
+		if table.encoding.decode(raw) != target { return false }
+	}
+	return true
+}
+
 fn (m &TableMachine) constant_entry(img &image.Image, value int) ?u64 {
 	n := m.node(value)
 	inner := if n.kind in [.sext, .zext] { n.a } else { value }

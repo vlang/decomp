@@ -100,11 +100,15 @@ pub fn build(img &image.Image, statics &Statics, lists &[][]Use) Index {
 	mut strings := []StringEntry{}
 	mut globals := []Global{}
 	mut referenced := map[u64]bool{}
+	mut referenced_wide := map[u64]int{}
 	for use in targets {
 		found := classify(img, use.va, use.kinds, use.widths, true)
 		if found.kind == .string_ {
 			strings << found.string_entry
 			referenced[use.va] = true
+			if found.string_entry.encoding == .utf16 {
+				referenced_wide[use.va] = found.string_entry.len
+			}
 		}
 		if found.kind == .global_ { globals << found.global }
 	}
@@ -125,9 +129,18 @@ pub fn build(img &image.Image, statics &Statics, lists &[][]Use) Index {
 			merged << global
 		}
 	}
+	mut utf8_end := u64(0)
 	for run in statics.runs {
+		if run.encoding == .utf8 { utf8_end = run.va + u64(run.len) }
 		if run.va in referenced { continue }
 		span := img.file_span(run.va) or { continue }
+		// The last byte of UTF-8 text and its NUL can form a UTF-16 code
+		// unit. Prefer the independently referenced wide string immediately
+		// after it when both candidates share the same terminator.
+		if run.encoding == .utf16 && run.va + 1 == utf8_end
+			&& referenced_wide[run.va + 2] == run.len - 2 {
+			continue
+		}
 		if run.len > span.size || !plausible(&img.data[span.offset..span.offset + run.len], run.encoding) {
 			continue
 		}

@@ -106,7 +106,7 @@ make -B V=/path/to/pinned/v all
 `make check` runs ownership checking and formatting verification. `make test`
 discovers every native `*_test.v` suite, compiles each with ownership, checks a
 negative use-after-move fixture, rejects allocator diagnostics even on exit
-status zero, and runs these five CLI suites:
+status zero, and runs these seven CLI suites:
 
 1. `tests/integration.py`: decompilation, verification, serial/parallel export,
    fortified imports, projects, resident updates, MCP, stripped and malformed
@@ -117,7 +117,10 @@ status zero, and runs these five CLI suites:
    and related command behavior.
 4. `tests/project_subjects.py`: project subjects and resident generation/change
    behavior.
-5. `tests/upstream_parity.py`: original x86-64 corpus inputs and independent emitted-C
+5. `tests/project_transfer.py`: project comparison, annotation and type transfer,
+   and validation of transfer plans.
+6. `tests/program_diff.py`: executable, project, data and reference differences.
+7. `tests/upstream_parity.py`: original x86-64 corpus inputs and independent emitted-C
    execution, described below.
 
 For storage-constrained environments, `DECOMP_TEST_LOW_DISK=1 make test`

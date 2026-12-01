@@ -13,12 +13,13 @@ struct ElfSection {
 }
 
 struct ElfSymbol {
-	name    u32
-	kind    u8
-	bind    u8
-	section u16
-	address u64
-	size    u64
+	name       u32
+	kind       u8
+	bind       u8
+	visibility u8
+	section    u16
+	address    u64
+	size       u64
 }
 
 struct ElfSymbols {
@@ -176,7 +177,7 @@ fn load_elf(mut img Image) ! {
 		if sh.kind in [u32(2), 11] && int(sh.link) < raw_sections.len && sh.entry_size == 24 {
 			strtab := raw_sections[int(sh.link)]
 			table := ElfSymbols{ offset: sh.offset, count: sh.size / 24, strings: strtab.offset, string_size: strtab.size }
-			elf_symbols(mut img, table) or { img.warnings << err.msg() }
+			elf_symbols(mut img, table, sh.kind == 11) or { img.warnings << err.msg() }
 			if sh.kind == 11 { dynsyms = table }
 		}
 		if sh.kind in [u32(14), 15, 16] && allocated {
@@ -199,7 +200,9 @@ fn load_elf(mut img Image) ! {
 	}
 	if dynsyms.count == 0 && tags[6] != 0 {
 		dynsyms = elf_dynamic_symbols(&img, &tags) or { ElfSymbols{} }
-		if dynsyms.count > 0 { elf_symbols(mut img, dynsyms) or { img.warnings << err.msg() } }
+		if dynsyms.count > 0 {
+			elf_symbols(mut img, dynsyms, true) or { img.warnings << err.msg() }
+		}
 	}
 	versions := elf_versions(&img, &tags, dynsyms) or {
 		img.warnings << err.msg()
@@ -277,12 +280,13 @@ fn elf_symbol(img &Image, table ElfSymbols, index u64) !ElfSymbol {
 	p := checked_add(table.offset, index * 24)!
 	check_range(&img.data, p, 24)!
 	return ElfSymbol{
-		name:    read32(&img.data, p)!
-		kind:    img.data[int(p + 4)] & 15
-		bind:    img.data[int(p + 4)] >> 4
-		section: read16(&img.data, p + 6)!
-		address: read64(&img.data, p + 8)!
-		size:    read64(&img.data, p + 16)!
+		name:       read32(&img.data, p)!
+		kind:       img.data[int(p + 4)] & 15
+		bind:       img.data[int(p + 4)] >> 4
+		visibility: img.data[int(p + 5)] & 3
+		section:    read16(&img.data, p + 6)!
+		address:    read64(&img.data, p + 8)!
+		size:       read64(&img.data, p + 16)!
 	}
 }
 
@@ -293,7 +297,7 @@ fn elf_symbol_name(img &Image, table ElfSymbols, sym ElfSymbol) !string {
 	return cstring(&img.data, checked_add(table.strings, u64(sym.name))!, table.string_size - u64(sym.name))
 }
 
-fn elf_symbols(mut img Image, table ElfSymbols) ! {
+fn elf_symbols(mut img Image, table ElfSymbols, dynamic bool) ! {
 	check_range(&img.data, table.offset, table.count * 24)!
 	for i in u64(0) .. table.count {
 		sym := elf_symbol(&img, table, i)!
@@ -316,7 +320,9 @@ fn elf_symbols(mut img Image, table ElfSymbols) ! {
 		}
 		img.symbols << Symbol{ name: name.clone(), address: sym.address, size: sym.size, kind: kind, binding: binding }
 		if kind == .function { img.add_function(sym.address, sym.size, name.clone(), 'symbol') }
-		if sym.bind in [u8(1), 2, 10] { img.exports << Export{ name: name, address: sym.address } }
+		if dynamic && sym.bind in [u8(1), 2, 10] && sym.visibility in [u8(0), 3] {
+			img.exports << Export{ name: name, address: sym.address }
+		}
 	}
 }
 
@@ -384,31 +390,59 @@ fn elf_relocations(mut img Image, va u64, size u64, table ElfSymbols, versions &
 		slot := read64(&img.data, p)!
 		info := read64(&img.data, p + 8)!
 		addend := read64(&img.data, p + 16)!
-		kind := u32(info)
-		index := info >> 32
-		relative := if img.arch == .aarch64 { u32(1027) } else { u32(8) }
-		ifunc := if img.arch == .aarch64 { u32(1032) } else { u32(37) }
-		copy_relocation := if img.arch == .aarch64 { u32(1024) } else { u32(5) }
-		if kind == relative || kind == ifunc {
-			img.pointers << PointerSlot{ slot: slot, target: addend, ifunc: kind == ifunc }
-			if kind == ifunc { img.add_function(addend, 0, '', 'ifunc') }
-			continue
-		}
-		supported := if img.arch == .aarch64 {
-			kind in [u32(257), 1024, 1025, 1026]
-		} else {
-			kind in [u32(1), 5, 6, 7]
-		}
-		if !supported || index == 0 { continue }
-		sym := elf_symbol(&img, table, index) or { continue }
-		if sym.section != 0 && kind != copy_relocation {
-			img.pointers << PointerSlot{ slot: slot, target: sym.address + addend }
-			continue
-		}
-		name := elf_symbol_name(&img, table, sym) or { continue }
-		identity := versions.of_symbol(&img, index) or { ElfVersion{} }
-		img.imports << Import{ name: name, library: identity.library.clone(), version: identity.version.clone(), slot: slot, weak: sym.bind == 2 }
+		entry := apply_elf_relocation(mut img, table, versions, slot, info, addend)
+		img.relocations << entry
 	}
+}
+
+fn apply_elf_relocation(mut img Image, table ElfSymbols, versions &ElfVersions, slot u64, info u64, addend u64) Relocation {
+	kind := u32(info)
+	index := info >> 32
+	mut entry := Relocation{ slot: slot, source: .elf_rela, kind: kind, addend: i64(addend) }
+	if kind == 0 {
+		entry.status = .skipped
+		return entry
+	}
+	relative := if img.arch == .aarch64 { u32(1027) } else { u32(8) }
+	ifunc := if img.arch == .aarch64 { u32(1032) } else { u32(37) }
+	copy_relocation := if img.arch == .aarch64 { u32(1024) } else { u32(5) }
+	if kind == relative || kind == ifunc {
+		img.pointers << PointerSlot{ slot: slot, target: addend, ifunc: kind == ifunc }
+		if kind == ifunc { img.add_function(addend, 0, '', 'ifunc') }
+		entry.width = 8
+		entry.target = addend
+		entry.status = if kind == ifunc { .resolver } else { .resolved }
+		return entry
+	}
+	supported := if img.arch == .aarch64 {
+		kind in [u32(257), 1024, 1025, 1026]
+	} else {
+		kind in [u32(1), 5, 6, 7]
+	}
+	if supported && kind != copy_relocation {
+		entry.width = 8
+	} else if img.arch == .x86_64 && kind == 2 {
+		entry.width = 4
+	}
+	if supported { entry.status = .unresolved }
+	if index == 0 { return entry }
+	sym := elf_symbol(&img, table, index) or { return entry }
+	if supported && kind == copy_relocation { entry.width = sym.size }
+	if supported && sym.section != 0 && kind != copy_relocation {
+		entry.symbol = elf_symbol_name(&img, table, sym) or { '' }
+		target := sym.address + addend
+		img.pointers << PointerSlot{ slot: slot, target: target }
+		entry.target = target
+		entry.status = .resolved
+		return entry
+	}
+	entry.symbol = elf_symbol_name(&img, table, sym) or { return entry }
+	if !supported { return entry }
+	identity := versions.of_symbol(&img, index) or { ElfVersion{} }
+	img.imports << Import{ name: entry.symbol.clone(), library: identity.library.clone(), version: identity.version.clone(), slot: slot, weak: sym.bind == 2 }
+	entry.library = identity.library.clone()
+	entry.status = .binding
+	return entry
 }
 
 fn elf_relr(mut img Image, va u64, size u64) ! {
@@ -419,17 +453,13 @@ fn elf_relr(mut img Image, va u64, size u64) ! {
 		word := read64(&img.data, u64(span.offset) + i * 8)!
 		if word & 1 == 0 {
 			cursor = word
-			if target := img.read_u64(cursor) {
-				img.pointers << PointerSlot{ slot: cursor, target: target }
-			}
+			img.record_relr(cursor)
 			cursor = checked_add(cursor, 8)!
 		} else {
 			for bit in 1 .. 64 {
 				if word & (u64(1) << bit) != 0 {
 					slot := checked_add(cursor, u64(bit - 1) * 8)!
-					if target := img.read_u64(slot) {
-						img.pointers << PointerSlot{ slot: slot, target: target }
-					}
+					img.record_relr(slot)
 				}
 			}
 			cursor = checked_add(cursor, 63 * 8)!

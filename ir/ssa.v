@@ -37,6 +37,11 @@ pub fn build_ssa(mut f Function) ! {
 }
 
 pub fn build_ssa_with(mut f Function, entry_values &map[int]u64) ! {
+	mut reads := []RegisterRead{}
+	build_ssa_impl(mut f, entry_values, mut reads)!
+}
+
+fn build_ssa_impl(mut f Function, entry_values &map[int]u64, mut reads []RegisterRead) ! {
 	if f.form != .registers { return }
 	verify(&f)!
 	mut cfg := control_flow(&f)
@@ -161,10 +166,10 @@ pub fn build_ssa_with(mut f Function, entry_values &map[int]u64) ! {
 		f.blocks[bid].register_out = state
 	}
 	f.form = .ssa
-	resolve_all_copies(mut f)
+	resolve_copies_and_reads(mut f, mut reads)
 	simplify_phis(mut f)
-	resolve_all_copies(mut f)
-	remove_dead_values(mut f)
+	resolve_copies_and_reads(mut f, mut reads)
+	if reads.len == 0 { remove_dead_values(mut f) }
 	f.infer_parameters()
 	verify(&f)!
 }

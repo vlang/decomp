@@ -92,8 +92,8 @@ fn (s &Session) fill_prepared(mut prepared Prepared) {
 					continue
 				}
 				prepared.contracts[index] = analyzed.facts.contract
-				prepared.records[index] = demand_record(&s.program, &analyzed.facts.interface, analyzed.function.abi)
-				record_kind_uses(&s.program, &analyzed.facts.types, mut prepared.records[index])
+				prepared.records[index] = demand_record(&prepared.inputs.function_indices, &analyzed.facts.interface, analyzed.function.abi)
+				record_kind_uses(&prepared.inputs.function_indices, &analyzed.facts.types, mut prepared.records[index])
 				prepared.type_facts[index] = analyzed.facts.types.clone()
 				record_virtual_uses(&analyzed.facts.types, &analyzed.facts.interface, mut prepared.records[index])
 				proof := dataindex.evidence(&s.img, &s.program.functions[index].instructions)
@@ -313,7 +313,9 @@ fn (s &Session) function_context(index int, prepared &Prepared, f &ir.Function, 
 }
 
 fn (s &Session) analyze_function(index int, prepared &Prepared, presentation bool, verify bool) !Analyzed {
-	mut f := lift.function(&s.img, &s.program, &s.program.functions[index])!
+	graph := &s.program.functions[index]
+	result := s.debug_result_register(graph.address)
+	mut f := lift.function_with(&s.img, &s.program, graph, &lift.Options{ immutable_tables: true, result_reg: result })!
 	apply_import_c_names(mut f, &prepared.names)
 	s.annotate_fp_environment(mut f)
 	ir.verify(&f)!

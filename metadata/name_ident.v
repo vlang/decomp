@@ -129,7 +129,9 @@ fn (mut s NameSpelling) arguments(text &string, complete bool) {
 	s.type_text(text, complete)
 }
 
-fn split_qualified(text &string) []string {
+// Split a qualified name at namespace separators outside template arguments
+// and other nested parts of a demangled name.
+pub fn split_qualified(text &string) []string {
 	mut parts := []string{}
 	mut depth := 0
 	mut quote := false

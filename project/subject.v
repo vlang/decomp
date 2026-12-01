@@ -27,12 +27,28 @@ pub:
 }
 
 pub fn (s &Subject) key() string {
+	address := '0x${s.address:x}'
+	return s.key_at(&address)
+}
+
+// relative_key uses a signed offset for addressed subjects. Structure fields
+// keep their independent identity.
+pub fn (s &Subject) relative_key(origin u64) string {
+	address := if s.address < origin {
+		'-0x${origin - s.address:x}'
+	} else {
+		'0x${s.address - origin:x}'
+	}
+	return s.key_at(&address)
+}
+
+fn (s &Subject) key_at(address &string) string {
 	return match s.kind {
-		.func { 'func:0x${s.address:x}' }
-		.line { 'line:0x${s.address:x}' }
-		.global { 'global:0x${s.address:x}' }
-		.param { 'param:0x${s.address:x}:${s.index}' }
-		.frame { 'frame:0x${s.address:x}:${signed_hex(s.offset)}' }
+		.func { 'func:${*address}' }
+		.line { 'line:${*address}' }
+		.global { 'global:${*address}' }
+		.param { 'param:${*address}:${s.index}' }
+		.frame { 'frame:${*address}:${signed_hex(s.offset)}' }
 		.field { 'field:${s.record}:0x${s.offset:x}' }
 		.none { '' }
 	}

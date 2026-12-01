@@ -7,6 +7,8 @@ pub struct Presentation implements IClone {
 pub mut:
 	function_name   string
 	parameter_names map[int]string
+	debug_signature bool
+	type_forwards   []string
 	addresses       bool
 	has_interface   bool
 	params          []PresentedParameter
@@ -56,6 +58,7 @@ pub fn emit_ast(ast &AstProgram, supplied &Presentation) string {
 			''
 		}} to retain computation. */')
 	}
+	for declaration in presentation.type_forwards { out.writeln('${declaration};') }
 	emit_structures(mut out, &presentation)
 	emit_named_constants(mut out, &presentation)
 	for global in presentation.globals {

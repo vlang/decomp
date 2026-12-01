@@ -169,6 +169,11 @@ fn synthetic_address(f &Function) u64 {
 
 // Batch forwarding compresses chains once, including loop-edge phi operands.
 pub fn resolve_all_copies(mut f Function) {
+	mut reads := []RegisterRead{}
+	resolve_copies_and_reads(mut f, mut reads)
+}
+
+fn resolve_copies_and_reads(mut f Function, mut reads []RegisterRead) {
 	mut roots := []int{len: f.insts.len, init: -1}
 	for id in 0 .. f.insts.len {
 		if roots[id] >= 0 { continue }
@@ -217,6 +222,10 @@ pub fn resolve_all_copies(mut f Function) {
 	}
 	for sid in 0 .. f.intrinsics.len {
 		for i, value in f.intrinsics[sid].args { f.intrinsics[sid].args[i] = roots[value] }
+	}
+	for i in 0 .. reads.len {
+		value := reads[i].value
+		if value >= 0 { reads[i].value = roots[value] }
 	}
 	for id in 0 .. f.insts.len { if f.insts[id].op == .copy { f.insts[id].op = .nop } }
 }

@@ -133,6 +133,35 @@ fn test_macho_metadata() {
 	assert img.mappings.len == 1
 }
 
+fn test_macho_constants_in_executable_segment_are_data() {
+	header := macho_fixture()
+	mut bytes := header[..104].clone()
+	bytes << []u8{len: 280}
+	put32(mut bytes, 20, 256)
+	put32(mut bytes, 36, 232)
+	put64(mut bytes, 64, u64(bytes.len))
+	put64(mut bytes, 80, u64(bytes.len))
+	put32(mut bytes, 96, 2)
+	for i, c in '__text'.bytes() { bytes[104 + i] = c }
+	put64(mut bytes, 136, 0x100000120)
+	put64(mut bytes, 144, 4)
+	put32(mut bytes, 152, 0x120)
+	put32(mut bytes, 168, 0x80000400)
+	for i, c in '__const'.bytes() { bytes[184 + i] = c }
+	put64(mut bytes, 216, 0x100000124)
+	put64(mut bytes, 224, 4)
+	put32(mut bytes, 232, 0x124)
+	put32(mut bytes, 264, 0x80000028)
+	put32(mut bytes, 268, 24)
+	put64(mut bytes, 272, 0x120)
+	put32(mut bytes, 0x120, 0xd65f03c0)
+	put32(mut bytes, 0x124, 0xd65f03c0)
+	img := parse(bytes)!
+	assert img.is_executable(img.entry)
+	assert !img.is_executable(img.entry + 4)
+	assert img.read_u32(img.entry + 4)? == 0xd65f03c0
+}
+
 fn test_truncated_headers_do_not_panic() {
 	elf := elf_fixture()
 	pe := pe_fixture()
@@ -274,20 +303,54 @@ fn test_elf_version_identity_binds_imports_without_changing_names() {
 	assert img.imports[0].library == 'libc.so.6'
 	assert img.imports[1].name == 'malloc'
 	assert img.imports[1].library == 'libplugin.so.1'
+	assert img.relocations.len == 2
+	assert img.relocations[0].kind == 7 && img.relocations[0].slot == 0x1380
+	assert img.relocations[0].status == .binding && img.relocations[0].symbol == 'malloc'
+	assert img.relocations[1].library == 'libplugin.so.1'
+}
+
+fn test_elf_retains_unsupported_relocation_without_creating_a_pointer() {
+	mut bytes := []u8{len: 32}
+	put64(mut bytes, 0, 0x1018)
+	put64(mut bytes, 8, 2)
+	put64(mut bytes, 16, u64(i64(-4)))
+	mut img := Image{ data: bytes, mappings: [Mapping{ va: 0x1000, size: 32, file_size: 32 }] }
+	elf_relocations(mut img, 0x1000, 24, ElfSymbols{}, &ElfVersions{})!
+	assert img.imports.len == 0 && img.pointers.len == 0
+	assert img.relocations[0] == Relocation{
+		slot:   0x1018
+		source: .elf_rela
+		kind:   2
+		width:  4
+		addend: i64(-4)
+	}
+}
+
+fn test_elf_relr_expands_bitmap_into_individual_records() {
+	mut bytes := []u8{len: 64}
+	put64(mut bytes, 0, 0x1020)
+	put64(mut bytes, 8, 5) // First bitmap covers the slot at 0x1030.
+	put64(mut bytes, 32, 0x1008)
+	put64(mut bytes, 48, 0x1010)
+	mut img := Image{ data: bytes, mappings: [Mapping{ va: 0x1000, size: 64, file_size: 64 }] }
+	elf_relr(mut img, 0x1000, 16)!
+	assert img.relocations.len == 2
+	assert img.relocations[0].source == .elf_relr && img.relocations[0].slot == 0x1020
+	assert img.relocations[1].source == .elf_relr && img.relocations[1].slot == 0x1030
+	assert (img.relocations[1].target or { panic('missing RELR target') }) == u64(0x1010)
 }
 
 fn test_malformed_elf_version_requirements_never_supply_identity() {
 	for corruption in 0 .. 5 {
 		fixture, table, tags := elf_version_fixture()
-		mut bytes := fixture.clone()
+		mut img := Image{ data: fixture, mappings: [Mapping{ va: 0x1000, size: 0x400, file_size: 0x400, readable: true }] }
 		match corruption {
-			0 { put32(mut bytes, 0x8c, 0x7000) } // link leaves mapped file
-			1 { put32(mut bytes, 0x9c, 0) } // two aux records declared, only one linked
-			2 { put16(mut bytes, 0xc6, 2) } // conflicting owner for version index 2
-			3 { put32(mut bytes, 0xc8, 0xffffffff) } // name outside dynamic strings
-			else { put32(mut bytes, 0x88, 0) } // auxiliary record overlaps header
+			0 { put32(mut img.data, 0x8c, 0x7000) } // link leaves mapped file
+			1 { put32(mut img.data, 0x9c, 0) } // two aux records declared, only one linked
+			2 { put16(mut img.data, 0xc6, 2) } // conflicting owner for version index 2
+			3 { put32(mut img.data, 0xc8, 0xffffffff) } // name outside dynamic strings
+			else { put32(mut img.data, 0x88, 0) } // auxiliary record overlaps header
 		}
-		img := Image{ data: bytes, mappings: [Mapping{ va: 0x1000, size: 0x400, file_size: 0x400, readable: true }] }
 		if _ := elf_versions(&img, &tags, table) {
 			assert false, 'malformed version metadata accepted'
 		}
@@ -327,6 +390,25 @@ fn test_pe_import_and_pdata() {
 		}
 	}
 	assert found
+}
+
+fn test_pe_base_relocation_skips_highadj_companion_word() {
+	mut bytes := pe_fixture()
+	put32(mut bytes, 0x130, 0x1030) // Base relocation directory.
+	put32(mut bytes, 0x134, 16)
+	put32(mut bytes, 0x230, 0x1000)
+	put32(mut bytes, 0x234, 16)
+	put16(mut bytes, 0x238, 0x4080)
+	put16(mut bytes, 0x23a, 0xabcd)
+	put16(mut bytes, 0x23c, 0xa090)
+	put64(mut bytes, 0x290, 0x140001000)
+	img := parse(bytes)!
+	assert img.pointers == [PointerSlot{ slot: 0x140001090, target: 0x140001000 }]
+	assert img.relocations.len == 2
+	assert img.relocations[0].kind == 4
+	assert (img.relocations[0].addend or { panic('missing HIGHADJ addend') }) == i64(i16(0xabcd))
+	assert img.relocations[1].slot == 0x140001090 && img.relocations[1].status == .resolved
+	assert (img.relocations[1].target or { panic('missing DIR64 target') }) == u64(0x140001000)
 }
 
 fn test_eh_frame_signed_pcrel_range() {
@@ -400,4 +482,9 @@ fn test_dyld_bind_and_rebase_opcodes() {
 	assert img.imports[0].slot == 0x100000048
 	assert img.imports[0].name == 'puts'
 	assert img.imports[0].library == 'libSystem.B.dylib'
+	assert img.relocations.len == 2
+	assert img.relocations[0].source == .macho_rebase
+	assert (img.relocations[0].target or { panic('missing rebase target') }) == u64(0x100001234)
+	assert img.relocations[1].source == .macho_bind && img.relocations[1].status == .binding
+	assert img.relocations[1].symbol == 'puts' && img.relocations[1].library == 'libSystem.B.dylib'
 }

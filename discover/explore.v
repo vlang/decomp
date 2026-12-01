@@ -51,7 +51,9 @@ fn record_references(img &image.Image, mut f Function, id int) {
 }
 
 fn append_tail(img &image.Image, mut f Function, address u64, target u64, slot u64, indirect bool) {
-	for call in f.calls { if call.address == address && call.tail { return } }
+	for i in 0 .. f.calls.len {
+		if f.calls[i].address == address && f.calls[i].tail { return }
+	}
 	f.calls << Call{ caller: f.address, address: address, target: target, slot: slot, name: import_name(img, target, slot), indirect: indirect, tail: true, import_index: import_index(img, target, slot) }
 }
 

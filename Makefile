@@ -1,13 +1,20 @@
 V ?= v
 CC ?= cc
 VFLAGS ?= -ownership -prod -cc $(CC)
+UIVFLAGS ?= -prod -cc $(CC)
 
-.PHONY: all test check fmt clean
+.PHONY: all ui test check fmt clean
 all: bin/decomp
 
-bin/decomp: $(shell find . -name '*.v' -not -path './thirdparty/*' -not -path './.tools/*') $(shell find libdata/data libid/data -type f) v.mod docs/usage.txt ir/prelude.h thirdparty/zydis/Zydis.c thirdparty/zydis/Zydis.h thirdparty/zydis/decomp_adapter.h
+bin/decomp: $(shell find analysis arm64 cmd/decomp dataindex debuginfo discover image ir libdata libid lift metadata pipeline project x86 -name '*.v') $(shell find libdata/data libid/data -type f) v.mod docs/usage.txt ir/prelude.h thirdparty/zydis/Zydis.c thirdparty/zydis/Zydis.h thirdparty/zydis/decomp_adapter.h
 	mkdir -p bin
 	$(V) $(VFLAGS) -o $@ cmd/decomp
+
+ui: bin/decomp bin/decomp-ui
+
+bin/decomp-ui: $(wildcard cmd/decomp-ui/*.v cmd/decomp-ui/*.h) v.mod
+	mkdir -p bin
+	$(V) $(UIVFLAGS) -o $@ cmd/decomp-ui
 
 check:
 	$(V) -ownership -check cmd/decomp

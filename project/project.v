@@ -36,9 +36,9 @@ pub:
 	sha256     string
 	quick_hash string
 	size       u64
-	types      string
 	verified   bool
 pub mut:
+	types       string
 	records     []Annotation
 	diagnostics []string
 mut:
@@ -100,8 +100,11 @@ pub fn load(path &string, bytes &[]u8, force bool) !Project {
 	if !verified && !force {
 		return error('project belongs to another binary (use --force to apply unverified assertions)')
 	}
-	mut p := Project{ path: path.clone(), binary: doc.value('binary').string(), sha256: expected, quick_hash: expected_quick, size: expected_size, verified: verified, types: read_bounded(os.join_path(*path, 'types.h'), 4 * 1024 * 1024, true)! }
+	mut p := Project{ path: path.clone(), binary: doc.value('binary').string(), sha256: expected, quick_hash: expected_quick, size: expected_size, verified: verified }
+	// Transfers publish declarations before any records that refer to them.
+	// Reading the log first keeps readers compatible with either snapshot.
 	p.read_annotations()!
+	p.types = read_bounded(os.join_path(*path, 'types.h'), type_header_limit, true)!
 	return p
 }
 

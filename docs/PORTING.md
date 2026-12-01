@@ -88,6 +88,8 @@ complete recompilable translation unit.
   bounded output batches; profiling found substantial repeated work in the
   former per-batch preparation. A substantial performance gap remains on the
   measured medium input, so performance parity is not claimed.
+  The [Ghidra benchmark](GHIDRA_BENCHMARK.md)
+  measures a separate, small ELF corpus.
 * **Instruction boundary:** unsupported x87/MMX/EVEX-AVX512/XOP and other forms
   remain explicit unknowns; some AES and reciprocal operations are opaque
   intrinsics. ARM64 pointer authentication, SVE/SME, exclusive/LSE atomics,
@@ -137,7 +139,7 @@ complete recompilable translation unit.
 
 `make check` runs ownership checking and formatter verification. `make test`
 compiles each V test separately with `-ownership`, rejects allocator diagnostics
-even on exit 0, and runs five CLI integration suites, including the cross-host
+even on exit 0, and runs seven CLI integration suites, including the cross-host
 ARM64 fixture and the original x86-64 source oracle. Individual compilation
 avoids reliance on a V test-driver build that may itself lack ownership support.
 A deliberately invalid fixture must fail with a use-after-move diagnostic.

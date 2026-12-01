@@ -22,6 +22,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y gcc-x86-64-linux-gnu g++-x86-64-linux-gnu binutils-x86-64-linux-gnu libc6-dev-amd64-cross
+      - name: Install PCRE2 development files
+        run: sudo apt-get update && sudo apt-get install -y libpcre2-dev pkg-config
       - name: Build the pinned V compiler
         shell: bash
         run: |

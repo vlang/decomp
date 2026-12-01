@@ -160,7 +160,7 @@ fn (s &Session) apply_frame_names(f &ir.Function, frame &analysis.FrameInfo, mut
 		mut values := []int{}
 		for id, value in frame.addresses {
 			if id >= f.insts.len { break }
-			if value.kind == .frame && value.base == 0 && value.offset == subject.offset && f.insts[id].op != .nop && f.insts[id].bits == 64 {
+			if value.offset == subject.offset && frame_alias_address(&f.insts[id], value) {
 				values << id
 			}
 		}
@@ -177,4 +177,8 @@ fn (s &Session) apply_frame_names(f &ir.Function, frame &analysis.FrameInfo, mut
 		shown.frame_aliases << ir.PresentedFrameAlias{ name: name, offset: subject.offset }
 		for value in values { shown.frame_values[value] = index }
 	}
+}
+
+fn frame_alias_address(inst &ir.Inst, value analysis.FrameValue) bool {
+	return value.kind == .frame && value.base == 0 && inst.op != .nop && inst.bits == 64
 }

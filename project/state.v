@@ -10,7 +10,7 @@ fn read_bounded(path string, limit u64, optional bool) !string {
 }
 
 fn (mut p Project) read_annotations() ! {
-	text := read_bounded(os.join_path(p.path, 'annotations.jsonl'), 256 * 1024 * 1024, true)!
+	text := read_bounded(os.join_path(p.path, 'annotations.jsonl'), annotation_bytes_limit, true)!
 	p.next_line = text.count('\n') + 1
 	if text.len > 0 && !text.ends_with('\n') { p.next_line++ }
 	for i, line in text.split_into_lines() {

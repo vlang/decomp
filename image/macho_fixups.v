@@ -79,12 +79,24 @@ fn macho_rebases(mut img Image, segments &[]Mapping, blob MachBlob) ! {
 		budget -= count
 		for _ in u64(0) .. count {
 			slot := p.slot()!
+			mut entry := Relocation{ slot: slot, source: .macho_rebase, kind: u32(kind), width: macho_fixup_width(kind) }
 			if kind == 1 {
 				target := img.read_u64(slot) or { return error('Mach-O rebase reads unmapped memory') }
 				img.pointers << PointerSlot{ slot: slot, target: target }
+				entry.status = .resolved
+				entry.target = target
 			}
+			img.relocations << entry
 			p.address = checked_add(p.address, step)!
 		}
+	}
+}
+
+fn macho_fixup_width(kind u8) u64 {
+	return match kind {
+		1 { u64(8) }
+		2, 3 { u64(4) }
+		else { u64(0) }
 	}
 }
 
@@ -173,8 +185,19 @@ fn macho_binds(mut img Image, segments &[]Mapping, blob MachBlob, lazy bool) ! {
 		budget -= count
 		for _ in u64(0) .. count {
 			slot := p.slot()!
+			library := macho_library(&img, ordinal)
 			if kind == 1 {
-				img.imports << Import{ name: name.clone(), library: macho_library(&img, ordinal), slot: slot, weak: weak, addend: addend }
+				img.imports << Import{ name: name.clone(), library: library.clone(), slot: slot, weak: weak, addend: addend }
+			}
+			img.relocations << Relocation{
+				slot:    slot
+				source:  if lazy { RelocationSource.macho_lazy_bind } else { .macho_bind }
+				kind:    u32(kind)
+				width:   macho_fixup_width(kind)
+				status:  if kind == 1 { RelocationStatus.binding } else { .unsupported }
+				addend:  addend
+				symbol:  name.clone()
+				library: library
 			}
 			p.address = checked_add(p.address, step)!
 		}
@@ -316,9 +339,22 @@ fn macho_chained(mut img Image, blob MachBlob) ! {
 						return error('chained bind ordinal is out of range')
 					}
 					imp := &parsed_imports[int(fix.ordinal)]
-					img.imports << Import{ name: imp.name.clone(), library: macho_library(&img, imp.ordinal), slot: slot, weak: imp.weak, addend: imp.addend + fix.addend }
+					library := macho_library(&img, imp.ordinal)
+					addend := imp.addend + fix.addend
+					img.imports << Import{ name: imp.name.clone(), library: library.clone(), slot: slot, weak: imp.weak, addend: addend }
+					img.relocations << Relocation{
+						slot:    slot
+						source:  .macho_chain
+						kind:    u32(pointer_format)
+						width:   8
+						status:  .binding
+						addend:  addend
+						symbol:  imp.name.clone()
+						library: library
+					}
 				} else {
 					img.pointers << PointerSlot{ slot: slot, target: fix.target }
+					img.relocations << Relocation{ slot: slot, source: .macho_chain, kind: u32(pointer_format), width: 8, status: .resolved, target: fix.target }
 				}
 				if fix.next == 0 { break }
 				slot = checked_add(slot, fix.next * stride)!

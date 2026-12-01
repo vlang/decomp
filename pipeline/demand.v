@@ -85,15 +85,13 @@ pub mut:
 	present_again []bool
 }
 
-fn demand_record(program &discover.Program, iface &analysis.FunctionInterface, abi ir.Abi) DemandRecord {
+fn demand_record(by_address &map[u64]int, iface &analysis.FunctionInterface, abi ir.Abi) DemandRecord {
 	mut record := DemandRecord{ active: true }
-	fill_demand_record(program, iface, abi, mut record)
+	fill_demand_record(by_address, iface, abi, mut record)
 	return record
 }
 
-fn fill_demand_record(program &discover.Program, iface &analysis.FunctionInterface, abi ir.Abi, mut record DemandRecord) {
-	mut by_address := map[u64]int{}
-	for i in 0 .. program.functions.len { by_address[program.functions[i].address] = i }
+fn fill_demand_record(by_address &map[u64]int, iface &analysis.FunctionInterface, abi ir.Abi, mut record DemandRecord) {
 	for call in iface.calls {
 		callee := by_address[call.target] or { continue }
 		record.uses << ResultUse{callee, call.result_use}
@@ -136,9 +134,7 @@ fn fill_demand_record(program &discover.Program, iface &analysis.FunctionInterfa
 	}
 }
 
-fn record_kind_uses(program &discover.Program, types &analysis.TypeFacts, mut record DemandRecord) {
-	mut by_address := map[u64]int{}
-	for index in 0 .. program.functions.len { by_address[program.functions[index].address] = index }
+fn record_kind_uses(by_address &map[u64]int, types &analysis.TypeFacts, mut record DemandRecord) {
 	for call in types.calls {
 		callee := by_address[call.target] or { continue }
 		result := if !call.result_known {

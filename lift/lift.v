@@ -8,13 +8,33 @@ import ir
 import x86
 
 pub fn function(img &image.Image, program &discover.Program, graph &discover.Function) !ir.Function {
-	if img.arch == .aarch64 { return arm64_function(img, program, graph) }
+	return function_with(img, program, graph, &Options{})
+}
+
+pub fn static_function(img &image.Image, program &discover.Program, graph &discover.Function) !ir.Function {
+	return function_with(img, program, graph, &Options{ immutable_tables: true })
+}
+
+pub struct Options {
+pub:
+	// The static pipeline can use the same immutable-image premise as load folding.
+	immutable_tables bool
+	// A matching debug signature can identify the ABI result register.
+	result_reg int = -1
+}
+
+pub fn function_with(img &image.Image, program &discover.Program, graph &discover.Function, options &Options) !ir.Function {
+	if img.arch == .aarch64 { return arm64_function(img, program, graph, options.result_reg) }
 	mut f := ir.new_function(if graph.c_name.len > 0 {
 		graph.c_name.clone()
 	} else {
 		discover.identifier(&graph.name)
 	}, graph.address, if img.abi == .win64 { ir.Abi.win64 } else { ir.Abi.sysv })
-	result_root := result_register(graph)
+	result_root := if options.result_reg in [0, 70] {
+		options.result_reg
+	} else {
+		result_register(graph)
+	}
 	mut recovered_calls := map[u64]u64{}
 	for call in graph.calls { if call.target != 0 { recovered_calls[call.address] = call.target } }
 	mut blocks := map[u64]int{}
@@ -32,8 +52,17 @@ pub fn function(img &image.Image, program &discover.Program, graph &discover.Fun
 	for bi in 0 .. graph.blocks.len {
 		block := &graph.blocks[bi]
 		mut current := bi
+		plan := if options.immutable_tables {
+			plan_switch(img, graph, block, &blocks)
+		} else {
+			SwitchLoad{}
+		}
+		mut selector := -1
 		for id in block.instructions {
 			ins := &graph.instructions[id]
+			if id == plan.instruction {
+				selector = lift_switch_selector(mut f, current, &ins.operands[plan.operand], &graph.tables[block.table], ins.address)
+			}
 			if ins.is_terminator() { continue }
 			if next := lift_string(mut f, current, ins) {
 				current = next
@@ -93,6 +122,10 @@ pub fn function(img &image.Image, program &discover.Program, graph &discover.Fun
 				}
 			}
 			.indirect_jump {
+				if selector >= 0 {
+					lift_proven_switch(mut f, current, selector, &graph.tables[block.table], &blocks, last.address)
+					continue
+				}
 				value := if last.visible_count > 0 {
 					read_operand(mut f, current, &last.operands[0], 64, last.address)
 				} else {
@@ -665,11 +698,9 @@ fn unknown(mut f ir.Function, block int, ins &x86.Instruction) {
 }
 
 fn callee_name(program &discover.Program, img &image.Image, target u64, slot u64) string {
-	for index in 0 .. program.functions.len {
+	if index := program.function_at(target) {
 		f := &program.functions[index]
-		if f.address == target {
-			return if f.c_name.len > 0 { f.c_name.clone() } else { discover.identifier(&f.name) }
-		}
+		return if f.c_name.len > 0 { f.c_name.clone() } else { discover.identifier(&f.name) }
 	}
 	if index := img.import_index(target, slot) {
 		return discover.identifier(&img.imports[index].name)

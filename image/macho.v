@@ -131,7 +131,7 @@ fn load_macho(mut img Image) ! {
 					sflags := read32(&img.data, p + 64)!
 					skind := sflags & 0xff
 					bss := skind in [u32(1), 12, 18]
-					code := sflags & 0x80000400 != 0
+					code := sflags & 0x80000400 != 0 || skind == 8
 					img.sections << Section{
 						name:        name
 						segment:     segment.clone()

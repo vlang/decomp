@@ -72,6 +72,20 @@ fn test_object_symbols_import_slots_and_table_text() {
 	assert !used_as_table(&[Use{0x100, read, 2}], 0x100, 8, .utf16)
 }
 
+fn test_referenced_wide_string_does_not_borrow_the_previous_string_byte() {
+	mut ro := 'abcde\x00'.bytes()
+	ro << [u8(0x57), 0, 0x69, 0, 0x64, 0, 0x65, 0, 0xe9, 0, 0, 0]
+	img := data_image(ro, []u8{})
+	static_data := statics(&img)
+	uses := [[Use{0x2006, address, 0}]]
+	index := build(&img, &static_data, &uses)
+	assert index.strings.map(it.va) == [u64(0x2000), 0x2006]
+	assert index.strings[1].referenced && index.strings[1].encoding == .utf16
+
+	both := [[Use{0x2004, address, 0}, Use{0x2006, address, 0}]]
+	assert build(&img, &static_data, &both).strings.map(it.va) == [u64(0x2000), 0x2004, 0x2006]
+}
+
 fn test_provenance_two_pass_and_indexed_access() {
 	img := data_image([]u8{len: 0x800}, []u8{len: 16})
 	mut f := ir.new_function('addresses', 0x1000, .sysv)

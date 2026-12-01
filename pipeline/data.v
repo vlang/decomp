@@ -12,6 +12,7 @@ pub:
 	kind       string
 	referenced bool
 	writable   bool
+	truncated  bool @[omitempty]
 }
 
 pub struct XrefRow {
@@ -39,7 +40,7 @@ pub fn (s &Session) string_rows(data &dataindex.Index, filter &string) []StringR
 		if entry.len > span.size { continue }
 		value := dataindex.text(&s.img.data[span.offset..span.offset + entry.len], entry.encoding)
 		if filter.len > 0 && !value.to_lower().contains(filter.to_lower()) { continue }
-		rows << StringRow{ address: '0x${entry.va:x}', length: entry.len, value: value, kind: entry.encoding.str(), referenced: entry.referenced, writable: entry.writable }
+		rows << string_row(&entry, value, false)
 	}
 	return rows
 }

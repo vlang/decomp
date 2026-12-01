@@ -84,7 +84,8 @@ for test in tests:
 if failed:
     sys.exit('FAILED: ' + ', '.join(failed))
 integration_suites = ['integration.py', 'arm64_integration.py', 'libsig_integration.py',
-                      'project_subjects.py', 'upstream_parity.py']
+                      'project_subjects.py', 'project_transfer.py', 'program_diff.py',
+                      'upstream_parity.py']
 for script in integration_suites:
     arguments = [str(binary)] if script == 'libsig_integration.py' else []
     if not run_checked([sys.executable, str(root / 'tests' / script), *arguments], script):

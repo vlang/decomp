@@ -19,6 +19,6 @@ fn decode_at(img &image.Image, address u64) !x86.Instruction {
 
 fn import_name(img &image.Image, target u64, slot u64) string {
 	if index := img.import_index(target, slot) { return img.imports[index].name.clone() }
-	for s in img.symbols { if s.address == target && s.kind == .function { return s.name.clone() } }
+	if index := img.function_symbol_index(target) { return img.symbols[index].name.clone() }
 	return ''
 }

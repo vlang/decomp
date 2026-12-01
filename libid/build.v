@@ -60,13 +60,15 @@ pub fn (m &DebugModules) module_at(address u64) ?int {
 
 pub struct DebugName implements IClone {
 pub mut:
-	address      u64
-	size         u64
-	name         string
-	params       []DebugParam
-	params_known bool
-	return_type  string
-	variadic     bool
+	address                   u64
+	size                      u64
+	name                      string
+	params                    []DebugParam
+	params_known              bool
+	return_type               string
+	result_type               DebugType
+	normal_calling_convention bool
+	variadic                  bool
 }
 
 pub enum ParamClass {
@@ -77,9 +79,27 @@ pub enum ParamClass {
 
 pub struct DebugParam implements IClone {
 pub mut:
-	name  string
-	typ   string
-	class ParamClass
+	name   string
+	typ    string
+	class  ParamClass
+	scalar DebugType
+}
+
+pub enum DebugTypeKind {
+	unknown
+	integer
+	boolean
+	floating
+	pointer
+}
+
+pub struct DebugType implements IClone {
+pub:
+	kind     DebugTypeKind
+	bits     int
+	signed   bool
+	spelling string
+	forward  string
 }
 
 pub struct NameSet implements IClone {

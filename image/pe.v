@@ -270,14 +270,34 @@ fn pe_relocations(mut img Image, dir PeDirectory) ! {
 		page := u64(pe_field(&img, p)!)
 		size := u64(pe_field(&img, p + 4)!)
 		if size < 8 || size > dir.size - offset { return error('invalid PE relocation block size') }
-		for i in u64(0) .. (size - 8) / 2 {
+		count := (size - 8) / 2
+		for i := u64(0); i < count; i++ {
 			word := img.read_u16(p + 8 + i * 2) or { return error('truncated PE relocation entry') }
-			if word >> 12 == 10 {
-				slot := checked_add(img.image_base, page + u64(word & 0xfff))!
+			kind := u32(word >> 12)
+			if kind == 0 { continue } // ABSOLUTE entries fill unused space.
+			slot := checked_add(img.image_base, page + u64(word & 0xfff))!
+			width := match kind {
+				1, 2, 4 { u64(2) }
+				3 { u64(4) }
+				10 { u64(8) }
+				else { u64(0) }
+			}
+			mut entry := Relocation{ slot: slot, source: .pe_base, kind: kind, width: width }
+			if kind == 10 {
+				entry.status = .unresolved
 				if target := img.read_u64(slot) {
 					img.pointers << PointerSlot{ slot: slot, target: target }
+					entry.status = .resolved
+					entry.target = target
 				}
 			}
+			if kind == 4 {
+				i++
+				if i >= count { return error('truncated PE HIGHADJ relocation') }
+				low := img.read_u16(p + 8 + i * 2) or { return error('truncated PE HIGHADJ relocation') }
+				entry.addend = i64(i16(low))
+			}
+			img.relocations << entry
 		}
 		offset += size
 	}

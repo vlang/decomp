@@ -54,6 +54,12 @@ assert any(c['name'] == 'arm_twice' for c in descriptions['arm_call']['callees']
 assert 'lsl #3' in run('disasm', fixture, '--function', 'arm_sum')
 assert 'v0.4s' in run('disasm', fixture, '--function', 'arm_vector')
 assert 'get_reg' in run('ir', fixture, '--function', 'arm_add', '--stage', 'lifted')
+graph = json.loads(run('cfg', fixture, '--function', 'arm_sum', '--json'))
+assert graph['address'] == functions['arm_sum']['address']
+assert {edge['kind'] for edge in graph['edges']} >= {'taken', 'not-taken'}
+assert all(not block['unresolved'] for block in graph['blocks'])
+assert all(not edge['outside'] and edge['case_index'] is None for edge in graph['edges'])
+assert run('cfg', fixture, '--address', graph['address']).startswith('digraph cfg {\n')
 assert run('decompile', fixture, '--address', functions['arm_add']['address']) == descriptions['arm_add']['text']
 checked = run('selfcheck', fixture, '--jobs', 4, '--seeds', 2)
 assert 'verification failures: 0' in checked and 'unknown effects: 0' in checked
@@ -83,6 +89,13 @@ with tempfile.TemporaryDirectory(prefix='arm64-integration-', dir=root / 'build'
     recovered = json.loads(run('functions', stripped, '--json'))
     assert {r['address'] for r in recovered} >= {r['address'] for r in functions.values()}
     assert 'return' in run('decompile', stripped, '--address', functions['arm_sum']['address'])
+    comparison = json.loads(run('compare', binary, stripped, '--json'))
+    assert comparison['architecture'] == 'aarch64'
+    matched_rows = {r['before']['name']: r for r in comparison['functions'] if r['status'] == 'matched'}
+    assert set(matched_rows) >= set(functions)
+    assert all(r['code'] == 'identical_bytes' and not r['moved'] for r in matched_rows.values())
+    assert matched_rows['arm_sum']['evidence'] == 'exact_bytes'
+    assert '\texact_bytes\tidentical_bytes\t' in run('compare', binary, stripped)
 
     signatures = directory / 'fixture.libsig'
     run('libsig', 'build', binary, '--all-symbols', '--library', 'arm64-fixture', '-o', signatures)
@@ -105,17 +118,21 @@ with tempfile.TemporaryDirectory(prefix='arm64-integration-', dir=root / 'build'
         {'id': 1, 'op': 'info'},
         {'id': 2, 'op': 'decompile', 'function': 'sum_values'},
         {'id': 3, 'op': 'callees', 'function': 'arm_call'},
+        {'id': 4, 'op': 'cfg', 'address': graph['address']},
     ]
     answers = [json.loads(line) for line in run('serve', binary, input='\n'.join(map(json.dumps, requests)) + '\n').splitlines()]
     assert all(row['ok'] for row in answers)
     assert answers[1]['result']['text'] == asserted['text']
     assert any(row['target'] == functions['arm_twice']['address'] for row in answers[2]['result']['xrefs'])
+    assert answers[3]['result'] == graph
     requests = [
         {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2024-11-05'}},
         {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call', 'params': {'name': 'decompile', 'arguments': {'function': 'sum_values'}}},
+        {'jsonrpc': '2.0', 'id': 3, 'method': 'tools/call', 'params': {'name': 'cfg', 'arguments': {'function': 'arm_sum'}}},
     ]
     answers = [json.loads(line) for line in run('mcp', binary, input='\n'.join(map(json.dumps, requests)) + '\n').splitlines()]
     assert answers[0]['result']['serverInfo']['name'] == 'decomp'
     assert 'sum_values' in answers[1]['result']['content'][0]['text']
+    assert json.loads(answers[2]['result']['content'][0]['text']) == graph
 
 print('ARM64 integration: discovery, semantics checks, ABI, stripped ELF, projects, libsig, exports, serve and MCP passed')

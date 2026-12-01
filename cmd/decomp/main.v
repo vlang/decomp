@@ -28,9 +28,13 @@ fn parse(argv &[]string) !Args {
 	if argv.len == 0 { return Args{ command: 'help' } }
 	mut a := Args{ command: (*argv)[0].clone() }
 	value_flags := ['function', 'address', 'name', 'out', 'grep', 'stage', 'project', 'dir', 'comment',
-		'sig', 'type', 'decl', 'seeds', 'jobs', 'by', 'note', 'libsig', 'pdb']
+		'sig', 'type', 'decl', 'seeds', 'jobs', 'by', 'note', 'libsig', 'pdb', 'length',
+		'source-project', 'max-ranges', 'category', 'replace-from', 'expect-types', 'expect-plan',
+		'new-name']
 	bool_flags := ['json', 'single-file', 'verify', 'no-project', 'force', 'no-gap-scan', 'addresses',
-		'delete', 'help', 'no-libsig', 'libsig-only', 'no-debug', 'no-strnames']
+		'delete', 'clear-name', 'clear-sig', 'clear-type', 'clear-comment', 'help', 'no-libsig',
+		'libsig-only', 'no-debug', 'no-strnames', 'read-only', 'apply', 'relative', 'projects',
+		'references', 'stack-references', 'register-references', 'instructions', 'data', 'calls']
 	mut i := 1
 	mut positional_only := false
 	for i < argv.len {
@@ -64,7 +68,7 @@ fn parse(argv &[]string) !Args {
 	}
 	if a.command == 'project' {
 		if a.positionals.len < 2 && 'help' !in a.flags {
-			return error('project requires init|check|status|compact and FILE')
+			return error('project requires init|check|status|compact|types and FILE')
 		}
 		if a.positionals.len >= 2 { a.file = a.positionals[1].clone() }
 	} else if a.positionals.len > 0 {
@@ -82,21 +86,51 @@ fn validate_options(a &Args) ! {
 		return error('--no-project cannot be used with ${a.command}')
 	}
 	if a.has('no-debug') && a.has('pdb') { return error('--no-debug cannot be used with --pdb') }
-	common := ['project', 'no-project', 'force', 'no-gap-scan', 'jobs', 'help', 'libsig', 'no-libsig',
-		'libsig-only', 'pdb', 'no-debug', 'no-strnames']
+	common := if a.command == 'compare' {
+		['no-project', 'no-gap-scan', 'no-debug', 'help']
+	} else if a.command == 'transfer' {
+		['project', 'source-project', 'no-gap-scan', 'no-debug', 'help']
+	} else if a.command in ['bookmark', 'function-tag'] {
+		['project', 'help']
+	} else if a.command == 'diff' {
+		['help']
+	} else {
+		['project', 'no-project', 'force', 'no-gap-scan', 'jobs', 'help', 'libsig', 'no-libsig',
+			'libsig-only', 'pdb', 'no-debug', 'no-strnames']
+	}
 	extra := match a.command {
-		'info' { ['json'] }
+		'info', 'memory-map', 'compare' { ['json'] }
+		'transfer' { ['apply', 'expect-plan', 'json'] }
+		'diff' {
+			['address', 'length', 'max-ranges', 'relative', 'projects', 'source-project', 'project',
+				'references', 'stack-references', 'register-references', 'instructions', 'data',
+				'json']
+		}
+		'bytes' { ['address', 'length', 'json'] }
 		'functions', 'imports', 'classes', 'class', 'globals' { ['json', 'name'] }
 		'disasm' { ['function', 'address'] }
 		'ir' { ['function', 'address', 'stage', 'addresses'] }
 		'decompile' { ['function', 'address', 'json', 'verify', 'seeds', 'addresses'] }
+		'cfg' { ['function', 'address', 'json', 'calls'] }
 		'export' { ['out', 'name', 'single-file', 'verify', 'seeds', 'addresses'] }
 		'strings' { ['grep', 'json'] }
 		'xrefs', 'callers', 'callees' { ['function', 'address', 'json'] }
 		'vtables', 'vcalls' { ['json'] }
 		'bench', 'selfcheck' { ['verify', 'seeds', 'addresses'] }
-		'project' { ['dir'] }
-		'annotate' { ['dir', 'name', 'comment', 'sig', 'type', 'decl', 'delete', 'by', 'note'] }
+		'serve' { ['read-only'] }
+		'project' {
+			if a.positionals.len > 0 && a.positionals[0] == 'types' {
+				['dir', 'json', 'replace-from', 'expect-types']
+			} else {
+				['dir']
+			}
+		}
+		'bookmark' { ['dir', 'address', 'type', 'category', 'comment', 'json'] }
+		'function-tag' { ['dir', 'name', 'new-name', 'address', 'comment', 'json'] }
+		'annotate' {
+			['dir', 'name', 'comment', 'sig', 'type', 'decl', 'delete', 'clear-name', 'clear-sig',
+				'clear-type', 'clear-comment', 'by', 'note']
+		}
 		else { []string{} }
 	}
 	for flag in a.flags.keys() {
@@ -110,7 +144,17 @@ fn validate_options(a &Args) ! {
 	if a.command == 'project' && a.positionals.len != 2 {
 		return error('project requires exactly ACTION FILE')
 	}
-	if a.command !in ['project', 'annotate'] && a.positionals.len != 1 {
+	if a.command == 'bookmark' && a.positionals.len != 2 {
+		return error('bookmark requires FILE list|set|remove')
+	}
+	if a.command == 'function-tag' && a.positionals.len != 2 {
+		return error('function-tag requires FILE list|create|edit|assign|unassign|delete')
+	}
+	if a.command in ['compare', 'transfer', 'diff'] && a.positionals.len != 2 {
+		return error('${a.command} requires exactly OLD NEW')
+	}
+	if a.command !in ['project', 'annotate', 'bookmark', 'function-tag', 'compare', 'transfer',
+		'diff'] && a.positionals.len != 1 {
 		return error('${a.command} requires exactly one FILE')
 	}
 }
@@ -149,8 +193,28 @@ fn main() {
 fn run(a &Args) ! {
 	if a.file.len == 0 { return error('missing FILE; use --help') }
 	validate_options(a)!
+	if a.command == 'compare' {
+		run_compare(a)!
+		return
+	}
+	if a.command == 'transfer' {
+		run_transfer(a)!
+		return
+	}
+	if a.command == 'diff' {
+		run_diff(a)!
+		return
+	}
 	if a.command == 'project' {
 		run_project(a)!
+		return
+	}
+	if a.command == 'bookmark' {
+		run_bookmark(a)!
+		return
+	}
+	if a.command == 'function-tag' {
+		run_function_tag(a)!
 		return
 	}
 	if a.command == 'annotate' {
@@ -159,7 +223,7 @@ fn run(a &Args) ! {
 	}
 	valid := ['info', 'functions', 'imports', 'disasm', 'ir', 'decompile', 'export', 'strings',
 		'globals', 'vcalls', 'xrefs', 'callers', 'callees', 'vtables', 'classes', 'class', 'bench',
-		'selfcheck', 'serve', 'mcp']
+		'selfcheck', 'serve', 'mcp', 'memory-map', 'bytes', 'cfg']
 	if a.command !in valid { return error('unknown command ${a.command}; use --help') }
 	mut timer := time.new_stopwatch()
 	jobs := if a.has('jobs') { strconv.atoi(a.option('jobs'))! } else { 0 }
@@ -181,11 +245,42 @@ fn run(a &Args) ! {
 	address_text := a.option('address')
 	address := if a.has('address') { project.parse_address(&address_text)! } else { u64(0) }
 	match a.command {
+		'cfg' {
+			index := s.select(&name, address, a.has('address'))!
+			graph := s.control_flow_with_calls(index, a.has('calls'))!
+			if a.has('json') {
+				println(json2.encode(graph))
+			} else {
+				print(graph.dot())
+			}
+		}
 		'info' {
 			if a.has('json') {
 				println(json2.encode(Info{ file: s.path.clone(), format: s.img.format.str(), architecture: s.img.arch.str(), abi: s.img.abi.str(), entry: '0x${s.img.entry:x}', image_base: '0x${s.img.image_base:x}', file_size: s.img.data.len, functions: s.program.functions.len, sections: s.img.sections.len, imports: s.img.imports.len, warnings: s.img.warnings.clone() }))
 			} else {
 				print(s.info())
+			}
+		}
+		'memory-map' {
+			rows := s.memory_map()
+			if a.has('json') {
+				println(json2.encode(rows))
+			} else {
+				println('start\tend\tpermissions\tfile_offset\tfile_size\tzero_fill\trelro')
+				for row in rows {
+					println('${row.start}\t${row.end}\t${row.permissions}\t0x${row.file_offset:x}\t${row.file_size}\t${row.zero_fill}\t${row.relro}')
+				}
+			}
+		}
+		'bytes' {
+			if !a.has('address') || !a.has('length') {
+				return error('bytes requires --address VA and --length N')
+			}
+			length := strconv.atoi(a.option('length'))!
+			if a.has('json') {
+				println(json2.encode(s.memory_bytes(address, length)!))
+			} else {
+				print(s.memory_dump(address, length)!)
 			}
 		}
 		'functions' {
@@ -364,8 +459,8 @@ fn run(a &Args) ! {
 			}
 			if failures > 0 { exit(1) }
 		}
-		'serve' { serve(s, false)! }
-		'mcp' { serve(s, true)! }
+		'serve' { serve(s, false, a.has('read-only'))! }
+		'mcp' { serve(s, true, false)! }
 		else {}
 	}
 }
@@ -393,19 +488,29 @@ fn project_path(a &Args) string {
 fn run_project(a &Args) ! {
 	action := a.positionals[0].clone()
 	path := project_path(a)
+	if action == 'types' {
+		run_project_types(a, &path)!
+		return
+	}
 	bytes := os.read_bytes(a.file)!
 	if action == 'init' {
 		project.init(&a.file, &path, &bytes)!
 		println('created ${path}')
 		return
 	}
+	mut guard := project.lock_edits(&path, action != 'compact')!
+	defer { guard.release() }
 	p := project.load(&path, &bytes, a.has('force'))!
 	img := image.parse(bytes.clone())!
 	match action {
 		'check', 'status' {
 			p.validate_for_target(pipeline.image_project_abi(&img))!
+			bookmarks := p.bookmarks()!
+			tags := p.function_tags()!
 			session := pipeline.open(&a.file, &pipeline.Options{ project_dir: path.clone(), force: a.has('force'), gap_scan: !a.has('no-gap-scan'), no_debug: a.has('no-debug'), pdb_path: a.option('pdb'), no_string_names: a.has('no-strnames'), libsig: pipeline.LibsigOptions{ off: a.has('no-libsig'), files: a.libsig_files.clone(), only_files: a.has('libsig-only') } })!
 			println('project: ${path}\nverified: ${p.verified}\nrecords: ${p.records.len}\ndiagnostics: ${p.diagnostics.len + session.program.diagnostics.len}')
+			println('bookmarks: ${bookmarks.len}')
+			println('function tags: ${tags.len}')
 			for d in p.diagnostics { eprintln(d) }
 			for d in session.program.diagnostics { eprintln(d) }
 		}
@@ -422,12 +527,15 @@ fn run_annotate(a &Args) ! {
 	if a.positionals.len < 2 { return error('annotate requires a subject') }
 	path := project_path(a)
 	bytes := os.read_bytes(a.file)!
-	_ := project.load(&path, &bytes, a.has('force'))!
+	mut guard := project.lock_edits(&path, false)!
+	defer { guard.release() }
+	mut pending := project.load(&path, &bytes, a.has('force'))!
 	img := image.parse(bytes.clone())!
 	kind := a.positionals[1].clone()
 	if kind == 'types' {
 		if a.positionals.len != 2 { return error('annotate types accepts no address') }
-		for flag in ['name', 'comment', 'sig', 'type', 'delete', 'by', 'note'] {
+		for flag in ['name', 'comment', 'sig', 'type', 'delete', 'clear-name', 'clear-sig', 'clear-type',
+			'clear-comment', 'by', 'note'] {
 			if a.has(flag.clone()) { return error('--${flag} does not apply to type declarations') }
 		}
 		declaration := a.option('decl')
@@ -443,13 +551,36 @@ fn run_annotate(a &Args) ! {
 	}
 	by := a.option('by')
 	note := a.option('note')
-	record := project.new_annotation(&subject, &props, a.has('delete'), &by, &note)!
+	mut clear := map[string]string{}
+	for key in ['name', 'sig', 'type', 'comment'] {
+		flag := 'clear-${key}'
+		if a.has(flag) {
+			if key in props || a.has('delete') {
+				return error('--${flag} conflicts with --${key} or --delete')
+			}
+			clear[key.clone()] = ''
+		}
+	}
 	// Binding needs the decoded image, while storage validation uses the
 	// pending project. Keeping the load independent also permits repairing an
 	// invalid old signature by appending a valid replacement.
 	session := pipeline.open(&a.file, &pipeline.Options{ no_project: true, force: a.has('force'), gap_scan: !a.has('no-gap-scan'), no_debug: a.has('no-debug'), pdb_path: a.option('pdb'), no_string_names: a.has('no-strnames'), libsig: pipeline.LibsigOptions{ off: a.has('no-libsig'), files: a.libsig_files.clone(), only_files: a.has('libsig-only') } })!
+	abi := pipeline.image_project_abi(&img)
+	if clear.len == 0 {
+		record := project.new_annotation(&subject, &props, a.has('delete'), &by, &note)!
+		bound := session.bind_annotation(&record)!
+		project.append_checked_for_target(&path, &bound, abi)!
+		return
+	}
+	retraction := project.new_annotation(&subject, &clear, true, &by, &note)!
+	if props.len == 0 {
+		project.append_checked_for_target(&path, &retraction, abi)!
+		return
+	}
+	record := project.new_annotation(&subject, &props, false, &by, &note)!
 	bound := session.bind_annotation(&record)!
-	project.append_checked_for_target(&path, &bound, pipeline.image_project_abi(&img))!
+	empty_types := ''
+	pending.append_transferred(&[retraction, bound], &empty_types, abi)!
 }
 
 fn annotate_subject(a &Args) !project.Subject {

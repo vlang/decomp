@@ -196,6 +196,7 @@ fn (s &Session) fill_presentation(index int, analyzed &Analyzed, prepared &Prepa
 	}
 	s.fill_data_presentation(index, f, prepared, mut shown)
 	s.fill_virtual_presentation(f, facts, prepared, mut shown)
+	s.apply_debug_types(f, mut shown)
 	s.apply_project_presentation(f, facts, mut shown)!
 }
 

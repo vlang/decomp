@@ -59,9 +59,23 @@ fn (b &CodeBits) count() u64 {
 
 fn executable_ranges(img &image.Image) []CodeRange {
 	mut ranges := []CodeRange{}
-	for m in img.mappings {
-		if m.executable && m.file_size > 0 && m.file_size <= ~u64(0) - m.va {
-			ranges << CodeRange{ start: m.va, end: m.va + m.file_size }
+	if img.format == .macho && img.sections.len > 0 {
+		for i in 0 .. img.sections.len {
+			section := &img.sections[i]
+			if !section.executable || !img.is_executable(section.address) { continue }
+			span := img.file_span(section.address) or { continue }
+			size := if section.file_size < u64(span.size) {
+				section.file_size
+			} else {
+				u64(span.size)
+			}
+			ranges << CodeRange{ start: section.address, end: section.address + size }
+		}
+	} else {
+		for m in img.mappings {
+			if m.executable && m.file_size > 0 && m.file_size <= ~u64(0) - m.va {
+				ranges << CodeRange{ start: m.va, end: m.va + m.file_size }
+			}
 		}
 	}
 	normalize_ranges(mut ranges)

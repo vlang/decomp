@@ -44,6 +44,33 @@ fn test_new_call_target_splits_previously_explored_function() {
 	assert p.callers(1).len == 2
 }
 
+fn test_nop_aligned_elf_leaf_is_discovered_from_a_backward_tail_jump() {
+	// RET and linker padding, an otherwise unreferenced leaf at 0x1010,
+	// more padding, then the entry at 0x1020, which jumps to the leaf.
+	mut code := [u8(0xc3)]
+	code << []u8{len: 15, init: 0x90}
+	code << [u8(0x89), 0xf8, 0xc3]
+	code << []u8{len: 13, init: 0x90}
+	code << [u8(0xeb), 0xee]
+	mut img := recovery_image(code.clone())
+	img.entry = 0x1020
+	options := Options{ gap_scan: false, pointer_scan: false }
+	p := discover(&img, &options)!
+	assert p.functions.map(it.address) == [u64(0x1010), 0x1020]
+	assert p.functions[0].source == 'tail target (likely)'
+	assert p.functions[1].blocks[0].end == .tail_call
+	assert p.callers(0) == [CallEdge{ caller: 1, callee: 0, tail: true }]
+
+	// An ordinary conditional backward branch keeps both paths in the caller.
+	code[32] = 0x74
+	code << u8(0xc3)
+	mut conditional := recovery_image(code)
+	conditional.entry = 0x1020
+	q := discover(&conditional, &options)!
+	assert q.functions.map(it.address) == [u64(0x1020)]
+	assert q.functions[0].blocks[0].address == 0x1010
+}
+
 fn test_instruction_interior_target_remains_dangling() {
 	// je one byte into mov eax,0x12345678, while fallthrough decodes the mov.
 	img := recovery_image([u8(0x85), 0xff, 0x74, 1, 0xb8, 0x78, 0x56, 0x34, 0x12, 0xc3])

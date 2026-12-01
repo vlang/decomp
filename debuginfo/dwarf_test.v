@@ -48,13 +48,17 @@ int main(void) { return internal(varargs(3, 5)) + (int)mix((const int *)&global_
 			if f.name == 'mix' {
 				assert f.params_known
 				assert f.return_type == 'double', 'DWARF ${version}: ${f}'
+				assert f.result_type.kind == .floating && f.result_type.bits == 64
 				assert f.params.len == 2
 				assert f.params[0].name == 'count'
 				assert f.params[0].typ == 'CountPtr'
 				assert f.params[0].class == .integer
+				assert f.params[0].scalar.kind == .pointer
+				assert f.params[0].scalar.spelling == 'int32_t const *'
 				assert f.params[1].name == 'factor'
 				assert f.params[1].typ == 'double'
 				assert f.params[1].class == .floating
+				assert f.params[1].scalar.spelling == 'double'
 			}
 			if f.name == 'varargs' {
 				assert f.variadic

@@ -23,8 +23,65 @@ fn name_of(file &[]u8, sections &map[string]Span, unit &Unit, index int, depth i
 }
 
 struct TypeText {
-	text  string
-	class libid.ParamClass = .other
+	text    string
+	class   libid.ParamClass = .other
+	scalar  libid.DebugType
+	pointee string
+	record  string
+}
+
+fn dwarf_scalar(encoding u64, size u64) libid.DebugType {
+	width := int(size * 8)
+	if encoding == 4 && size in [u64(4), 8] {
+		return libid.DebugType{
+			kind:     .floating
+			bits:     width
+			spelling: if size == 4 {
+				'float'
+			} else {
+				'double'
+			}
+		}
+	}
+	if encoding == 2 && size == 1 {
+		return libid.DebugType{ kind: .boolean, bits: 8, spelling: 'bool' }
+	}
+	if encoding in [u64(5), 6, 7, 8] && size in [u64(1), 2, 4, 8] {
+		signed := encoding in [u64(5), 6]
+		prefix := if signed { 'int' } else { 'uint' }
+		return libid.DebugType{ kind: .integer, bits: width, signed: signed, spelling: '${prefix}${width}_t' }
+	}
+	return libid.DebugType{}
+}
+
+fn dwarf_tag(name &string, prefix &string) string {
+	if name.len == 0 || name.len > 128 || (*name)[0].is_digit() { return '' }
+	for c in name.bytes() { if !c.is_alnum() && c != `_` { return '' } }
+	// C keywords and builtin names can occur in metadata from other languages.
+	if *name in ['void', 'int', 'char', 'float', 'double', 'bool', 'short', 'long', 'unsigned',
+		'signed', 'struct', 'union', 'enum', 'const', 'volatile', 'restrict', 'auto', 'break',
+		'case', 'continue', 'default', 'do', 'else', 'extern', 'for', 'goto', 'if', 'inline', 'register',
+		'return', 'sizeof', 'static', 'switch', 'typedef', 'while', 'true', 'false'] || name.starts_with('_') {
+		return ''
+	}
+	return '${*prefix} ${*name}'
+}
+
+fn dwarf_indirect(tag u64, pointee &TypeText, missing bool, width u64) libid.DebugType {
+	inner := &pointee.scalar
+	if tag == 0x0f && width == 8 {
+		if missing { return libid.DebugType{ kind: .pointer, bits: 64, spelling: 'void *' } }
+		if pointee.record.len > 0 {
+			return libid.DebugType{ kind: .pointer, bits: 64, spelling: '${pointee.pointee} *', forward: pointee.record.clone() }
+		}
+		if inner.spelling.len == 0 { return libid.DebugType{} }
+		return libid.DebugType{ kind: .pointer, bits: 64, spelling: '${inner.spelling} *', forward: inner.forward.clone() }
+	}
+	if tag in [u64(0x26), 0x35] && inner.spelling.len > 0 {
+		qualifier := if tag == 0x26 { 'const' } else { 'volatile' }
+		return libid.DebugType{ kind: inner.kind, bits: inner.bits, signed: inner.signed, spelling: '${inner.spelling} ${qualifier}', forward: inner.forward.clone() }
+	}
+	return libid.DebugType{}
 }
 
 fn type_text(file &[]u8, sections &map[string]Span, unit &Unit, index int) TypeText {
@@ -61,7 +118,7 @@ fn type_name(file &[]u8, sections &map[string]Span, unit &Unit, index int, depth
 			} else {
 				libid.ParamClass.other
 			}
-			return TypeText{ text: if name.len > 0 { name.clone() } else { '?' }, class: class }
+			return TypeText{ text: if name.len > 0 { name.clone() } else { '?' }, class: class, scalar: dwarf_scalar(encoding.value, size.value) }
 		}
 		0x0f, 0x1f, 0x10, 0x42, 0x26, 0x35, 0x37, 0x47, 0x01 {
 			pointee := if inner >= 0 {
@@ -87,7 +144,20 @@ fn type_name(file &[]u8, sections &map[string]Span, unit &Unit, index int, depth
 			} else {
 				pointee.class
 			}
-			return TypeText{ text: '${pointee.text}${suffix}', class: class }
+			has_target := unit.attr(index, 0x49) != none
+			size := unit.attr(index, 0x0b) or { Attr{ value: u64(unit.address_size) } }
+			qualifies_record := die.tag in [u64(0x26), 0x35] && pointee.record.len > 0
+			return TypeText{
+				text:    '${pointee.text}${suffix}'
+				class:   class
+				scalar:  dwarf_indirect(die.tag, &pointee, !has_target, size.value)
+				pointee: if qualifies_record {
+					pointee.pointee + suffix
+				} else {
+					''
+				}
+				record:  if qualifies_record { pointee.record.clone() } else { '' }
+			}
 		}
 		0x16 {
 			pointee := if inner >= 0 {
@@ -95,7 +165,7 @@ fn type_name(file &[]u8, sections &map[string]Span, unit &Unit, index int, depth
 			} else {
 				TypeText{}
 			}
-			return TypeText{ text: if name.len > 0 { name.clone() } else { '?' }, class: pointee.class }
+			return TypeText{ text: if name.len > 0 { name.clone() } else { '?' }, class: pointee.class, scalar: pointee.scalar.clone(), pointee: pointee.pointee.clone(), record: pointee.record.clone() }
 		}
 		0x13, 0x02, 0x17, 0x04 {
 			prefix := if die.tag == 0x17 {
@@ -105,17 +175,20 @@ fn type_name(file &[]u8, sections &map[string]Span, unit &Unit, index int, depth
 			} else {
 				'struct'
 			}
+			record := if prefix == 'enum' { '' } else { dwarf_tag(&name, &prefix) }
 			return TypeText{
-				text:  '${prefix} ${if name.len > 0 {
+				text:    '${prefix} ${if name.len > 0 {
 					name.clone()
 				} else {
 					'{anonymous}'
 				}}'
-				class: if die.tag == 0x04 {
+				class:   if die.tag == 0x04 {
 					libid.ParamClass.integer
 				} else {
 					libid.ParamClass.other
 				}
+				pointee: record.clone()
+				record:  record
 			}
 		}
 		0x15 { return TypeText{ text: 'fn' } }
@@ -138,13 +211,14 @@ fn debug_function(file &[]u8, sections &map[string]Span, unit &Unit, index int) 
 			size = high.value
 		}
 	}
-	return libid.DebugName{ address: address, size: size, name: name.clone(), params_known: true, return_type: ret.text.clone() }
+	convention := unit.attr(index, 0x36) or { Attr{ value: 1 } }
+	return libid.DebugName{ address: address, size: size, name: name.clone(), params_known: true, return_type: ret.text.clone(), result_type: ret.scalar.clone(), normal_calling_convention: convention.value == 1 }
 }
 
 fn debug_parameter(file &[]u8, sections &map[string]Span, unit &Unit, index int) libid.DebugParam {
 	name := name_of(file, sections, unit, index, 0) or { '' }
 	typ := type_text(file, sections, unit, index)
-	return libid.DebugParam{ name: name.clone(), typ: typ.text.clone(), class: typ.class }
+	return libid.DebugParam{ name: name.clone(), typ: typ.text.clone(), class: typ.class, scalar: typ.scalar.clone() }
 }
 
 fn debug_variable(file &[]u8, sections &map[string]Span, unit &Unit, index int) ?libid.DebugData {

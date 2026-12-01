@@ -151,11 +151,16 @@ fn (mut d DiscoveryDriver) split_shared(img &image.Image) bool {
 	normalize_ranges(mut overlaps)
 	mut heads := map[u64]bool{}
 	for id, _ in sharers {
-		for b in d.functions[id].blocks {
-			for range in overlaps {
-				if range.start > b.address && range.start < b.end_address {
-					heads[range.start] = true
-				}
+		for bi in 0 .. d.functions[id].blocks.len {
+			b := &d.functions[id].blocks[bi]
+			mut lo := 0
+			mut hi := overlaps.len
+			for lo < hi {
+				mid := lo + (hi - lo) / 2
+				if overlaps[mid].start <= b.address { lo = mid + 1 } else { hi = mid }
+			}
+			for i := lo; i < overlaps.len && overlaps[i].start < b.end_address; i++ {
+				heads[overlaps[i].start] = true
 			}
 			if _ := range_at(&overlaps, b.end_address - 1) { continue }
 			for edge in b.edges {
@@ -165,26 +170,33 @@ fn (mut d DiscoveryDriver) split_shared(img &image.Image) bool {
 			}
 		}
 	}
+	mut ordered := heads.keys()
+	ordered.sort()
 	mut veto := []CodeRange{}
 	for id, _ in sharers {
 		mut misaligned := false
-		for head, _ in heads {
-			for b in d.functions[id].blocks {
-				if head < b.address || head >= b.end_address { continue }
-				mut boundary := false
-				for ins in d.functions[id].instructions {
-					if ins.address == head {
-						boundary = true
-						break
-					}
+		for bi in 0 .. d.functions[id].blocks.len {
+			f := &d.functions[id]
+			b := &f.blocks[bi]
+			mut pos := 0
+			first := first_entry_at_or_after(&ordered, b.address)
+			for i := first; i < ordered.len && ordered[i] < b.end_address; i++ {
+				head := ordered[i]
+				for pos < b.instructions.len && f.instructions[b.instructions[pos]].address < head {
+					pos++
 				}
-				if !boundary { misaligned = true }
+				if pos == b.instructions.len || f.instructions[b.instructions[pos]].address != head {
+					misaligned = true
+					break
+				}
 			}
+			if misaligned { break }
 		}
 		if misaligned {
 			d.functions[id].overlap = true
 			d.diagnostics << '0x${d.seeds[id].address:x}: instructions overlap another function at different boundaries'
-			for b in d.functions[id].blocks {
+			for bi in 0 .. d.functions[id].blocks.len {
+				b := &d.functions[id].blocks[bi]
 				veto << CodeRange{ start: b.address, end: b.end_address }
 			}
 		}
@@ -192,8 +204,6 @@ fn (mut d DiscoveryDriver) split_shared(img &image.Image) bool {
 	normalize_ranges(mut veto)
 	empty := ''
 	mut added := false
-	mut ordered := heads.keys()
-	ordered.sort()
 	for head in ordered {
 		if _ := range_at(&veto, head) { continue }
 		if d.add(img, head, &empty, 'shared tail', .hinted) { added = true }

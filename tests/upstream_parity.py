@@ -186,9 +186,12 @@ int main(void) {
         char random_text[40];
         snprintf(random_text, sizeof(random_text), "  %d%s", (int32_t)(x % 2000000001) - 1000000000,
                  i % 2 ? "suffix" : "");
-        const char *text = i < sizeof(parse_cases) / sizeof(parse_cases[0]) ? parse_cases[i] : random_text;
-        char original_text[40];
-        strcpy(original_text, text);
+        const char *selected_text = i < sizeof(parse_cases) / sizeof(parse_cases[0]) ? parse_cases[i] : random_text;
+        // The recovered signature may omit const. Give each implementation a
+        // writable copy and retain the comparison that detects input mutation.
+        char text[40], original_text[40];
+        strcpy(text, selected_text);
+        strcpy(original_text, selected_text);
         int parsed[3] = {1234567, (int32_t)x, -7654321}, reference_parsed[3];
         memcpy(reference_parsed, parsed, sizeof(parsed));
         int reference_status = reference_parse_int(original_text, &reference_parsed[1]);

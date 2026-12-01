@@ -7,7 +7,7 @@ import image
 import ir
 import x86
 
-fn arm64_function(img &image.Image, program &discover.Program, graph &discover.Function) !ir.Function {
+fn arm64_function(img &image.Image, program &discover.Program, graph &discover.Function, declared_result int) !ir.Function {
 	abi := if img.format == .macho {
 		ir.Abi.darwin_arm64
 	} else if img.format == .pe || img.abi == .win64 {
@@ -26,7 +26,13 @@ fn arm64_function(img &image.Image, program &discover.Program, graph &discover.F
 		integer_written = integer_written || ins.write_regs.contains(x86.arm_x0)
 		vector_written = vector_written || ins.write_regs.contains(x86.arm_v0)
 	}
-	result_root := if !integer_written && vector_written { x86.arm_v0 } else { x86.arm_x0 }
+	result_root := if declared_result in [x86.arm_x0, x86.arm_v0] {
+		declared_result
+	} else if !integer_written && vector_written {
+		x86.arm_v0
+	} else {
+		x86.arm_x0
+	}
 	mut recovered_calls := map[u64]u64{}
 	mut recovered_slots := map[u64]u64{}
 	for call in graph.calls {

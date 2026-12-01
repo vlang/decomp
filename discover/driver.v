@@ -235,22 +235,39 @@ fn (mut d DiscoveryDriver) explore_dirty(img &image.Image, options &Options) boo
 	return true
 }
 
+fn first_entry_at_or_after(entries &[]u64, address u64) int {
+	mut lo := 0
+	mut hi := entries.len
+	for lo < hi {
+		mid := lo + (hi - lo) / 2
+		if (*entries)[mid] < address { lo = mid + 1 } else { hi = mid }
+	}
+	return lo
+}
+
 fn (mut d DiscoveryDriver) requeue_stale() bool {
 	if d.new_entries.len == 0 { return false }
+	mut entries := []u64{cap: d.new_entries.len}
+	for entry in d.new_entries {
+		if entry in d.ctx.entries { entries << entry }
+	}
+	entries.sort()
+	d.new_entries.clear()
 	mut changed := false
 	for i in 0 .. d.seeds.len {
 		if !d.seeds[i].alive || !d.seeds[i].explored { continue }
-		for entry in d.new_entries {
-			if entry == d.seeds[i].address || entry !in d.ctx.entries { continue }
-			for b in d.functions[i].blocks {
-				if entry >= b.address && entry < b.end_address {
-					d.seeds[i].dirty = true
-					changed = true
-				}
+		for block_index in 0 .. d.functions[i].blocks.len {
+			b := &d.functions[i].blocks[block_index]
+			// Find the first active entry in the block, excluding the owner.
+			mut lo := first_entry_at_or_after(&entries, b.address)
+			for lo < entries.len && entries[lo] == d.seeds[i].address { lo++ }
+			if lo < entries.len && entries[lo] < b.end_address {
+				d.seeds[i].dirty = true
+				changed = true
+				break
 			}
 		}
 	}
-	d.new_entries.clear()
 	return changed
 }
 
