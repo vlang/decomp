@@ -5,7 +5,7 @@ module discover
 import image
 
 fn (mut d DiscoveryDriver) drop_entries_in_tables() bool {
-	mut dead := map[u64]bool{}
+	mut dead := map[u64]string{}
 	for i, seed in d.seeds {
 		if !seed.alive || !seed.explored { continue }
 		for table in d.functions[i].tables {
@@ -13,16 +13,20 @@ fn (mut d DiscoveryDriver) drop_entries_in_tables() bool {
 			for range in table.extents {
 				for entry, _ in d.ctx.entries {
 					if entry >= range.start && entry < range.end && entry !in d.ctx.strong {
-						dead[entry] = true
+						dead[entry] = if table.asserted {
+							'an analyst asserted jump table: ${table.assertion}'
+						} else {
+							'a proven jump table'
+						}
 					}
 				}
 			}
 		}
 	}
-	for entry, _ in dead {
+	for entry, evidence in dead {
 		d.seeds[d.by_entry[entry]].alive = false
 		d.ctx.entries.delete(entry)
-		d.diagnostics << '0x${entry:x}: weak entry lies inside a proven jump table'
+		d.diagnostics << '0x${entry:x}: weak entry lies inside ${evidence}'
 	}
 	return dead.len > 0
 }
@@ -226,9 +230,18 @@ fn may_return(f &Function, ctx &DiscoveryContext) bool {
 		block := &f.blocks[bi]
 		mut cut := false
 		for call in f.calls {
-			if call.tail || call.address < block.address || call.address >= block.end_address {
+			if call.address < block.address || call.address >= block.end_address {
 				continue
 			}
+			if call.return_asserted {
+				if call.noreturn {
+					cut = true
+				} else if call.tail {
+					return true
+				}
+				continue
+			}
+			if call.tail { continue }
 			if call.heuristic { return true }
 			if call.noreturn || call.target == f.address || (call.target != 0 && call.target in ctx.noreturn) || (call.slot != 0 && call.slot in ctx.noreturn) {
 				cut = true
@@ -240,7 +253,8 @@ fn may_return(f &Function, ctx &DiscoveryContext) bool {
 			if block.trap_returns { return true }
 			continue
 		}
-		if block.end == .indirect_jump && block.table < 0 { return true }
+		if block.override_targets && !block.targets_complete { return true }
+		if block.end == .indirect_jump && block.table < 0 && !block.override_targets { return true }
 		if block.table >= 0 && !f.tables[block.table].bound_proven { return true }
 		if block.end == .tail_call && block.edges.len == 0 {
 			mut known := false
@@ -278,7 +292,9 @@ fn (mut d DiscoveryDriver) infer_noreturn() bool {
 	for {
 		mut round := []u64{}
 		for i, seed in d.seeds {
-			if !seed.alive || !seed.explored || seed.address in d.ctx.noreturn { continue }
+			if !seed.alive || !seed.explored || seed.address in d.ctx.noreturn || seed.address in d.ctx.returning {
+				continue
+			}
 			if !may_return(&d.functions[i], &d.ctx) && !unwinder_may_enter(&d.functions[i], &d.ctx) {
 				round << seed.address
 			}

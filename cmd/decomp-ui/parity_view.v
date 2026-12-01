@@ -71,6 +71,7 @@ fn workspace_tabs(page WorkbenchPage, y f64, width f64) ui2.Element {
 		active := tab.page == page || (tab.page == .annotations && page in [
 			.function_tags,
 			.comments,
+			.analysis_overrides,
 		])
 			|| (tab.page == .memory && page in [.defined_data, .relocations, .checksums, .sections,
 				.debug_memory])

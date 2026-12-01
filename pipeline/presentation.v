@@ -200,13 +200,27 @@ fn (s &Session) fill_presentation(index int, analyzed &Analyzed, prepared &Prepa
 	s.apply_project_presentation(f, facts, mut shown)!
 }
 
-fn call_hint(f &ir.Function, call &analysis.CallArguments, prepared &Prepared) (ir.TypeHint, int) {
+fn call_prototype(f &ir.Function, call &analysis.CallArguments, prepared &Prepared) ?analysis.Prototype {
+	if proto := prepared.inputs.site_prototypes[call.address] { return proto.clone() }
 	mut target := call.target
+	if prepared.inputs.prototypes[target].asserted {
+		return prepared.inputs.prototypes[target].clone()
+	}
 	if !call.tail && call.call >= 0 && call.call < f.insts.len {
 		site := &f.calls[int(f.insts[call.call].imm)]
 		if site.slot in prepared.inputs.prototypes { target = site.slot }
+	} else if call.tail && call.block >= 0 && call.block < f.blocks.len {
+		site_id := f.blocks[call.block].term.site
+		if site_id >= 0 && site_id < f.calls.len && f.calls[site_id].slot in prepared.inputs.prototypes {
+			target = f.calls[site_id].slot
+		}
 	}
-	if proto := prepared.inputs.prototypes[target] {
+	if proto := prepared.inputs.prototypes[target] { return proto.clone() }
+	return none
+}
+
+fn call_hint(f &ir.Function, call &analysis.CallArguments, prepared &Prepared) (ir.TypeHint, int) {
+	if proto := call_prototype(f, call, prepared) {
 		kind := if proto.result.kind == .void_ {
 			ir.HintKind.void_
 		} else if proto.result_class == .float_ {
@@ -218,7 +232,7 @@ fn call_hint(f &ir.Function, call &analysis.CallArguments, prepared &Prepared) (
 		}
 		return ir.TypeHint{ kind: kind, bits: proto.result.bits }, proto.result.reg
 	}
-	if index := prepared.inputs.function_indices[target] {
+	if index := prepared.inputs.function_indices[call.target] {
 		contract := prepared.contracts[index]
 		if !contract.known { return ir.TypeHint{ bits: 64 }, ir.result_register(f.abi) }
 		kind := if contract.result.kind == .void_ {
@@ -244,12 +258,7 @@ fn call_hint(f &ir.Function, call &analysis.CallArguments, prepared &Prepared) (
 }
 
 fn call_argument_hint(f &ir.Function, call &analysis.CallArguments, arg &analysis.Argument, shown &ir.Presentation, prepared &Prepared) ir.TypeHint {
-	mut target := call.target
-	if !call.tail && call.call >= 0 && call.call < f.insts.len {
-		site := &f.calls[int(f.insts[call.call].imm)]
-		if site.slot in prepared.inputs.prototypes { target = site.slot }
-	}
-	if proto := prepared.inputs.prototypes[target] {
+	if proto := call_prototype(f, call, prepared) {
 		for param in proto.params {
 			if param.loc != arg.loc { continue }
 			return ir.TypeHint{

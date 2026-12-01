@@ -28,6 +28,13 @@ pub:
 	no_debug        bool
 	pdb_path        string
 	no_string_names bool
+	// A proposed project snapshot is analyzed before its log is published.
+	analysis_snapshot bool
+	analysis_records  []project.AnalysisRecord
+	analysis_log      string
+	// Bind edits against current analysis while allowing an invalid old display
+	// signature to be repaired by the caller's separately validated snapshot.
+	annotation_binding bool
 }
 
 pub struct Session {
@@ -101,13 +108,29 @@ pub fn open(path &string, options &Options) !Session {
 	} else {
 		'${*path}.fdproj'
 	}
+	mut p := project.Project{}
+	mut has_project := false
+	if !options.no_project && os.is_dir(project_dir) {
+		p = project.load(&project_dir, &img.data, options.force)!
+		has_project = true
+	}
+	if options.analysis_snapshot {
+		if !has_project || !p.verified {
+			return error('analysis overrides require a verified project')
+		}
+		p.analysis_records = options.analysis_records.clone()
+		p.analysis_text = options.analysis_log.clone()
+	}
+	analysis_rules := p.effective_analysis()
+	discovery_rules := analysis_discovery_overrides(&analysis_rules)!
 	library := if img.format == .macho && img.arch == .x86_64 {
 		libdata.Catalogue{ abi: .sysv_amd64 }
 	} else {
 		libdata.builtin(image_library_abi(&img))!
 	}
 	runtime := runtime_evidence(&img, &library)
-	mut program := discover.discover(&img, &discover.Options{ gap_scan: options.gap_scan, extra_entries: options.extra_entries.clone(), noreturn_addresses: runtime.noreturn.clone() })!
+	mut program := discover.discover(&img, &discover.Options{ gap_scan: options.gap_scan, extra_entries: options.extra_entries.clone(), noreturn_addresses: runtime.noreturn.clone(), overrides: discovery_rules })!
+	validate_analysis_bindings(&img, &program, &analysis_rules)!
 	mut recognition := Recognition{}
 	mut has_recognition := false
 	mut recognition_messages := []string{}
@@ -154,13 +177,9 @@ pub fn open(path &string, options &Options) !Session {
 		}
 	}
 	apply_function_names_for_arch(mut program, &metadata_index, img.format, img.arch)
-	mut p := project.Project{}
-	mut has_project := false
 	mut annotations := map[string]project.Facts{}
 	mut name_replacements := map[u64]NameReplacement{}
-	if !options.no_project && os.is_dir(project_dir) {
-		p = project.load(&project_dir, &img.data, options.force)!
-		has_project = true
+	if has_project && !options.annotation_binding {
 		annotations = p.effective()
 		program.diagnostics << bind_annotations(&img, &program, &p, mut annotations)
 		name_rules := c_name_rules_for_arch(img.arch)
@@ -184,8 +203,12 @@ pub fn open(path &string, options &Options) !Session {
 			}
 		}
 	}
-	types := p.bound_types_for_target(image_project_abi(&img))!
-	if has_project { p.validate_with_types(&types)! }
+	types := if options.annotation_binding {
+		project.TypeLibrary{}
+	} else {
+		p.bound_types_for_target(image_project_abi(&img))!
+	}
+	if has_project && !options.annotation_binding { p.validate_with_types(&types)! }
 	mut used := map[string]bool{}
 	for i in 0 .. program.functions.len {
 		base := program.functions[i].c_name.clone()
@@ -203,7 +226,8 @@ pub fn open(path &string, options &Options) !Session {
 	}
 	summaries := analysis.summarize(&program, image_abi(&img))
 	data_statics := dataindex.statics(&img)
-	return Session{ data_statics: data_statics, options: options.clone(), path: path.clone(), img: img, metadata: metadata_index, summaries: summaries, jobs: options.jobs, verify_runs: options.verify_runs, addresses: options.addresses, types: types, annotations: annotations, name_replacements: name_replacements, library: library, contract_targets: runtime.contracts.clone(), fp_environment_writers: runtime.fp_writers.clone(), recognition: recognition, has_recognition: has_recognition, debug: debug, source_names: source_names, program: program, project: p, has_project: has_project }
+	retained_options := Options{ ...options, analysis_snapshot: false, analysis_records: [], analysis_log: '' }
+	return Session{ data_statics: data_statics, options: retained_options, path: path.clone(), img: img, metadata: metadata_index, summaries: summaries, jobs: options.jobs, verify_runs: options.verify_runs, addresses: options.addresses, types: types, annotations: annotations, name_replacements: name_replacements, library: library, contract_targets: runtime.contracts.clone(), fp_environment_writers: runtime.fp_writers.clone(), recognition: recognition, has_recognition: has_recognition, debug: debug, source_names: source_names, program: program, project: p, has_project: has_project }
 }
 
 pub fn (s &Session) select(name &string, address u64, has_address bool) !int {
@@ -303,7 +327,36 @@ pub fn (s &Session) lifted(index int, optimize bool) !ir.Function {
 		analyzed := s.analyze_function(index, &prepared, true, false)!
 		return analyzed.function.clone()
 	}
-	mut f := lift.function(&s.img, &s.program, &s.program.functions[index])!
+	inputs := s.analysis_inputs()!
+	options := s.analysis_lift_options(s.program.functions[index].address, &inputs, false)
+	mut f := lift.function_with(&s.img, &s.program, &s.program.functions[index], &options)!
+	mut targets := map[u64]u64{}
+	mut site_abis := map[u64]ir.Abi{}
+	mut site_returns := map[u64]bool{}
+	for inst in f.insts {
+		if inst.op == .call {
+			site := &f.calls[int(inst.imm)]
+			site_abis[inst.address] = site.effective_abi(f.abi)
+			if site.return_asserted { site_returns[inst.address] = site.no_return }
+		}
+	}
+	for block in f.blocks {
+		if block.term.kind == .tail_call && block.term.site >= 0 {
+			site_abis[block.term.address] = f.calls[block.term.site].effective_abi(f.abi)
+			if f.calls[block.term.site].return_asserted {
+				site_returns[block.term.address] = f.calls[block.term.site].no_return
+			}
+		}
+	}
+	for call in s.program.functions[index].calls {
+		if inputs.prototypes[call.target].asserted {
+			targets[call.address] = call.target
+		} else if call.slot != 0 && call.slot in inputs.prototypes {
+			targets[call.address] = call.slot
+		}
+	}
+	ctx := analysis.InterfaceContext{ prototypes: inputs.prototypes.clone(), site_prototypes: inputs.site_prototypes.clone(), site_targets: targets, site_abis: site_abis, site_returns: site_returns }
+	analysis.apply_asserted_calls(mut f, &ctx)!
 	call_names := s.presentation_names()
 	apply_import_c_names(mut f, &call_names)
 	s.annotate_fp_environment(mut f)
@@ -341,6 +394,9 @@ fn (s &Session) decompile_prepared(index int, prepared &Prepared, headers bool) 
 	out.writeln('/* ${graph.name.replace('*/', '* /')} @ 0x${graph.address:x}')
 	out.writeln(' * ${graph.size} bytes, ${graph.blocks.len} blocks, ${graph.instructions.len} instructions; source: ${graph.source}')
 	out.writeln(' * ABI conformance, static code and the default FP environment are assumed.')
+	if s.project.effective_analysis().len > 0 {
+		out.writeln(' * Analysis also assumes the explicit analyst overrides in analysis.jsonl; verification is conditional on these assumptions.')
+	}
 	out.writeln(' * frame: ${analyzed.facts.frame.frame_size} bytes; ${analyzed.facts.frame.slots.len} slots; ${if analyzed.facts.frame.balanced {
 		'balanced'
 	} else {

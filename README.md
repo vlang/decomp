@@ -622,7 +622,7 @@ calling convention. The default GC is part of the supported runtime setup.
 A project defaults to `BINARY.fdproj`. `--project DIR` selects another project;
 `--no-project` ignores it. A project is bound to the executable's complete
 SHA-256, size and upstream quick hash. Older native metadata without a quick hash
-still checks SHA-256. `--force` permits applying assertions to another binary
+still checks SHA-256. `--force` permits applying presentation assertions to another binary
 and marks the binding unverified. Function assertions also carry code size and
 a relocation-insensitive fingerprint. Invalid subjects are withheld; fingerprint
 mismatches warn while retaining address-bound assertions.
@@ -743,7 +743,7 @@ An asserted signature supplies parameter display names when its ABI placement
 is understood; it never truncates a machine value to a narrower asserted type.
 Parameter, frame-local and field assertions guide display names and typed
 expressions. Line comments and global assertions retain their addresses.
-Machine-derived read/write contracts remain separate from project assertions.
+Machine-derived read/write contracts remain separate from presentation assertions.
 Unsupported annotation keys are rejected; invalid subjects, declarations and
 signatures are checked before a write. For example:
 
@@ -757,6 +757,26 @@ signatures are checked before a write. For example:
 retracts all properties of that subject. Records retain per-property `by` and
 `note` provenance through compaction. Projects use a versioned native format;
 an upstream Rust project's metadata file is not assumed compatible.
+
+### Correct the underlying analysis
+
+Use **Analysis Overrides** from the workbench's **Annotations** page, or the
+`analysis` CLI, to change function entries and bounds, code/data classification,
+return behavior, indirect targets, bounded jump tables, and function/call-site
+calling conventions and scalar storage. These assumptions live in a separate
+`analysis.jsonl` log and require a verified binary, including with `--force`.
+
+```sh
+./bin/decomp analysis build/demo --json
+./bin/decomp analysis build/demo --from corrections.json --dry-run --json
+./bin/decomp analysis build/demo --from corrections.json --expect-analysis REVISION
+```
+
+The complete proposed log is validated and reanalyzed before an atomic save.
+Records retain author, note, and line provenance; append a matching `kind` and
+`address` with `"delete":true` to retract one. Decompilation and verification
+report these as analyst assumptions. See [Analysis overrides](docs/analysis-overrides.md)
+for the record schema, examples, storage limits, and resident protocol.
 
 ### Transfer annotations between builds
 
@@ -969,7 +989,7 @@ it returns the addend, original file byte preview, symbol, and mapped target.
 whole-program facts on the first request that needs them.
 
 Project operations are `project_init`, `project_check`, `project_status`,
-`annotate`, `reload`, and `changes_since`. For example:
+`annotate`, `analysis_overrides`, `analysis_override`, `reload`, and `changes_since`. For example:
 
 ```json
 {"id":4,"op":"annotate","record":{"func":"0x1234","name":"read_packet"},"dry_run":true}
@@ -978,7 +998,8 @@ Project operations are `project_init`, `project_check`, `project_status`,
 `annotate` accepts exactly one `record`, `records`, or `types`; `dry_run` validates
 without writing. Updates build validated replacement state, refresh retained
 facts, compare emitted-text hashes and advance the generation token.
-`changes_since` reports functions whose output changed since a token; unchanged
+`changes_since` reports functions whose output changed since a token and removed
+function addresses in `removed`; unchanged
 reloads advance the token without false changes. Failed validation leaves
 files and token unchanged. Refresh currently reanalyzes the whole program;
 upstream dependency-driven incremental performance is not reproduced.

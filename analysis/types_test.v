@@ -405,8 +405,9 @@ fn test_type_flow_second_pass_types_receiver_from_fixed_point() {
 	}
 	assert object >= 0
 	mut second_f := types_setter()
+	second_base := ctx.clone()
 	second_ctx := TypeContext{
-		...ctx
+		...second_base
 		flow: {
 			object: 1
 		}

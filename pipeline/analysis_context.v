@@ -9,25 +9,27 @@ import project
 
 struct AnalysisInputs implements IClone {
 mut:
-	prototypes        map[u64]analysis.Prototype
-	prototype_types   map[u64]analysis.PrototypeTypes
-	own               map[u64]analysis.Prototype
-	own_types         map[u64]analysis.PrototypeTypes
-	recognised        map[u64]PlacedPrototype
-	prototype_indices map[u64]int
-	helper_targets    map[u64]bool
-	strings           map[u64]string
-	image_addresses   map[u64]bool
-	records           []analysis.LibraryRecord
-	stack             analysis.StackContext
-	vtable_classes    map[u64]int
-	rtti_classes      map[u64]int
-	class_sizes       map[int]u32
-	class_bases       []analysis.ClassInheritance
-	allocators        map[u64]bool
-	constructors      map[u64]int
-	this_classes      map[u64]int
-	function_indices  map[u64]int
+	prototypes           map[u64]analysis.Prototype
+	site_prototypes      map[u64]analysis.Prototype
+	site_prototype_types map[u64]analysis.PrototypeTypes
+	prototype_types      map[u64]analysis.PrototypeTypes
+	own                  map[u64]analysis.Prototype
+	own_types            map[u64]analysis.PrototypeTypes
+	recognised           map[u64]PlacedPrototype
+	prototype_indices    map[u64]int
+	helper_targets       map[u64]bool
+	strings              map[u64]string
+	image_addresses      map[u64]bool
+	records              []analysis.LibraryRecord
+	stack                analysis.StackContext
+	vtable_classes       map[u64]int
+	rtti_classes         map[u64]int
+	class_sizes          map[int]u32
+	class_bases          []analysis.ClassInheritance
+	allocators           map[u64]bool
+	constructors         map[u64]int
+	this_classes         map[u64]int
+	function_indices     map[u64]int
 }
 
 struct ScalarParameter implements IClone {
@@ -131,6 +133,8 @@ fn place_prototype(abi ir.Abi, name &string, params &[]ScalarParameter, result a
 	}
 	return PlacedPrototype{
 		prototype: analysis.Prototype{
+			abi:            abi
+			has_abi:        true
 			name:           name.clone()
 			params:         placed
 			variadic:       variadic
@@ -376,6 +380,7 @@ fn (s &Session) fill_analysis_inputs(mut inputs AnalysisInputs) ! {
 			inputs.this_classes[role.function] = role.class
 		}
 	}
+	s.fill_asserted_inputs(mut inputs)!
 }
 
 // Apply only sound machine-effect sets to register-form IR. Presentation guesses
@@ -414,9 +419,11 @@ fn apply_call_contracts(mut f ir.Function, ctx &analysis.InterfaceContext) {
 		mut clobbers := analysis.RegisterSet{}
 		mut noreturn := false
 		mut known := false
+		mut callee_abi := f.calls[site].effective_abi(f.abi)
 		if target in ctx.contracts {
 			contract := ctx.contracts[target]
 			if contract.known {
+				callee_abi = contract.effective_abi(callee_abi)
 				reads = contract.reads
 				writes = contract.writes
 				clobbers = contract.clobbers
@@ -426,6 +433,7 @@ fn apply_call_contracts(mut f ir.Function, ctx &analysis.InterfaceContext) {
 		} else if target in ctx.prototypes {
 			proto := ctx.prototypes[target].clone()
 			if proto.lifted {
+				callee_abi = proto.effective_abi(callee_abi)
 				reads = proto.reads
 				writes = proto.writes
 				clobbers = proto.clobbers
@@ -459,8 +467,10 @@ fn apply_call_contracts(mut f ir.Function, ctx &analysis.InterfaceContext) {
 		f.calls[site].args = args
 		f.calls[site].writes = writes.registers()
 		f.calls[site].clobbers = clobbers.registers()
-		f.calls[site].no_return = noreturn
+		if !f.calls[site].return_asserted { f.calls[site].no_return = noreturn }
 		f.calls[site].effects_known = true
+		f.calls[site].abi = callee_abi
+		f.calls[site].has_abi = true
 		f.calls[site].likely = false
 	}
 }

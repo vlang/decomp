@@ -50,7 +50,10 @@ fn finish_program(img &image.Image, mut d DiscoveryDriver) Program {
 		if f.noreturn { p.stats.noreturn_functions++ }
 		if f.import_thunk { p.stats.import_thunks++ }
 		p.stats.jump_tables += f.tables.len
-		for table in f.tables { if !table.bound_proven { p.stats.jump_tables_unproven++ } }
+		for table in f.tables {
+			if !table.bound_proven || table.asserted { p.stats.jump_tables_unproven++ }
+			if table.asserted { p.stats.jump_tables_asserted++ }
+		}
 		p.stats.unresolved_table_like += f.unresolved_table_like
 		p.stats.unresolved_other += f.unresolved_other
 		for ci in 0 .. f.calls.len {
@@ -67,6 +70,12 @@ fn finish_program(img &image.Image, mut d DiscoveryDriver) Program {
 				if p.functions[callee].import_thunk && p.functions[callee].calls.len > 0 {
 					index := p.functions[callee].calls[0].import_index
 					p.import_sites << ImportSite{ address: call.address, import_index: index }
+				}
+			}
+			for target in call.targets {
+				if callee := p.function_at(target) {
+					incoming[callee] = true
+					p.call_edges << CallEdge{ caller: i, callee: callee, tail: call.tail }
 				}
 			}
 		}
@@ -143,6 +152,11 @@ fn digest(h u64, value u64) u64 { return ((h << 5) | (h >> 59)) ^ value }
 
 pub fn (p &Program) fingerprint() u64 {
 	mut h := u64(0x243f6a8885a308d3)
+	for range in p.analysis_ranges {
+		h = digest(h, range.start)
+		h = digest(h, range.end)
+		h = digest(h, u64(range.code))
+	}
 	for f in p.functions {
 		h = digest(h, f.address) * u64(0x517cc1b727220a95)
 		h = digest(h, u64(f.stage) | (u64(f.evidence) << 8) | (u64(f.noreturn) << 16))
@@ -151,12 +165,15 @@ pub fn (p &Program) fingerprint() u64 {
 			h = digest(h, b.address)
 			h = digest(h, b.end_address)
 			h = digest(h, u64(b.end))
+			h = digest(h, u64(b.override_targets) | (u64(b.targets_complete) << 1))
 			for edge in b.edges { h = digest(h, edge.target) }
 		}
 		for c in f.calls {
 			h = digest(h, c.address)
 			h = digest(h, c.target)
 			h = digest(h, c.slot)
+			h = digest(h, u64(c.asserted) | (u64(c.targets_complete) << 1) | (u64(c.return_asserted) << 2) | (u64(c.noreturn) << 3) | (u64(c.return_site_asserted) << 4))
+			for target in c.targets { h = digest(h, target) }
 		}
 		for t in f.tables {
 			h = digest(h, t.address)

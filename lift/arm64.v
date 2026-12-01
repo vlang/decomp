@@ -7,13 +7,11 @@ import image
 import ir
 import x86
 
-fn arm64_function(img &image.Image, program &discover.Program, graph &discover.Function, declared_result int) !ir.Function {
-	abi := if img.format == .macho {
-		ir.Abi.darwin_arm64
-	} else if img.format == .pe || img.abi == .win64 {
-		ir.Abi.windows_arm64
+fn arm64_function(img &image.Image, program &discover.Program, graph &discover.Function, options &Options) !ir.Function {
+	abi := if options.has_abi {
+		options.abi
 	} else {
-		ir.Abi.aapcs64
+		image_call_abi(img)
 	}
 	mut f := ir.new_function(if graph.c_name.len > 0 {
 		graph.c_name.clone()
@@ -26,8 +24,8 @@ fn arm64_function(img &image.Image, program &discover.Program, graph &discover.F
 		integer_written = integer_written || ins.write_regs.contains(x86.arm_x0)
 		vector_written = vector_written || ins.write_regs.contains(x86.arm_v0)
 	}
-	result_root := if declared_result in [x86.arm_x0, x86.arm_v0] {
-		declared_result
+	result_root := if options.result_reg >= 0 {
+		options.result_reg
 	} else if !integer_written && vector_written {
 		x86.arm_v0
 	} else {
@@ -35,9 +33,11 @@ fn arm64_function(img &image.Image, program &discover.Program, graph &discover.F
 	}
 	mut recovered_calls := map[u64]u64{}
 	mut recovered_slots := map[u64]u64{}
+	mut asserted_targets := map[u64]bool{}
 	for call in graph.calls {
-		if call.target != 0 { recovered_calls[call.address] = call.target }
+		if call.target != 0 || call.targets.len > 0 { recovered_calls[call.address] = call.target }
 		if call.slot != 0 { recovered_slots[call.address] = call.slot }
+		if call.targets.len > 0 { asserted_targets[call.address] = true }
 	}
 	mut blocks := map[u64]int{}
 	for b in graph.blocks { blocks[b.address] = f.add_block(b.address) }
@@ -57,7 +57,7 @@ fn arm64_function(img &image.Image, program &discover.Program, graph &discover.F
 			ins := &graph.instructions[id]
 			if ins.is_terminator() { continue }
 			if ins.flow in [.call, .indirect_call] {
-				arm64_call(mut f, bi, img, program, ins, recovered_calls[ins.address] or { ins.target }, recovered_slots[ins.address] or { u64(0) }, false)
+				arm64_call(mut f, bi, img, program, ins, recovered_calls[ins.address] or { ins.target }, recovered_slots[ins.address] or { u64(0) }, false, asserted_targets[ins.address])
 			} else if !lift_arm64_instruction(mut f, bi, ins) {
 				unknown(mut f, bi, ins)
 			}
@@ -90,7 +90,7 @@ fn arm64_function(img &image.Image, program &discover.Program, graph &discover.F
 			}
 			.tail_call {
 				if last.flow in [.jump, .indirect_jump] {
-					arm64_call(mut f, bi, img, program, last, recovered_calls[last.address] or { last.target }, recovered_slots[last.address] or { u64(0) }, true)
+					arm64_call(mut f, bi, img, program, last, recovered_calls[last.address] or { last.target }, recovered_slots[last.address] or { u64(0) }, true, asserted_targets[last.address])
 				} else if block.edges.len > 0 {
 					arm64_external_tail(mut f, bi, img, program, block.edges[0].target, last.address)
 				} else {
@@ -114,7 +114,20 @@ fn arm64_function(img &image.Image, program &discover.Program, graph &discover.F
 						dispatch = fallback
 					}
 				}
-				f.set_term(dispatch, ir.Term{ kind: .indirect_jump, value: value, address: last.address })
+				if value >= 0 && complete_asserted_dispatch(block, &blocks) {
+					f.set_term(dispatch, ir.Term{ kind: .unreachable, address: last.address, note: f.add_note(block.assertion.clone()) })
+				} else {
+					f.set_term(dispatch, ir.Term{
+						kind:    .indirect_jump
+						value:   value
+						address: last.address
+						note:    if block.override_targets {
+							f.add_note(block.assertion.clone())
+						} else {
+							-1
+						}
+					})
+				}
 			}
 			.trap {
 				f.set_term(bi, ir.Term{ kind: .trap, address: last.address, note: f.add_note(last.text.clone()) })
@@ -131,25 +144,32 @@ fn arm64_function(img &image.Image, program &discover.Program, graph &discover.F
 			f.set_term(block, ir.Term{ kind: .invalid, address: target })
 		}
 	}
+	apply_discovery_assertions(mut f, graph)
 	return f
 }
 
 fn arm64_external_tail(mut f ir.Function, block int, img &image.Image, program &discover.Program, target u64, address u64) {
-	args := arm64_call_arguments(mut f, block, address)
-	site := f.add_call(ir.CallSite{ target: target, name: callee_name(program, img, target, 0), args: args, arg_regs: ir.call_input_registers(f.abi), writes: ir.caller_saved_registers(f.abi) })
+	abi := image_call_abi(img)
+	args := arm64_call_arguments(mut f, block, address, abi)
+	site := f.add_call(ir.CallSite{ target: target, name: callee_name(program, img, target, 0), args: args, arg_regs: ir.call_input_registers(abi), writes: ir.caller_saved_registers(abi), abi: abi, has_abi: true })
 	f.set_term(block, ir.Term{ kind: .tail_call, target_address: target, site: site, address: address })
 }
 
-fn arm64_call(mut f ir.Function, block int, img &image.Image, program &discover.Program, ins &x86.Instruction, target u64, recovered_slot u64, tail bool) {
-	slot := ins.constant_memory_address() or { recovered_slot }
+fn arm64_call(mut f ir.Function, block int, img &image.Image, program &discover.Program, ins &x86.Instruction, target u64, recovered_slot u64, tail bool, asserted_target bool) {
+	slot := if asserted_target {
+		u64(0)
+	} else {
+		ins.constant_memory_address() or { recovered_slot }
+	}
 	name := callee_name(program, img, target, slot)
 	indirect := if !ins.has_target && target == 0 && name.len == 0 && ins.visible_count > 0 {
 		arm64_read_operand(mut f, block, &ins.operands[0], 64, ins.address)
 	} else {
 		-1
 	}
-	args := arm64_call_arguments(mut f, block, ins.address)
-	site := f.add_call(ir.CallSite{ name: name, target: target, slot: slot, indirect: indirect, args: args, arg_regs: ir.call_input_registers(f.abi), writes: ir.caller_saved_registers(f.abi), likely: true })
+	abi := image_call_abi(img)
+	args := arm64_call_arguments(mut f, block, ins.address, abi)
+	site := f.add_call(ir.CallSite{ name: name, target: target, slot: slot, indirect: indirect, args: args, arg_regs: ir.call_input_registers(abi), writes: ir.caller_saved_registers(abi), likely: true, abi: abi, has_abi: true })
 	if tail {
 		f.set_term(block, ir.Term{ kind: .tail_call, value: indirect, target_address: target, site: site, address: ins.address })
 		return
@@ -161,9 +181,9 @@ fn arm64_call(mut f ir.Function, block int, img &image.Image, program &discover.
 	set_root(mut f, block, x86.arm_x0, value, 64, ins.address)
 }
 
-fn arm64_call_arguments(mut f ir.Function, block int, address u64) []int {
+fn arm64_call_arguments(mut f ir.Function, block int, address u64, abi ir.Abi) []int {
 	mut args := []int{}
-	for reg in ir.call_input_registers(f.abi) { args << read_root(mut f, block, reg, 64, address) }
+	for reg in ir.call_input_registers(abi) { args << read_root(mut f, block, reg, 64, address) }
 	return args
 }
 

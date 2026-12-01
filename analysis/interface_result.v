@@ -342,7 +342,7 @@ fn decide_result(f &ir.Function, cfg &ir.Cfg, ctx &InterfaceContext, frame &Fram
 	mut beside := false
 	if ctx.has_own {
 		result.shape = ctx.own.result
-		result.shape.evidence = ctx.own.evidence
+		result.shape.evidence = if ctx.own.asserted { .asserted } else { ctx.own.evidence }
 		result.from_prototype = true
 	} else if exits.exits.len > 0 {
 		integer := exits.value_everywhere.contains(int_result)

@@ -18,6 +18,7 @@ const ty_returned = u16(512)
 const ty_float_likely = u16(1024)
 const ty_init_const = u16(2048)
 const ty_stepped = u16(4096)
+const ty_asserted = u16(8192)
 const ty_pointer = ty_addr | ty_ptr
 
 struct TypeAccess {
@@ -142,7 +143,7 @@ fn type_entry(work &TypeWork, reg int) int {
 
 fn type_call_def(f &ir.Function, call int, reg int) int {
 	if call < 0 || reg < 0 { return -1 }
-	if reg == ir.result_register(f.abi) && call < f.insts.len && f.insts[call].op == .call {
+	if call < f.insts.len && f.insts[call].op == .call && reg == f.calls[int(f.insts[call].imm)].effective_result_register(f.abi) {
 		return call
 	}
 	for id, inst in f.insts {
@@ -198,6 +199,12 @@ fn type_copies(f &ir.Function, ctx &TypeContext, iface &FunctionInterface, mut w
 	for id, inst in f.insts {
 		if inst.op == .copy && inst.a >= 0 && !type_const(f, inst.a) && inst.bits == f.insts[inst.a].bits {
 			work.union(id, inst.a)
+		}
+		if inst.op == .get_reg && inst.imm > 0 {
+			call := int(inst.imm - 1)
+			if call < f.insts.len && f.insts[call].op == .call && inst.reg == f.calls[int(f.insts[call].imm)].effective_result_register(f.abi) && inst.bits == f.insts[call].bits {
+				work.union(id, call)
+			}
 		}
 		if !work.used[id] { continue }
 		if inst.op == .phi {
@@ -302,9 +309,10 @@ fn type_kind_flags(kind TypeKind, signed bool, likely bool) u16 {
 	}
 }
 
-fn type_proto_value(f &ir.Function, mut work TypeWork, value int, class ValueClass, bits int, ctype CType, has_ctype bool, likely bool) {
+fn type_proto_value(f &ir.Function, mut work TypeWork, value int, class ValueClass, bits int, ctype CType, has_ctype bool, evidence Evidence) {
 	if value < 0 || value >= f.insts.len { return }
 	width := f.insts[value].bits
+	likely := evidence == .likely
 	mut flags := u16(0)
 	if class == .pointer && width == 64 {
 		if has_ctype && ctype.record >= 0 && !type_const(f, value) {
@@ -321,7 +329,7 @@ fn type_proto_value(f &ir.Function, mut work TypeWork, value int, class ValueCla
 		}
 		flags = if likely { sign } else { ty_not_ptr | sign }
 	}
-	work.mark(f, value, flags)
+	work.mark(f, value, flags | if evidence == .asserted { ty_asserted } else { u16(0) })
 }
 
 fn type_cast_class(f &ir.Function, ctx &TypeContext, iface &FunctionInterface, call CallArguments) int {
@@ -351,6 +359,7 @@ fn type_call_evidence(f &ir.Function, ctx &TypeContext, interface_ctx &Interface
 		}
 		callee := callee_view(interface_ctx, call.address, call.target)
 		if callee.kind == .summary {
+			abi := callee.contract.effective_abi(f.abi)
 			shape := if callee.target in ctx.param_types {
 				ctx.param_types[callee.target]
 			} else {
@@ -360,7 +369,7 @@ fn type_call_evidence(f &ir.Function, ctx &TypeContext, interface_ctx &Interface
 			for index in call.args_start .. call.args_start + call.args_len {
 				arg := &iface.args[index]
 				if arg.loc.kind != .register || arg.value < 0 { continue }
-				slot := argument_slot(f.abi, arg.loc.reg)
+				slot := argument_slot(abi, arg.loc.reg)
 				if slot < 0 { continue }
 				work.mark(f, arg.value, type_kind_flags(shape.kind(slot), shape.signed & (u16(1) << slot) != 0, callee.evidence == .likely || shape.likely & (u16(1) << slot) != 0))
 				if slot < 8 && shape.tags[slot] != 0 && f.insts[arg.value].bits == 64 && !type_const(f, arg.value) {
@@ -374,17 +383,21 @@ fn type_call_evidence(f &ir.Function, ctx &TypeContext, interface_ctx &Interface
 				}
 			}
 		} else if callee.kind == .prototype {
-			proto := interface_ctx.prototypes[callee.target].clone()
-			types := ctx.prototype_types[callee.target].clone()
+			proto := callee_prototype(interface_ctx, callee)
+			types := if callee.site_override {
+				ctx.site_prototype_types[callee.prototype_address].clone()
+			} else {
+				ctx.prototype_types[callee.target].clone()
+			}
 			for index in 0 .. proto.params.len {
 				if index >= call.args_len { break }
 				arg := &iface.args[call.args_start + index]
 				param := &proto.params[index]
 				ctype := if index < types.params.len { types.params[index] } else { CType{} }
-				type_proto_value(f, mut work, arg.value, param.class, param.bits, ctype, index < types.params.len, callee.evidence == .likely)
+				type_proto_value(f, mut work, arg.value, param.class, param.bits, ctype, index < types.params.len, callee.evidence)
 			}
 			if result >= 0 && proto.result.kind == .value {
-				type_proto_value(f, mut work, result, proto.result_class, proto.result.bits, types.result, types.has_result, callee.evidence == .likely)
+				type_proto_value(f, mut work, result, proto.result_class, proto.result.bits, types.result, types.has_result, callee.evidence)
 			}
 		}
 	}
@@ -396,11 +409,19 @@ fn type_own_evidence(f &ir.Function, ctx &TypeContext, interface_ctx &InterfaceC
 			if param.loc.kind != .register { continue }
 			value := type_entry(&work, param.loc.reg)
 			ctype := if index < ctx.own.params.len { ctx.own.params[index] } else { CType{} }
-			type_proto_value(f, mut work, value, param.class, param.bits, ctype, ctx.has_own && index < ctx.own.params.len, interface_ctx.own.evidence == .likely)
+			type_proto_value(f, mut work, value, param.class, param.bits, ctype, ctx.has_own && index < ctx.own.params.len, if interface_ctx.own.asserted {
+				.asserted
+			} else {
+				interface_ctx.own.evidence
+			})
 		}
 		if interface_ctx.own.result.kind == .value {
 			for value in work.returned {
-				type_proto_value(f, mut work, value, interface_ctx.own.result_class, interface_ctx.own.result.bits, ctx.own.result, ctx.has_own && ctx.own.has_result, interface_ctx.own.evidence == .likely)
+				type_proto_value(f, mut work, value, interface_ctx.own.result_class, interface_ctx.own.result.bits, ctx.own.result, ctx.has_own && ctx.own.has_result, if interface_ctx.own.asserted {
+					.asserted
+				} else {
+					interface_ctx.own.evidence
+				})
 			}
 		}
 	}
@@ -543,10 +564,10 @@ fn type_arithmetic(f &ir.Function, mut work TypeWork) {
 				fa := work.flags_of(i.a)
 				fb := work.flags_of(i.b)
 				if fb & ty_pointer != 0 && fa & (ty_pointer | ty_not_ptr | ty_float) == 0 {
-					changed = work.mark(f, i.a, ty_ptr) || changed
+					changed = work.mark(f, i.a, ty_ptr | (fb & ty_asserted)) || changed
 				}
 				if fa & ty_pointer != 0 && fb & (ty_pointer | ty_not_ptr | ty_float) == 0 {
-					changed = work.mark(f, i.b, ty_ptr) || changed
+					changed = work.mark(f, i.b, ty_ptr | (fa & ty_asserted)) || changed
 				}
 				continue
 			}
@@ -558,9 +579,9 @@ fn type_arithmetic(f &ir.Function, mut work TypeWork) {
 			cb := type_const(f, i.b)
 			if i.op == .band {
 				if cb {
-					changed = work.mark(f, id, fa & (ty_frame | ty_pointer | ty_ptr_likely)) || changed
+					changed = work.mark(f, id, fa & (ty_frame | ty_pointer | ty_ptr_likely | ty_asserted)) || changed
 				} else if ca {
-					changed = work.mark(f, id, fb & (ty_frame | ty_pointer | ty_ptr_likely)) || changed
+					changed = work.mark(f, id, fb & (ty_frame | ty_pointer | ty_ptr_likely | ty_asserted)) || changed
 				}
 			} else if i.op == .add {
 				if (fa | fb) & ty_frame != 0 {
@@ -573,18 +594,18 @@ fn type_arithmetic(f &ir.Function, mut work TypeWork) {
 					fx := if side == 0 { fa } else { fb }
 					fy := if side == 0 { fb } else { fa }
 					if fy & (ty_pointer | ty_ptr_likely) == 0 {
-						changed = work.mark(f, id, if fx & ty_pointer != 0 {
+						changed = work.mark(f, id, (if fx & ty_pointer != 0 {
 							ty_ptr
 						} else {
 							fx & ty_ptr_likely
-						}) || changed
+						}) | (fx & ty_asserted)) || changed
 					}
 					if (type_const(f, y) || type_index_stride(f, y) != 0 || fy & ty_not_ptr != 0) && fx & (ty_pointer | ty_ptr_likely) == 0 {
-						changed = work.mark(f, x, if fr & ty_pointer != 0 {
+						changed = work.mark(f, x, (if fr & ty_pointer != 0 {
 							ty_ptr
 						} else {
 							fr & ty_ptr_likely
-						}) || changed
+						}) | (fr & ty_asserted)) || changed
 					}
 				}
 			} else {
@@ -595,17 +616,17 @@ fn type_arithmetic(f &ir.Function, mut work TypeWork) {
 				if fa & ty_pointer != 0 && fb & ty_pointer != 0 {
 					changed = work.mark(f, id, ty_not_ptr) || changed
 				} else if fb & (ty_pointer | ty_ptr_likely) == 0 {
-					changed = work.mark(f, id, if fa & ty_pointer != 0 {
+					changed = work.mark(f, id, (if fa & ty_pointer != 0 {
 						ty_ptr
 					} else {
 						fa & ty_ptr_likely
-					}) || changed
+					}) | (fa & ty_asserted)) || changed
 					if cb && fa & (ty_pointer | ty_ptr_likely) == 0 {
-						changed = work.mark(f, i.a, if fr & ty_pointer != 0 {
+						changed = work.mark(f, i.a, (if fr & ty_pointer != 0 {
 							ty_ptr
 						} else {
 							fr & ty_ptr_likely
-						}) || changed
+						}) | (fr & ty_asserted)) || changed
 					}
 				}
 			}
@@ -616,20 +637,21 @@ fn type_arithmetic(f &ir.Function, mut work TypeWork) {
 
 fn type_decide(flags u16, bits int) (ValueType, bool) {
 	if flags & ty_frame != 0 || bits == 1 { return ValueType{}, false }
+	evidence := if flags & ty_asserted != 0 { Evidence.asserted } else { Evidence.proven }
 	pointer := flags & ty_pointer != 0
 	pointer_likely := flags & ty_ptr_likely != 0
 	float := flags & ty_float != 0
 	float_likely := flags & ty_float_likely != 0
 	any_pointer := pointer || pointer_likely
 	if any_pointer && bits == 64 && !float && flags & ty_not_ptr == 0 {
-		return ValueType{ kind: .pointer, evidence: if pointer { .proven } else { .likely } }, false
+		return ValueType{ kind: .pointer, evidence: if pointer { evidence } else { .likely } }, false
 	}
 	if (float || float_likely) && !any_pointer && bits in [32, 64] {
-		return ValueType{ kind: .float_, evidence: if float { .proven } else { .likely } }, false
+		return ValueType{ kind: .float_, evidence: if float { evidence } else { .likely } }, false
 	}
 	conflict := any_pointer || float
 	if conflict || flags & (ty_signed | ty_unsigned | ty_not_ptr) != 0 {
-		return ValueType{ kind: .int_, signed: flags & ty_signed != 0 && flags & ty_unsigned == 0 && !conflict }, conflict
+		return ValueType{ kind: .int_, signed: flags & ty_signed != 0 && flags & ty_unsigned == 0 && !conflict, evidence: evidence }, conflict
 	}
 	return ValueType{}, false
 }

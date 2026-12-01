@@ -6,6 +6,59 @@ pub fn (abi Abi) is_arm64() bool {
 	return abi in [.aapcs64, .darwin_arm64, .windows_arm64]
 }
 
+// Storage overrides name scalar register roots. Vector registers use their
+// existing low-to-high 64-bit limbs; a source scalar occupies the low limb.
+pub fn valid_storage_register(reg int, arm64 bool) bool {
+	if arm64 {
+		return (reg >= 134 && reg < 165) || (reg >= 170 && reg < 234)
+	}
+	return (reg >= 0 && reg < 16 && reg != 4) || (reg >= 70 && reg < 134)
+}
+
+pub fn valid_effect_register(reg int, arm64 bool) bool {
+	// Opaque x87/AVX-512 state is supported as a clobber even though it cannot
+	// be a scalar argument. Legacy whole-vector aliases are not independent roots.
+	return reg >= 0 && reg < register_count
+		&& if arm64 {
+			reg >= 134 && reg != 165
+		} else {
+			reg < 134 && reg != 4 && (reg < 23 || reg >= 55)
+		}
+}
+
+pub fn effect_register(name string, abi Abi) !int {
+	value := name.to_lower()
+	for reg in 0 .. register_count {
+		if valid_effect_register(reg, abi.is_arm64()) && register_name(reg) == value { return reg }
+	}
+	return storage_register(name, abi)
+}
+
+pub fn storage_register(name string, abi Abi) !int {
+	value := name.to_lower()
+	for reg in 0 .. register_count {
+		if valid_storage_register(reg, abi.is_arm64()) && register_name(reg) == value { return reg }
+	}
+	for index in 0 .. if abi.is_arm64() { 32 } else { 16 } {
+		if value == if abi.is_arm64() { 'v${index}' } else { 'xmm${index}' } {
+			return vector_register(abi, index)
+		}
+	}
+	return error('unsupported scalar storage register ${name} for ${abi}')
+}
+
+pub fn named_abi(name string, fallback Abi) !Abi {
+	return match name.to_lower() {
+		'', 'default' { fallback }
+		'sysv', 'sysv_amd64' { .sysv }
+		'win64' { .win64 }
+		'aapcs64' { .aapcs64 }
+		'darwin_arm64', 'apple_arm64' { .darwin_arm64 }
+		'windows_arm64' { .windows_arm64 }
+		else { return error('unsupported calling convention ${name}') }
+	}
+}
+
 pub fn stack_register(abi Abi) int { return if abi.is_arm64() { 165 } else { 4 } }
 
 pub fn frame_register(abi Abi) int { return if abi.is_arm64() { 163 } else { 5 } }

@@ -40,7 +40,8 @@ mut:
 }
 
 fn (mut app Workbench) open_go_to() {
-	if app.go_to.open || app.format == '' || app.annotations.busy || app.project_types.refreshing_project() {
+	if app.go_to.open || app.format == '' || app.annotations.busy || app.project_types.refreshing_project()
+		|| app.analysis_overrides.refreshing_project() {
 		return
 	}
 	app.go_to = GoToView{

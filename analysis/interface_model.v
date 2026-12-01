@@ -8,10 +8,17 @@ import ir
 pub enum Evidence {
 	proven
 	likely
+	asserted
 }
 
 pub fn (e Evidence) and(other Evidence) Evidence {
-	return if e == .proven && other == .proven { Evidence.proven } else { Evidence.likely }
+	return if e == .likely || other == .likely {
+		Evidence.likely
+	} else if e == .asserted || other == .asserted {
+		Evidence.asserted
+	} else {
+		Evidence.proven
+	}
 }
 
 pub struct ParamShape {
@@ -103,6 +110,8 @@ pub mut:
 // read/write sets. It is copyable so program-wide fixed points own no IR values.
 pub struct FunctionContract {
 pub mut:
+	abi         ir.Abi
+	has_abi     bool
 	known       bool
 	reads       RegisterSet
 	writes      RegisterSet
@@ -111,9 +120,13 @@ pub mut:
 	balanced    bool
 	stack_bytes u32
 	read_widths u32
-	params      ParamShape
-	result      ResultShape
-	types       TypeShape
+	// Explicit analyst storage can use registers outside the ABI parameter list.
+	// Zero retains the inferred ABI-slot width; other values are asserted widths.
+	storage_widths [236]u8
+	asserted       bool
+	params         ParamShape
+	result         ResultShape
+	types          TypeShape
 }
 
 pub fn (contract FunctionContract) preserved(of RegisterSet) RegisterSet {
@@ -121,11 +134,18 @@ pub fn (contract FunctionContract) preserved(of RegisterSet) RegisterSet {
 }
 
 pub fn (contract FunctionContract) read_bits(abi ir.Abi, reg int) int {
-	slot := argument_slot(abi, reg)
+	if reg >= 0 && reg < ir.register_count && contract.storage_widths[reg] != 0 {
+		return int(contract.storage_widths[reg])
+	}
+	slot := argument_slot(contract.effective_abi(abi), reg)
 	if slot < 0 { return 64 }
 	code := int(contract.read_widths >> (slot * 2)) & 3
 	if ir.is_vector_register(reg) { return [64, 64, 32, 32][code] }
 	return [64, 32, 16, 8][code]
+}
+
+pub fn (contract FunctionContract) effective_abi(fallback ir.Abi) ir.Abi {
+	return if contract.has_abi { contract.abi } else { fallback }
 }
 
 pub fn bottom_contract(noreturn bool) FunctionContract {
@@ -144,7 +164,7 @@ pub fn opaque_contract(abi ir.Abi) FunctionContract {
 			writes.insert(reg)
 		}
 	}
-	return FunctionContract{ known: true, reads: reads, writes: writes, clobbers: clobbers }
+	return FunctionContract{ known: true, reads: reads, writes: writes, clobbers: clobbers, abi: abi, has_abi: true }
 }
 
 pub enum LocationKind {
@@ -182,6 +202,10 @@ pub enum VariadicRule {
 
 pub struct Prototype implements IClone {
 pub:
+	abi            ir.Abi
+	has_abi        bool
+	asserted       bool
+	provenance     string
 	name           string
 	params         []ProtoParam
 	variadic       bool
@@ -218,7 +242,10 @@ pub struct InterfaceContext implements IClone {
 pub:
 	contracts        map[u64]FunctionContract
 	prototypes       map[u64]Prototype
+	site_prototypes  map[u64]Prototype
 	site_targets     map[u64]u64
+	site_abis        map[u64]ir.Abi
+	site_returns     map[u64]bool
 	presented        map[u64]FunctionContract
 	opaque           map[u64]bool
 	virtual_args     map[u64]u16
@@ -277,6 +304,7 @@ pub enum ResultUse {
 
 pub struct CallArguments {
 pub mut:
+	asserted        bool
 	call            int = -1
 	block           int = -1
 	address         u64

@@ -20,7 +20,7 @@ mut:
 }
 
 fn foreign_boundary(ctx &DiscoveryContext, entry u64, target u64, candidate bool) bool {
-	return (target != entry && target in ctx.entries) || ctx.foreign_part(target, entry) || (candidate && ctx.frozen.get(target))
+	return ctx.outside_function(entry, target) || (target != entry && target in ctx.entries) || ctx.foreign_part(target, entry) || (candidate && ctx.frozen.get(target))
 }
 
 fn record_references(img &image.Image, mut f Function, id int) {
@@ -99,7 +99,7 @@ fn walk_targets(img &image.Image, ctx &DiscoveryContext, options &Options, mut f
 				if previous != 0 { w.ends[previous] = .invalid }
 				break
 			}
-			ins := decode_at(img, address) or {
+			ins := decode_context(img, ctx, address) or {
 				f.invalid = true
 				w.failed = true
 				f.diagnostics << '0x${address:x}: ${err.msg()}'
@@ -108,6 +108,10 @@ fn walk_targets(img &image.Image, ctx &DiscoveryContext, options &Options, mut f
 			}
 			next := ins.next_address()
 			mut overlaps := ins.length <= 0 || next <= address
+			if ctx.outside_function(f.address, next - 1) {
+				overlaps = true
+				f.diagnostics << '0x${address:x}: instruction crosses asserted function end'
+			}
 			for at := address + 1; at < next; at++ {
 				if at in ctx.entries || at in ctx.parts || w.covered.get(at) || (candidate && ctx.frozen.get(at)) {
 					overlaps = true
@@ -162,14 +166,41 @@ fn walk_targets(img &image.Image, ctx &DiscoveryContext, options &Options, mut f
 				} else {
 					instruction.target
 				}
-				index := import_index(img, target, slot)
+				mut index := import_index(img, target, slot)
 				if index < 0 && slot != 0 {
 					target = exact_pointer(img, slot, slot in img.guard_slots) or { 0 }
 				}
 				if img.arch == .x86_64 && target == next && instruction.flow == .call { target = 0 }
-				origin := cursor.argument_noreturn(img, index)
-				never := origin != 0 || (target != 0 && target in ctx.noreturn) || (slot != 0 && slot in ctx.noreturn)
-				f.calls << Call{ caller: f.address, address: address, target: target, slot: slot, name: import_name(img, target, slot), indirect: instruction.flow == .indirect_call && target == 0, noreturn: never, import_index: index, argument_origin: origin }
+				mut origin := cursor.argument_noreturn(img, index)
+				mut never := ctx.call_noreturn(target, slot, origin)
+				mut explicit_targets := []u64{}
+				mut complete := false
+				mut assertion := ''
+				if forced := ctx.target_overrides[address] {
+					explicit_targets = ctx.override_destinations[address].clone()
+					complete = forced.complete
+					target = if complete && explicit_targets.len == 1 {
+						explicit_targets[0]
+					} else {
+						u64(0)
+					}
+					slot = 0
+					index = import_index(img, target, slot)
+					origin = 0
+					never = complete
+					for destination in explicit_targets {
+						if !ctx.call_noreturn(destination, 0, 0) { never = false }
+					}
+					kind := '${if complete { 'exhaustive' } else { 'partial' }} indirect call targets'
+					assertion = assertion_text(&kind, address, &forced.by, &forced.note)
+					if assertion !in f.diagnostics { f.diagnostics << assertion.clone() }
+				}
+				if ctx.declared_returning(target, slot) { origin = 0 }
+				if behavior := ctx.call_returns[address] {
+					never = behavior.noreturn
+					origin = 0
+				}
+				f.calls << Call{ caller: f.address, address: address, target: target, slot: slot, name: import_name(img, target, slot), indirect: instruction.flow == .indirect_call && target == 0, noreturn: never, import_index: index, argument_origin: origin, targets: explicit_targets, targets_complete: complete, asserted: assertion.len > 0, assertion: assertion }
 				cursor.after_call(img, index, address)
 				if never { end = .noreturn } else { successors << next }
 			} else if instruction.flow == .conditional_jump {
@@ -188,7 +219,7 @@ fn walk_targets(img &image.Image, ctx &DiscoveryContext, options &Options, mut f
 					target := instruction.target
 					successors << target
 					w.leaders[target] = true
-					if !img.is_executable(target) {
+					if !ctx.is_code(img, target) {
 						end = .invalid
 						f.unknown_flow = true
 						f.diagnostics << '0x${address:x}: jump outside executable memory'
@@ -199,6 +230,27 @@ fn walk_targets(img &image.Image, ctx &DiscoveryContext, options &Options, mut f
 						end = .jump
 					}
 				}
+			} else if instruction.flow == .indirect_jump && address in ctx.target_overrides {
+				forced := ctx.target_overrides[address].clone()
+				end = .indirect_jump
+				successors = ctx.override_destinations[address].clone()
+				for target in successors { w.leaders[target] = true }
+				kind := '${if forced.complete { 'exhaustive' } else { 'partial' }} indirect jump targets'
+				assertion := assertion_text(&kind, address, &forced.by, &forced.note)
+				if assertion !in f.diagnostics { f.diagnostics << assertion.clone() }
+				if forced.table_count > 0 {
+					w.tables[address] = f.tables.len
+					f.tables << JumpTable{
+						jump:         address
+						address:      forced.table_address
+						encoding:     table_encoding(&forced)
+						targets:      successors.clone()
+						bound_proven: forced.complete
+						extents:      [CodeRange{ start: forced.table_address, end: forced.table_address + u64(forced.table_count) * u64(forced.table_entry_size) }]
+						asserted:     true
+						assertion:    assertion
+					}
+				}
 			} else if instruction.flow == .indirect_jump {
 				mut slot := instruction.constant_memory_address() or { u64(0) }
 				if slot == 0 && (img.arch == .aarch64 || cursor.call_slot in img.guard_slots) {
@@ -207,8 +259,12 @@ fn walk_targets(img &image.Image, ctx &DiscoveryContext, options &Options, mut f
 				index := import_index(img, 0, slot)
 				if index >= 0 {
 					end = .tail_call
-					origin := cursor.argument_noreturn(img, index)
-					f.calls << Call{ caller: f.address, address: address, slot: slot, name: img.imports[index].name.clone(), indirect: true, tail: true, import_index: index, argument_origin: origin, noreturn: origin != 0 || slot in ctx.noreturn }
+					origin := if ctx.declared_returning(0, slot) {
+						u64(0)
+					} else {
+						cursor.argument_noreturn(img, index)
+					}
+					f.calls << Call{ caller: f.address, address: address, slot: slot, name: img.imports[index].name.clone(), indirect: true, tail: true, import_index: index, argument_origin: origin, noreturn: ctx.call_noreturn(0, slot, origin) }
 				} else if slot != 0 {
 					if target := exact_pointer(img, slot, slot in img.guard_slots) {
 						successors << target
@@ -290,6 +346,14 @@ fn build_walk_blocks(img &image.Image, ctx &DiscoveryContext, mut f Function, mu
 				}
 			}
 			if address in w.tables { block.table = w.tables[address] }
+			if forced := ctx.target_overrides[address] {
+				if forced.kind == .jump {
+					block.override_targets = true
+					block.targets_complete = forced.complete
+					kind := '${if forced.complete { 'exhaustive' } else { 'partial' }} indirect jump targets'
+					block.assertion = assertion_text(&kind, address, &forced.by, &forced.note)
+				}
+			}
 			if block.end == .trap { block.trap_returns = trap_returns(&f.instructions[id]) }
 			if block.end == .jump && block.dangling {
 				block.end = .tail_call
@@ -349,7 +413,9 @@ fn recover_into(img &image.Image, ctx &DiscoveryContext, options &Options, candi
 			if attempt == 4 || w.cutoff || (candidate && w.failed) { break }
 			mut progress := false
 			for bi in 0 .. f.blocks.len {
-				if f.blocks[bi].end != .indirect_jump || f.blocks[bi].table >= 0 { continue }
+				if f.blocks[bi].end != .indirect_jump || f.blocks[bi].table >= 0 || f.blocks[bi].override_targets {
+					continue
+				}
 				jump := f.instructions[f.blocks[bi].instructions.last()].address
 				proof := if jump in forced {
 					forced[jump].clone()
@@ -389,6 +455,7 @@ fn recover_into(img &image.Image, ctx &DiscoveryContext, options &Options, candi
 		mut stable := true
 		if attempt < 4 && !w.cutoff && !(candidate && w.failed) {
 			for table in f.tables {
+				if table.asserted { continue }
 				mut block_index := -1
 				for bi, b in f.blocks {
 					if b.address <= table.jump && table.jump < b.end_address { block_index = bi }

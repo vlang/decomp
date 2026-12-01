@@ -272,11 +272,6 @@ struct Update {
 	err               string
 }
 
-fn cancelled(cancel chan bool) bool {
-	mut unused := false
-	return cancel.try_pop(mut unused) == .closed
-}
-
 fn publish(cancel chan bool, updates chan Update, update Update) {
 	if !cancelled(cancel) {
 		updates <- update

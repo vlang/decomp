@@ -131,7 +131,7 @@ fn first_observable_read(f &ir.Function, cfg &ir.Cfg, ctx &InterfaceContext, con
 				callee := callee_view(ctx, i.address, site.target)
 				for pos, value in site.args {
 					reg := site.arg_regs[pos]
-					if callee.kind == .summary && !callee.contract.reads.contains(reg) && callee.contract.params.registers(f.abi).contains(reg) && entry_copy(f, value) == reg {
+					if callee.kind == .summary && !callee.contract.reads.contains(reg) && callee.contract.params.registers(callee.contract.effective_abi(f.abi)).contains(reg) && entry_copy(f, value) == reg {
 						continue
 					}
 					if taint_at(&masks, value) & ir.width_mask(callee_read_bits(f, ctx, callee, reg)) != 0 {

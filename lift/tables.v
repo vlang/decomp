@@ -15,7 +15,7 @@ fn plan_switch(img &image.Image, graph &discover.Function, block &discover.Block
 		return SwitchLoad{}
 	}
 	table := &graph.tables[block.table]
-	if !table.immutable_targets(img) { return SwitchLoad{} }
+	if table.asserted || !table.immutable_targets(img) { return SwitchLoad{} }
 	for target in table.targets {
 		if target !in *blocks { return SwitchLoad{} }
 	}

@@ -146,6 +146,8 @@ fn oracle_call(f &ir.Function, frame &FrameInfo, options &FrameCheckOptions, pri
 	mut operands := []int{}
 	mut state := []int{}
 	mut writes := ir.caller_saved_registers(f.abi)
+	mut call_abi := f.abi
+	mut stack_params := []ir.StackParameter{}
 	if !tail {
 		i := f.insts[id]
 		address = i.address
@@ -155,6 +157,8 @@ fn oracle_call(f &ir.Function, frame &FrameInfo, options &FrameCheckOptions, pri
 		operands = site.args.clone()
 		state = site.state.clone()
 		writes = site.written_registers(f.abi)
+		call_abi = site.effective_abi(f.abi)
+		stack_params = site.stack_params.clone()
 		if site.indirect >= 0 { target = checked_value(values, defined, poison, site.indirect)! }
 	} else {
 		state = f.blocks[block].register_out.clone()
@@ -163,6 +167,8 @@ fn oracle_call(f &ir.Function, frame &FrameInfo, options &FrameCheckOptions, pri
 		if term.site >= 0 && term.site < f.calls.len {
 			read_regs = f.calls[term.site].arg_regs.clone()
 			writes = f.calls[term.site].written_registers(f.abi)
+			call_abi = f.calls[term.site].effective_abi(f.abi)
+			stack_params = f.calls[term.site].stack_params.clone()
 		}
 		for reg in read_regs {
 			value := snapshot_value(&state, reg)
@@ -204,7 +210,11 @@ fn oracle_call(f &ir.Function, frame &FrameInfo, options &FrameCheckOptions, pri
 			}
 		}
 	}
-	shadow := int(shadow_bytes(f.abi))
+	shadow := int(shadow_bytes(call_abi))
+	for param in stack_params {
+		offset := param.offset - if tail { i64(0) } else { ir.return_address_size(call_abi) }
+		oracle_range(mut run, private, options, sp + u64(offset), param.bits / 8, seed, hash, true, scribble)
+	}
 	if area_known {
 		start := sp + u64(shadow)
 		count := i64(entry + u64(area_end) - start)

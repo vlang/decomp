@@ -338,15 +338,26 @@ fn presented_parameters(f &ir.Function, cfg &ir.Cfg, ctx &InterfaceContext, fram
 				if slot >= 0 { declared |= u16(1) << slot }
 			}
 		}
-		if !ctx.own.variadic && used & ~declared != 0 {
+		if !ctx.own.asserted && !ctx.own.variadic && used & ~declared != 0 {
 			out.notes << 'body reads an argument register its prototype does not declare: prototype not used'
 		} else {
 			out.params.clear()
 			for p in ctx.own.params {
-				out.params << Parameter{ loc: p.loc, bits: p.bits, class: p.class, evidence: ctx.own.evidence, used: true, name: p.name.clone() }
+				out.params << Parameter{
+					loc:      p.loc
+					bits:     p.bits
+					class:    p.class
+					evidence: if ctx.own.asserted {
+						.asserted
+					} else {
+						ctx.own.evidence
+					}
+					used:     true
+					name:     p.name.clone()
+				}
 			}
 			out.variadic = ctx.own.variadic
-			out.params_evidence = ctx.own.evidence
+			out.params_evidence = if ctx.own.asserted { .asserted } else { ctx.own.evidence }
 		}
 	}
 	params_extra(f, reads, mut out)

@@ -40,10 +40,26 @@ fn observed_slots(site FrameSite, area_end i64, shadow i64, return_size i64) (i6
 		return i64(-9223372036854775807) - 1, i64(9223372036854775807), true
 	}
 	if site.sp.kind == .frame {
+		call_shadow := if site.has_abi { shadow_bytes(site.abi) } else { shadow }
+		return_bytes := if site.has_abi { ir.return_address_size(site.abi) } else { return_size }
 		if site.kind == .tail_call {
-			return site.sp_lo + return_size + shadow, i64(9223372036854775807), false
+			mut lo := site.sp_lo + return_bytes + call_shadow
+			if site.stack_asserted && site.sp_lo + site.stack_min < lo {
+				lo = site.sp_lo + site.stack_min
+			}
+			return lo, i64(9223372036854775807), site.stack_asserted
 		}
-		return site.sp_lo + shadow, area_end, false
+		mut lo := site.sp_lo + call_shadow
+		mut hi := area_end
+		if site.stack_asserted {
+			if site.sp_lo + site.stack_min - return_bytes < lo {
+				lo = site.sp_lo + site.stack_min - return_bytes
+			}
+			if site.sp_lo + site.stack_end - return_bytes > hi {
+				hi = site.sp_lo + site.stack_end - return_bytes
+			}
+		}
+		return lo, hi, site.stack_asserted
 	}
 	return i64(-9223372036854775807) - 1, i64(9223372036854775807), false
 }
@@ -130,9 +146,10 @@ fn slot_liveness(f &ir.Function, cfg &ir.Cfg, scan &FrameScan, context &StackCon
 	if live.cut_off {
 		for site in scan.sites {
 			if site.kind != .call { continue }
+			call_shadow := if site.has_abi { shadow_bytes(site.abi) } else { shadow }
 			for index, slot in scan.slots {
 				if site.sp_bounded && slot.lo < site.sp_hi { live.below_sp[index] = true }
-				if !site.sp_bounded || slot.lo < site.sp_hi + shadow {
+				if !site.sp_bounded || slot.lo < site.sp_hi + call_shadow {
 					live.below_shadow[index] = true
 				}
 			}
@@ -154,15 +171,16 @@ fn slot_liveness(f &ir.Function, cfg &ir.Cfg, scan &FrameScan, context &StackCon
 				index := site_of[id]
 				site := scan.sites[index]
 				if site.kind != .call { continue }
+				call_shadow := if site.has_abi { shadow_bytes(site.abi) } else { shadow }
 				mut area_end := i64(0)
 				mut found := false
 				for slot_id, slot in scan.slots {
 					if !bit_has(&out, 0, slot_id) { continue }
 					if site.sp_bounded && slot.lo < site.sp_hi { live.below_sp[slot_id] = true }
-					if !site.sp_bounded || slot.lo < site.sp_hi + shadow {
+					if !site.sp_bounded || slot.lo < site.sp_hi + call_shadow {
 						live.below_shadow[slot_id] = true
 					}
-					if !found && site.sp.kind == .frame && site.sp_lo == site.sp_hi && slot.base == 0 && slot.lo >= site.sp_lo + shadow {
+					if !found && site.sp.kind == .frame && site.sp_lo == site.sp_hi && slot.base == 0 && slot.lo >= site.sp_lo + call_shadow {
 						area_end = if slot.lo < 0 { slot.lo } else { i64(0) }
 						found = true
 					}

@@ -403,7 +403,7 @@ fn evaluate_recorded(f &Function, registers &[]u64, memory &map[u64]u8, max_step
 					event := call_event(f, site, &values, &defined, &poison, inst.address)!
 					writes := site.written_registers(f.abi)
 					oracle_effect(&event, &writes, &site.clobbers, site.writes_memory, options, immutable, memory, mut trace, mut regs, mut reg_poison, mut mem)
-					values[id] = regs[result_register(f.abi)] & width_mask(inst.bits)
+					values[id] = regs[site.effective_result_register(f.abi)] & width_mask(inst.bits)
 					if site.no_return { return error('call does not return') }
 				}
 				.intrinsic {

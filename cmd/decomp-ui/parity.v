@@ -3,14 +3,13 @@ module main
 import json2
 import os
 import strconv
-import strings
-import time
 import ui2
 
 enum WorkbenchPage {
 	code
 	instruction_info
 	annotations
+	analysis_overrides
 	comments
 	function_tags
 	types
@@ -274,61 +273,6 @@ fn bookmarks_worker(cli string, path string, action string, mark Bookmark, resul
 	}
 	results <- BookmarkResult{ rows: rows, action: action, mark: mark }
 	ui2.request_refresh()
-}
-
-// Read both pipes as the child runs so large diff reports cannot fill a pipe.
-fn run_parity_command(cli string, args []string) !string {
-	return run_parity_command_with_cancel(cli, args, none)
-}
-
-fn run_parity_command_with_cancel(cli string, args []string, cancel ?chan bool) !string {
-	mut process := os.new_process(cli)
-	process.set_args(args)
-	process.set_redirect_stdio()
-	process.create_no_window = true
-	process.run()
-	defer {
-		if process.is_alive() {
-			process.signal_kill()
-		}
-		process.wait()
-		process.close()
-	}
-	mut output := strings.new_builder(4096)
-	mut diagnostic := strings.new_builder(256)
-	for {
-		if stop := cancel {
-			if cancelled(stop) { return error('Analysis cancelled') }
-		}
-		out := process.stdout_read()
-		err := process.stderr_read()
-		output.write_string(out)
-		if diagnostic.len < 4096 {
-			diagnostic.write_string(err)
-		}
-		if output.len > 64 * 1024 * 1024 {
-			return error('Result exceeds the workbench display limit.')
-		}
-		if out == '' && err == '' {
-			if !process.is_alive() {
-				// The process can close after a read missed its last write.
-				last_out := process.stdout_read()
-				last_err := process.stderr_read()
-				if last_out == '' && last_err == '' {
-					break
-				}
-				output.write_string(last_out)
-				diagnostic.write_string(last_err)
-			} else {
-				time.sleep(10 * time.millisecond)
-			}
-		}
-	}
-	if process.code != 0 {
-		message := diagnostic.str().trim_space()
-		return error(if message == '' { 'decomp exited (status ${process.code})' } else { message })
-	}
-	return output.str()
 }
 
 fn (mut app Workbench) collect_parity_updates() {

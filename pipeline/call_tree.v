@@ -5,14 +5,17 @@ import discover
 
 pub struct CallTreeLink {
 pub:
-	site     string
-	caller   string
-	function string
-	target   string
-	slot     string
-	name     string
-	library  string
-	kind     string
+	site      string
+	caller    string
+	function  string
+	target    string
+	slot      string
+	name      string
+	library   string
+	kind      string
+	asserted  bool @[omitempty]
+	complete  bool @[omitempty]
+	candidate bool @[omitempty]
 }
 
 pub struct CallTreePage {
@@ -29,23 +32,34 @@ struct CallTreeSite {
 	import_id int = -1
 	tail      bool
 	indirect  bool
+	asserted  bool
+	complete  bool
+	candidate bool
 }
 
 fn collect_call_tree_sites(p &discover.Program, caller int, target u64, incoming bool, mut sites []CallTreeSite) {
 	f := &p.functions[caller]
 	mut tail_sites := map[string]bool{}
 	for call in f.calls {
-		if incoming && (call.target == 0 || call.target != target) { continue }
-		sites << CallTreeSite{
-			caller:    caller
-			address:   call.address
-			target:    call.target
-			slot:      call.slot
-			import_id: call.import_index
-			tail:      call.tail
-			indirect:  call.indirect
+		mut destinations := call.targets.clone()
+		if call.target != 0 && call.target !in destinations { destinations << call.target }
+		if destinations.len == 0 { destinations << u64(0) }
+		for destination in destinations {
+			if incoming && (destination == 0 || destination != target) { continue }
+			sites << CallTreeSite{
+				caller:    caller
+				address:   call.address
+				target:    destination
+				slot:      call.slot
+				import_id: call.import_index
+				tail:      call.tail
+				indirect:  call.indirect
+				asserted:  call.asserted
+				complete:  call.targets_complete
+				candidate: destination != 0 && call.target == 0
+			}
+			if call.tail { tail_sites['${call.address:x}:${destination:x}'] = true }
 		}
-		if call.tail { tail_sites['${call.address:x}:${call.target:x}'] = true }
 	}
 	for exit in f.exits {
 		if incoming && exit.target != target { continue }
@@ -91,14 +105,17 @@ fn (s &Session) call_tree_link(site &CallTreeSite, incoming bool) CallTreeLink {
 		}
 	}
 	return CallTreeLink{
-		site:     '0x${site.address:x}'
-		caller:   '0x${caller.address:x}'
-		function: function
-		target:   target
-		slot:     if site.slot != 0 { '0x${site.slot:x}' } else { '' }
-		name:     name
-		library:  library
-		kind:     if site.tail {
+		site:      '0x${site.address:x}'
+		caller:    '0x${caller.address:x}'
+		function:  function
+		target:    target
+		slot:      if site.slot != 0 { '0x${site.slot:x}' } else { '' }
+		name:      name
+		library:   library
+		asserted:  site.asserted
+		complete:  site.complete
+		candidate: site.candidate
+		kind:      if site.tail {
 			'tail-call'
 		} else if site.indirect {
 			'indirect-call'

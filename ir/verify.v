@@ -137,6 +137,18 @@ pub fn verify(f &Function) ! {
 
 fn verify_call_site(f &Function, cfg &Cfg, owners &[]int, positions &[]int, index int, block int, position int) ! {
 	site := &f.calls[index]
+	if site.has_abi && site.abi.is_arm64() != f.abi.is_arm64() {
+		return error('call convention does not match the function architecture')
+	}
+	if site.result_reg >= 0 && !valid_storage_register(site.result_reg, f.abi.is_arm64()) {
+		return error('invalid call result storage register')
+	}
+	if site.stack_params.len > 32 { return error('too many asserted stack parameters') }
+	for param in site.stack_params {
+		if param.bits !in [8, 16, 32, 64] || param.offset < return_address_size(site.effective_abi(f.abi)) || param.offset > 1048576 {
+			return error('invalid asserted call stack storage')
+		}
+	}
 	if site.indirect >= 0 { verify_use(f, cfg, owners, positions, site.indirect, block, position)! }
 	for arg in site.args { verify_use(f, cfg, owners, positions, arg, block, position)! }
 	if site.arg_regs.len > 0 && site.args.len != site.arg_regs.len {

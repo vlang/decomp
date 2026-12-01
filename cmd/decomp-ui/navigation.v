@@ -213,7 +213,8 @@ fn (mut history NavigationHistory) record(before NavigationPoint, after Navigati
 }
 
 fn (app &Workbench) can_navigate(forward bool) bool {
-	if app.format == '' || app.annotations.busy || app.project_types.refreshing_project() {
+	if app.format == '' || app.annotations.busy || app.project_types.refreshing_project()
+		|| app.analysis_overrides.refreshing_project() {
 		return false
 	}
 	stack := if forward { app.history.forward } else { app.history.back }
@@ -410,6 +411,7 @@ fn (mut app Workbench) restore_navigation(point NavigationPoint) {
 		}
 		.function_comparison { app.start_function_matching() }
 		.types { app.ensure_project_types() }
+		.analysis_overrides { app.ensure_analysis_overrides() }
 		else {}
 	}
 }

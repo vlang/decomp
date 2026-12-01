@@ -17,12 +17,15 @@ pub:
 
 pub struct XrefRow {
 pub:
-	function string
-	name     string
-	address  string
-	target   string
-	kind     string
-	width    int
+	function  string
+	name      string
+	address   string
+	target    string
+	kind      string
+	width     int
+	asserted  bool @[omitempty]
+	complete  bool @[omitempty]
+	candidate bool @[omitempty]
 }
 
 pub struct Vtable {
@@ -111,24 +114,29 @@ pub fn (s &Session) call_refs(target u64, incoming bool) []XrefRow {
 	for f in s.program.functions {
 		if !incoming && f.address != target { continue }
 		for c in f.calls {
-			if incoming && c.target != target && c.slot != target { continue }
-			rows << XrefRow{
-				function: '0x${f.address:x}'
-				name:     f.name.clone()
-				address:  '0x${c.address:x}'
-				target:   '0x${if c.target != 0 {
-					c.target
-				} else {
-					c.slot
-				}:x}'
-				kind:     if c.tail {
-					'tail-call'
-				} else if c.indirect {
-					'indirect-call'
-				} else {
-					'call'
+			mut destinations := c.targets.clone()
+			resolved := if c.target != 0 { c.target } else { c.slot }
+			if resolved != 0 && resolved !in destinations { destinations << resolved }
+			if destinations.len == 0 { destinations << u64(0) }
+			for destination in destinations {
+				if incoming && destination != target && c.slot != target { continue }
+				rows << XrefRow{
+					function:  '0x${f.address:x}'
+					name:      f.name.clone()
+					address:   '0x${c.address:x}'
+					target:    '0x${destination:x}'
+					asserted:  c.asserted
+					complete:  c.targets_complete
+					candidate: destination != 0 && c.target == 0 && c.targets.len > 0
+					kind:      if c.tail {
+						'tail-call'
+					} else if c.indirect {
+						'indirect-call'
+					} else {
+						'call'
+					}
+					width:     64
 				}
-				width:    64
 			}
 		}
 	}

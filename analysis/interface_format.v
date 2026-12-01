@@ -163,23 +163,28 @@ pub fn place_variadic(abi ir.Abi, proto &Prototype, classes &[]ValueClass) []Loc
 }
 
 fn variadic_read_set(f &ir.Function, ctx &InterfaceContext, call int, block int, address u64, target u64) ?RegisterSet {
-	args := ir.candidate_argument_registers(f.abi)
 	callee := callee_view(ctx, address, target)
+	proto := callee_prototype(ctx, callee)
+	abi := if callee.kind == .prototype {
+		proto.effective_abi(f.abi)
+	} else {
+		callee.contract.effective_abi(f.abi)
+	}
+	args := ir.candidate_argument_registers(abi)
 	al := constant(f, call_snapshot(f, call, block, 0)) or { u64(255) }
 	mut keep := RegisterSet{}
-	if callee.kind == .prototype && callee.lifted && ctx.prototypes[callee.target].variadic {
-		proto := ctx.prototypes[callee.target].clone()
+	if callee.kind == .prototype && callee.lifted && proto.variadic {
 		for p in proto.params { if p.loc.kind == .register { keep.insert(p.loc.reg) } }
 		if classes := variadic_classes(f, ctx, call, block, &proto) {
-			for loc in place_variadic(f.abi, &proto, &classes) {
+			for loc in place_variadic(abi, &proto, &classes) {
 				if loc.kind == .register { keep.insert(loc.reg) }
 			}
 		} else {
 			for reg in args {
-				if f.abi == .darwin_arm64 || (f.abi == .windows_arm64 && ir.is_vector_register(reg)) {
+				if abi == .darwin_arm64 || (abi == .windows_arm64 && ir.is_vector_register(reg)) {
 					continue
 				}
-				if f.abi != .sysv || !ir.is_vector_register(reg) || u64((reg - 70) / 4) < (al & 0xff) {
+				if abi != .sysv || !ir.is_vector_register(reg) || u64((reg - 70) / 4) < (al & 0xff) {
 					keep.insert(reg)
 				}
 			}
@@ -193,8 +198,8 @@ fn variadic_read_set(f &ir.Function, ctx &InterfaceContext, call int, block int,
 	return none
 }
 
-fn narrow_variadic_site(mut f ir.Function, site int, keep RegisterSet) int {
-	args := ir.candidate_argument_registers(f.abi)
+fn narrow_variadic_site(mut f ir.Function, site int, abi ir.Abi, keep RegisterSet) int {
+	args := ir.candidate_argument_registers(abi)
 	mut removed := 0
 	mut regs := []int{}
 	mut values := []int{}
@@ -218,12 +223,24 @@ fn narrow_variadic_calls(mut f ir.Function, cfg &ir.Cfg, ctx &InterfaceContext) 
 			i := f.insts[id]
 			if i.op != .call { continue }
 			keep := variadic_read_set(&f, ctx, id, block, i.address, f.calls[int(i.imm)].target) or { continue }
-			removed += narrow_variadic_site(mut f, int(i.imm), keep)
+			callee := callee_view(ctx, i.address, f.calls[int(i.imm)].target)
+			proto := callee_prototype(ctx, callee)
+			removed += narrow_variadic_site(mut f, int(i.imm), if callee.kind == .prototype {
+				proto.effective_abi(f.abi)
+			} else {
+				callee.contract.effective_abi(f.abi)
+			}, keep)
 		}
 		t := f.blocks[block].term
 		if t.kind == .tail_call && t.site >= 0 && t.site < f.calls.len {
 			if keep := variadic_read_set(&f, ctx, -1, block, t.address, t.target_address) {
-				removed += narrow_variadic_site(mut f, t.site, keep)
+				callee := callee_view(ctx, t.address, t.target_address)
+				proto := callee_prototype(ctx, callee)
+				removed += narrow_variadic_site(mut f, t.site, if callee.kind == .prototype {
+					proto.effective_abi(f.abi)
+				} else {
+					callee.contract.effective_abi(f.abi)
+				}, keep)
 			}
 		}
 	}

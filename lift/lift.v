@@ -17,26 +17,52 @@ pub fn static_function(img &image.Image, program &discover.Program, graph &disco
 
 pub struct Options {
 pub:
+	abi     ir.Abi
+	has_abi bool
 	// The static pipeline can use the same immutable-image premise as load folding.
 	immutable_tables bool
-	// A matching debug signature can identify the ABI result register.
+	// Debug metadata or an analyst signature can identify scalar result storage.
 	result_reg int = -1
 }
 
+// A function's entry convention does not determine its unknown callees.
+// Outgoing calls begin with the image convention and are refined per call.
+fn image_call_abi(img &image.Image) ir.Abi {
+	if img.arch != .aarch64 { return if img.abi == .win64 { .win64 } else { .sysv } }
+	return if img.format == .macho {
+		.darwin_arm64
+	} else if img.format == .pe || img.abi == .win64 {
+		.windows_arm64
+	} else {
+		.aapcs64
+	}
+}
+
 pub fn function_with(img &image.Image, program &discover.Program, graph &discover.Function, options &Options) !ir.Function {
-	if img.arch == .aarch64 { return arm64_function(img, program, graph, options.result_reg) }
+	if options.has_abi && options.abi.is_arm64() != (img.arch == .aarch64) {
+		return error('calling convention does not match the image architecture')
+	}
+	if options.result_reg >= 0 && !ir.valid_storage_register(options.result_reg, img.arch == .aarch64) {
+		return error('invalid result storage register')
+	}
+	if img.arch == .aarch64 { return arm64_function(img, program, graph, options) }
+	call_abi := image_call_abi(img)
 	mut f := ir.new_function(if graph.c_name.len > 0 {
 		graph.c_name.clone()
 	} else {
 		discover.identifier(&graph.name)
-	}, graph.address, if img.abi == .win64 { ir.Abi.win64 } else { ir.Abi.sysv })
-	result_root := if options.result_reg in [0, 70] {
+	}, graph.address, if options.has_abi { options.abi } else { call_abi })
+	result_root := if options.result_reg >= 0 {
 		options.result_reg
 	} else {
 		result_register(graph)
 	}
 	mut recovered_calls := map[u64]u64{}
-	for call in graph.calls { if call.target != 0 { recovered_calls[call.address] = call.target } }
+	mut asserted_targets := map[u64]bool{}
+	for call in graph.calls {
+		if call.target != 0 || call.targets.len > 0 { recovered_calls[call.address] = call.target }
+		if call.targets.len > 0 { asserted_targets[call.address] = true }
+	}
 	mut blocks := map[u64]int{}
 	for b in graph.blocks { blocks[b.address] = f.add_block(b.address) }
 	mut external := []u64{}
@@ -69,7 +95,7 @@ pub fn function_with(img &image.Image, program &discover.Program, graph &discove
 				continue
 			}
 			if ins.flow in [.call, .indirect_call] {
-				lift_call(mut f, current, img, program, ins, recovered_calls[ins.address] or { ins.target }, false)
+				lift_call(mut f, current, img, program, ins, recovered_calls[ins.address] or { ins.target }, false, asserted_targets[ins.address])
 			} else if !lift_instruction(mut f, current, ins) {
 				unknown(mut f, current, ins)
 			}
@@ -111,11 +137,11 @@ pub fn function_with(img &image.Image, program &discover.Program, graph &discove
 			}
 			.tail_call {
 				if last.flow in [.jump, .indirect_jump] {
-					lift_call(mut f, current, img, program, last, recovered_calls[last.address] or { last.target }, true)
+					lift_call(mut f, current, img, program, last, recovered_calls[last.address] or { last.target }, true, asserted_targets[last.address])
 				} else if block.edges.len > 0 {
 					target := block.edges[0].target
-					args := call_arguments(mut f, current, last.address)
-					site := f.add_call(ir.CallSite{ target: target, name: callee_name(program, img, target, 0), args: args, arg_regs: ir.candidate_argument_registers(f.abi), writes: ir.caller_saved_registers(f.abi) })
+					args := call_arguments(mut f, current, last.address, call_abi)
+					site := f.add_call(ir.CallSite{ target: target, name: callee_name(program, img, target, 0), args: args, arg_regs: ir.candidate_argument_registers(call_abi), writes: ir.caller_saved_registers(call_abi), abi: call_abi, has_abi: true })
 					f.set_term(current, ir.Term{ kind: .tail_call, target_address: target, site: site, address: last.address })
 				} else {
 					f.set_term(current, ir.Term{ kind: .invalid, address: last.address })
@@ -145,10 +171,21 @@ pub fn function_with(img &image.Image, program &discover.Program, graph &discove
 				// Discovery proves exhaustive selectors only for immutable tables.
 				// Preserve that proof instead of inventing an unknown continuation,
 				// which otherwise hides valid parameter and return-value facts.
-				if value >= 0 && complete_table_dispatch(img, graph, block, last.address, &blocks) {
+				if value >= 0 && complete_asserted_dispatch(block, &blocks) {
+					f.set_term(dispatch, ir.Term{ kind: .unreachable, address: last.address, note: f.add_note(block.assertion.clone()) })
+				} else if value >= 0 && complete_table_dispatch(img, graph, block, last.address, &blocks) {
 					f.set_term(dispatch, ir.Term{ kind: .unreachable, address: last.address })
 				} else {
-					f.set_term(dispatch, ir.Term{ kind: .indirect_jump, value: value, address: last.address })
+					f.set_term(dispatch, ir.Term{
+						kind:    .indirect_jump
+						value:   value
+						address: last.address
+						note:    if block.override_targets {
+							f.add_note(block.assertion.clone())
+						} else {
+							-1
+						}
+					})
 				}
 			}
 			.trap {
@@ -164,11 +201,63 @@ pub fn function_with(img &image.Image, program &discover.Program, graph &discove
 			f.set_term(block, ir.Term{ kind: .invalid, address: target })
 			continue
 		}
-		args := call_arguments(mut f, block, target)
-		site := f.add_call(ir.CallSite{ target: target, name: callee_name(program, img, target, 0), args: args, arg_regs: ir.candidate_argument_registers(f.abi), writes: ir.caller_saved_registers(f.abi) })
+		args := call_arguments(mut f, block, target, call_abi)
+		site := f.add_call(ir.CallSite{ target: target, name: callee_name(program, img, target, 0), args: args, arg_regs: ir.candidate_argument_registers(call_abi), writes: ir.caller_saved_registers(call_abi), abi: call_abi, has_abi: true })
 		f.set_term(block, ir.Term{ kind: .tail_call, target_address: target, site: site, address: target })
 	}
+	apply_discovery_assertions(mut f, graph)
 	return f
+}
+
+fn complete_asserted_dispatch(block &discover.Block, blocks &map[u64]int) bool {
+	if !block.override_targets || !block.targets_complete || block.edges.len == 0 || block.dangling {
+		return false
+	}
+	for edge in block.edges { if edge.target !in blocks { return false } }
+	return true
+}
+
+fn apply_discovery_assertions(mut f ir.Function, graph &discover.Function) {
+	mut assertions := map[u64]int{}
+	for index, call in graph.calls {
+		if call.asserted || call.return_asserted { assertions[call.address] = index }
+	}
+	for id in 0 .. f.insts.len {
+		inst := f.insts[id]
+		if inst.op != .call || inst.address !in assertions { continue }
+		call := &graph.calls[assertions[inst.address]]
+		site := int(inst.imm)
+		f.calls[site].asserted = true
+		f.calls[site].provenance = call.assertion.clone()
+		f.insts[id].note = f.add_note(call.assertion.clone())
+		if call.targets.len > 0 {
+			f.calls[site].slot = call.slot
+			f.calls[site].target = call.target
+			if call.target == 0 { f.calls[site].name = '' }
+		}
+		if call.return_asserted || call.targets.len > 0 {
+			f.calls[site].return_asserted = true
+			f.calls[site].no_return = call.noreturn
+		}
+	}
+	for block in 0 .. f.blocks.len {
+		t := f.blocks[block].term
+		if t.kind != .tail_call || t.site < 0 || t.address !in assertions { continue }
+		call := &graph.calls[assertions[t.address]]
+		f.calls[t.site].asserted = true
+		f.calls[t.site].provenance = call.assertion.clone()
+		f.blocks[block].term.note = f.add_note(call.assertion.clone())
+		if call.targets.len > 0 {
+			f.calls[t.site].slot = call.slot
+			f.calls[t.site].target = call.target
+			f.blocks[block].term.target_address = call.target
+			if call.target == 0 { f.calls[t.site].name = '' }
+		}
+		if call.return_asserted || call.targets.len > 0 {
+			f.calls[t.site].return_asserted = true
+			f.calls[t.site].no_return = call.noreturn
+		}
+	}
 }
 
 fn complete_table_dispatch(img &image.Image, graph &discover.Function, block &discover.Block, jump u64, blocks &map[u64]int) bool {
@@ -176,7 +265,7 @@ fn complete_table_dispatch(img &image.Image, graph &discover.Function, block &di
 		return false
 	}
 	table := &graph.tables[block.table]
-	if !table.bound_proven || table.jump != jump || table.targets.len == 0 || table.targets.len != block.edges.len || table.extents.len == 0 {
+	if table.asserted || !table.bound_proven || table.jump != jump || table.targets.len == 0 || table.targets.len != block.edges.len || table.extents.len == 0 {
 		return false
 	}
 	for index, target in table.targets {
@@ -708,24 +797,25 @@ fn callee_name(program &discover.Program, img &image.Image, target u64, slot u64
 	return if target == 0 { '' } else { 'sub_${target:x}' }
 }
 
-fn call_arguments(mut f ir.Function, block int, address u64) []int {
+fn call_arguments(mut f ir.Function, block int, address u64, abi ir.Abi) []int {
 	mut args := []int{}
-	for reg in ir.candidate_argument_registers(f.abi) {
+	for reg in ir.candidate_argument_registers(abi) {
 		args << read_root(mut f, block, reg, 64, address)
 	}
 	return args
 }
 
-fn lift_call(mut f ir.Function, block int, img &image.Image, program &discover.Program, ins &x86.Instruction, target u64, tail bool) {
-	slot := ins.constant_memory_address() or { u64(0) }
+fn lift_call(mut f ir.Function, block int, img &image.Image, program &discover.Program, ins &x86.Instruction, target u64, tail bool, asserted_target bool) {
+	slot := if asserted_target { u64(0) } else { ins.constant_memory_address() or { u64(0) } }
 	name := callee_name(program, img, target, slot)
 	indirect := if !ins.has_target && target == 0 && name.len == 0 && ins.visible_count > 0 {
 		read_operand(mut f, block, &ins.operands[0], 64, ins.address)
 	} else {
 		-1
 	}
-	args := call_arguments(mut f, block, ins.address)
-	site := f.add_call(ir.CallSite{ name: name, target: target, slot: slot, indirect: indirect, args: args, arg_regs: ir.candidate_argument_registers(f.abi), writes: ir.caller_saved_registers(f.abi), likely: true })
+	abi := image_call_abi(img)
+	args := call_arguments(mut f, block, ins.address, abi)
+	site := f.add_call(ir.CallSite{ name: name, target: target, slot: slot, indirect: indirect, args: args, arg_regs: ir.candidate_argument_registers(abi), writes: ir.caller_saved_registers(abi), likely: true, abi: abi, has_abi: true })
 	if tail {
 		f.set_term(block, ir.Term{ kind: .tail_call, value: indirect, target_address: target, site: site, address: ins.address })
 		return

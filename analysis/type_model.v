@@ -346,23 +346,24 @@ pub:
 
 pub struct TypeContext implements IClone {
 pub:
-	prototype_types   map[u64]PrototypeTypes
-	param_types       map[u64]TypeShape
-	records           []LibraryRecord
-	own               PrototypeTypes
-	has_own           bool
-	disabled          bool
-	image_addresses   map[u64]bool
-	demand            KindDemand
-	this_class        int = -1
-	return_slot_first bool
-	vtable_classes    map[u64]int
-	class_sizes       map[int]u32
-	class_bases       []ClassInheritance
-	constructors      map[u64]int
-	allocators        map[u64]bool
-	rtti_classes      map[u64]int
-	flow              map[int]int
+	prototype_types      map[u64]PrototypeTypes
+	site_prototype_types map[u64]PrototypeTypes
+	param_types          map[u64]TypeShape
+	records              []LibraryRecord
+	own                  PrototypeTypes
+	has_own              bool
+	disabled             bool
+	image_addresses      map[u64]bool
+	demand               KindDemand
+	this_class           int = -1
+	return_slot_first    bool
+	vtable_classes       map[u64]int
+	class_sizes          map[int]u32
+	class_bases          []ClassInheritance
+	constructors         map[u64]int
+	allocators           map[u64]bool
+	rtti_classes         map[u64]int
+	flow                 map[int]int
 }
 
 pub fn field_name(offset u32, bits int) string { return 'f0x${offset:x}_${bits}' }

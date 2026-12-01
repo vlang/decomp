@@ -216,7 +216,13 @@ fn reaching_stack_store(f &ir.Function, cfg &ir.Cfg, scan &FrameScan, site Frame
 				continue
 			}
 			if hi <= position || lo >= position + size { continue }
-			width_matches := if f.abi.is_arm64() { hi - lo == size } else { hi - lo <= size }
+			width_matches := if site.stack_asserted {
+				hi - lo >= size
+			} else if f.abi.is_arm64() {
+				hi - lo == size
+			} else {
+				hi - lo <= size
+			}
 			found = if exact && lo == position && width_matches {
 				ReachingStore{ kind: .store, inst: id }
 			} else {
@@ -295,7 +301,6 @@ fn only_stack_argument(scan &FrameScan, offset i64) bool {
 }
 
 fn describe_call_frames(f &ir.Function, cfg &ir.Cfg, scan &FrameScan, live &SlotLiveness, mut frame FrameInfo) {
-	shadow := shadow_bytes(f.abi)
 	mut stored := map[i64]bool{}
 	for access in scan.accesses {
 		if access.store && access.base == 0 && access.size <= 8 && f.insts[access.inst].op == .store {
@@ -303,12 +308,14 @@ fn describe_call_frames(f &ir.Function, cfg &ir.Cfg, scan &FrameScan, live &Slot
 		}
 	}
 	for site_index, site in scan.sites {
+		abi := if site.has_abi { site.abi } else { f.abi }
+		shadow := shadow_bytes(abi)
 		tail := site.kind == .tail_call && site.sp.kind == .frame && site.sp.base == 0 && site.sp.offset == 0
 		if site.kind != .call && !tail { continue }
 		sp_known := tail || (site.sp.kind == .frame && site.sp_lo == site.sp_hi)
-		sp := if tail { ir.return_address_size(f.abi) } else { site.sp_lo }
-		area_end := if tail {
-			ir.return_address_size(f.abi) + shadow + 8 * 32
+		sp := if tail { ir.return_address_size(abi) } else { site.sp_lo }
+		mut area_end := if tail {
+			ir.return_address_size(abi) + shadow + 8 * 32
 		} else {
 			live.area_end[site_index]
 		}
@@ -319,7 +326,19 @@ fn describe_call_frames(f &ir.Function, cfg &ir.Cfg, scan &FrameScan, live &Slot
 		start := if sp_known { sp + shadow } else { shadow }
 		first := frame.stack_args.len
 		mut written := u32(0)
-		if (sp_known || relative >= 0) && f.abi.is_arm64() {
+		if (sp_known || relative >= 0) && site.stack_asserted && site.call >= 0 {
+			for param in f.calls[site.call].stack_params {
+				offset := (if sp_known { sp } else { i64(0) }) + param.offset - ir.return_address_size(abi)
+				size := param.bits / 8
+				if sp_known && offset + size > area_end { area_end = offset + size }
+				word := (param.offset - ir.stack_argument_offset(abi)) / 8
+				if sp_known && word >= 0 && word < 32 { written |= u32(1) << int(word) }
+				reach := reaching_stack_store(f, cfg, scan, site, offset, size, relative)
+				if reach.kind != .store { continue }
+				store := f.insts[reach.inst]
+				frame.stack_args << StackArgument{ offset: offset, size: size, value: store.b, store: reach.inst, only_argument: relative < 0 && only_stack_argument(scan, offset) }
+			}
+		} else if (sp_known || relative >= 0) && abi.is_arm64() {
 			for candidate in arm_stack_store_candidates(f, cfg, scan, relative) {
 				delta := candidate.offset - start
 				if candidate.offset < start || delta < 0 || delta >= 128 { continue }

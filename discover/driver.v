@@ -36,6 +36,7 @@ mut:
 
 fn source_priority(source &string) int {
 	return match *source {
+		'analyst' { -1 }
 		'entry' { 0 }
 		'explicit' { 1 }
 		'debug' { 2 }
@@ -53,7 +54,7 @@ fn source_priority(source &string) int {
 }
 
 fn (mut d DiscoveryDriver) add(img &image.Image, address u64, name &string, source string, evidence Evidence) bool {
-	if address == 0 || !img.is_executable(address) || (img.arch == .aarch64 && address & 3 != 0) {
+	if address == 0 || !d.ctx.is_code(img, address) || !d.ctx.permits_entry(address) || (img.arch == .aarch64 && address & 3 != 0) {
 		return false
 	}
 	if evidence == .strong {
@@ -96,6 +97,9 @@ fn cold_name(name &string) bool {
 
 fn (mut d DiscoveryDriver) seed(img &image.Image, options &Options) {
 	empty := ''
+	for boundary in options.overrides.functions {
+		d.add(img, boundary.address, &empty, 'analyst', .strong)
+	}
 	for e in img.entries { d.add(img, e.address, &empty, 'entry', .strong) }
 	d.add(img, img.entry, &empty, 'entry', .strong)
 	for entry in options.extra_entries { d.add(img, entry, &empty, 'explicit', .strong) }
@@ -143,10 +147,14 @@ fn (mut d DiscoveryDriver) seed(img &image.Image, options &Options) {
 
 fn (mut d DiscoveryDriver) find_noreturn_thunks(img &image.Image) {
 	for address, slot in img.import_stubs {
-		if slot in d.ctx.noreturn { d.ctx.noreturn[address] = true }
+		if slot in d.ctx.noreturn && !d.ctx.declared_returning(address, slot) {
+			d.ctx.noreturn[address] = true
+		}
 	}
 	for imp in img.imports {
-		if imp.slot in d.ctx.noreturn && imp.stub != 0 { d.ctx.noreturn[imp.stub] = true }
+		if imp.slot in d.ctx.noreturn && imp.stub != 0 && !d.ctx.declared_returning(imp.stub, imp.slot) {
+			d.ctx.noreturn[imp.stub] = true
+		}
 	}
 	if img.arch == .aarch64 { return }
 	for range in d.ctx.code {
@@ -155,9 +163,9 @@ fn (mut d DiscoveryDriver) find_noreturn_thunks(img &image.Image) {
 			if (img.read_u8(at) or { u8(0) }) == 0xff && (img.read_u8(at + 1) or { u8(0) }) == 0x25 {
 				displacement := i64(i32(img.read_u32(at + 2) or { 0 }))
 				slot := checked_address(at + 6, displacement) or { 0 }
-				if slot in d.ctx.noreturn {
+				if slot in d.ctx.noreturn && !d.ctx.declared_returning(at, slot) {
 					d.ctx.noreturn[at] = true
-					if at >= range.start + 4 && (img.read_u32(at - 4) or { 0 }) == 0xfa1e0ff3 {
+					if at >= range.start + 4 && !d.ctx.declared_returning(at - 4, slot) && (img.read_u32(at - 4) or { 0 }) == 0xfa1e0ff3 {
 						d.ctx.noreturn[at - 4] = true
 					}
 				}
@@ -170,7 +178,7 @@ fn (mut d DiscoveryDriver) find_noreturn_thunks(img &image.Image) {
 fn (mut d DiscoveryDriver) find_pointer_targets(img &image.Image) {
 	if img.pointers.len > 0 {
 		for p in img.pointers {
-			if img.is_executable(p.target) { d.pointer_targets[p.target] = true }
+			if d.ctx.is_code(img, p.target) { d.pointer_targets[p.target] = true }
 		}
 		return
 	}
@@ -179,7 +187,7 @@ fn (mut d DiscoveryDriver) find_pointer_targets(img &image.Image) {
 		mut offset := (u64(0) - mapping.va) & 7
 		for offset <= mapping.file_size && mapping.file_size - offset >= 8 {
 			if target := img.read_u64(mapping.va + offset) {
-				if img.is_executable(target) { d.pointer_targets[target] = true }
+				if d.ctx.is_code(img, target) { d.pointer_targets[target] = true }
 			}
 			offset += 8
 		}
@@ -198,14 +206,19 @@ fn (mut d DiscoveryDriver) explore_dirty(img &image.Image, options &Options) boo
 		name := d.seeds[id].name.clone()
 		source := d.seeds[id].source.clone()
 		mut f := recover_function(img, &d.ctx, entry, &name, &source, options, d.seeds[id].stage > 1, options.max_instructions)
+		annotate_function_overrides(mut f, &options.overrides)
 		f.evidence = d.seeds[id].evidence
 		f.stage = d.seeds[id].stage
 		d.stats.explorations++
 		d.stats.instructions_decoded += u64(f.instructions.len)
-		for call in f.calls { if !call.tail && call.target != 0 { calls[call.target] = true } }
+		for call in f.calls {
+			if call.tail { continue }
+			if call.target != 0 { calls[call.target] = true }
+			for target in call.targets { calls[target] = true }
+		}
 		for target in f.tail_targets { tails[target] = true }
 		for reference in f.references {
-			if reference.kind == 'address' && img.is_executable(reference.target) {
+			if reference.kind == 'address' && d.ctx.is_code(img, reference.target) {
 				d.code_refs[reference.target] = true
 			}
 		}
@@ -288,7 +301,10 @@ fn (mut d DiscoveryDriver) settle(img &image.Image, options &Options) {
 }
 
 pub fn discover(img &image.Image, options &Options) !Program {
+	validate_overrides(img, &options.overrides)!
 	mut driver := DiscoveryDriver{ ctx: new_context(img, options) }
+	driver.ctx.apply_overrides(img, &options.overrides)!
+	driver.diagnostics = override_diagnostics(&options.overrides)
 	driver.find_noreturn_thunks(img)
 	driver.find_pointer_targets(img)
 	driver.seed(img, options)
@@ -301,5 +317,8 @@ pub fn discover(img &image.Image, options &Options) !Program {
 		driver.stage = 3
 		driver.gap_stage(img, options)
 	}
-	return finish_program(img, mut driver)
+	mut program := finish_program(img, mut driver)
+	program.analysis_ranges = options.overrides.ranges.clone()
+	validate_recovered_overrides(img, &program, &options.overrides)!
+	return program
 }

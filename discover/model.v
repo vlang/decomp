@@ -36,21 +36,31 @@ pub mut:
 	trap_returns bool
 	unknown_flow bool
 	dangling     bool
+	// Explicit target lists retain a dynamic continuation unless exhaustive.
+	override_targets bool
+	targets_complete bool
+	assertion        string
 }
 
 pub struct Call implements IClone {
 pub mut:
-	caller          u64
-	address         u64
-	target          u64
-	slot            u64
-	name            string
-	indirect        bool
-	tail            bool
-	noreturn        bool
-	import_index    int = -1
-	argument_origin u64
-	heuristic       bool
+	caller               u64
+	address              u64
+	target               u64
+	slot                 u64
+	name                 string
+	indirect             bool
+	tail                 bool
+	noreturn             bool
+	import_index         int = -1
+	argument_origin      u64
+	heuristic            bool
+	targets              []u64
+	targets_complete     bool
+	asserted             bool
+	return_asserted      bool
+	return_site_asserted bool
+	assertion            string
 }
 
 pub struct Reference implements IClone {
@@ -102,11 +112,12 @@ pub mut:
 
 pub struct Program {
 pub mut:
-	functions    []Function
-	diagnostics  []string
-	stats        Stats
-	call_edges   []CallEdge
-	import_sites []ImportSite
+	functions       []Function
+	diagnostics     []string
+	stats           Stats
+	call_edges      []CallEdge
+	import_sites    []ImportSite
+	analysis_ranges []RangeOverride
 }
 
 pub struct Options {
@@ -121,6 +132,8 @@ pub:
 	unproven_tables    bool = true
 	// Explicit executable data ranges supplied by the loader or the caller.
 	data_ranges []CodeRange
+	// Code classification permits decoding; a function assertion seeds isolated code.
+	overrides AnalysisOverrides
 }
 
 pub fn (p &Program) find_address(address u64) ?int {

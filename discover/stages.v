@@ -18,10 +18,11 @@ fn (mut d DiscoveryDriver) freeze() {
 		}
 	}
 	normalize_ranges(mut d.ctx.data)
+	d.ctx.data = remove_code_ranges(&d.ctx.data, &d.ctx.forced_code)
 }
 
 fn (d &DiscoveryDriver) open_candidate(img &image.Image, address u64) bool {
-	if (img.arch == .aarch64 && address & 3 != 0) || !img.is_executable(address) || address in d.ctx.entries || d.ctx.frozen.get(address) || d.junk.get(address) {
+	if (img.arch == .aarch64 && address & 3 != 0) || !d.ctx.is_code(img, address) || !d.ctx.permits_entry(address) || address in d.ctx.entries || d.ctx.frozen.get(address) || d.junk.get(address) {
 		return false
 	}
 	if _ := range_at(&d.ctx.data, address) { return false }
@@ -31,7 +32,7 @@ fn (d &DiscoveryDriver) open_candidate(img &image.Image, address u64) bool {
 
 fn (d &DiscoveryDriver) plausible_start(img &image.Image, address u64) bool {
 	if img.arch == .aarch64 { return address & 3 == 0 }
-	if img.pointers.len > 0 || address & 15 == 0 || address == 0 || !img.is_executable(address - 1) {
+	if img.pointers.len > 0 || address & 15 == 0 || address == 0 || !d.ctx.is_code(img, address - 1) {
 		return true
 	}
 	byte := img.read_u8(address - 1) or { return true }
@@ -125,6 +126,10 @@ fn (mut d DiscoveryDriver) gap_stage(img &image.Image, options &Options) {
 					continue
 				}
 				if d.junk.get(at) || d.dead.get(at) {
+					at += step
+					continue
+				}
+				if !d.ctx.permits_entry(at) {
 					at += step
 					continue
 				}

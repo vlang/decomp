@@ -5,13 +5,13 @@ import ui2
 
 fn (mut app Workbench) annotation_panel(frame ui2.Rect) ui2.Element {
 	min_height := if frame.width < 222 {
-		515.0
+		550.0
 	} else if frame.width < 410 {
-		470.0
+		505.0
 	} else if app.annotation_target().instruction {
-		320.0
+		355.0
 	} else {
-		435.0
+		470.0
 	}
 	if app.annotation_target().address != '' && frame.height < min_height {
 		content := app.annotation_contents(ui2.rect(0, 0, frame.width, min_height))
@@ -34,7 +34,8 @@ fn (mut app Workbench) annotation_contents(frame ui2.Rect) ui2.Element {
 		ui2.rect(frame.width - 110, 9, 96, 28), false, app.format != '' && !app.annotations.busy)
 	if target.address == '' {
 		return panel(frame, [comments, label('Select a function to edit its annotations.', 14,
-			43, width, 28, 14, muted, false)])
+			43, width, 28, 14, muted, false), workspace_button('workspace-analysis-overrides', 'Analysis Overrides…', ui2.rect(14, 82, 152, 31),
+			false, app.path != '' && !app.annotations.busy)])
 	}
 	state := &app.annotations
 	name := if target.data {
@@ -57,6 +58,7 @@ fn (mut app Workbench) annotation_contents(frame ui2.Rect) ui2.Element {
 		[
 			AnnotationButton{ id: 'annotation-open-data', title: 'Open Memory', width: 105 },
 			AnnotationButton{ id: 'annotation-data-references', title: 'Find References', width: 115 },
+			AnnotationButton{ id: 'workspace-analysis-overrides', title: 'Analysis Overrides…', width: 152 },
 		]
 	} else {
 		[
@@ -65,6 +67,7 @@ fn (mut app Workbench) annotation_contents(frame ui2.Rect) ui2.Element {
 			AnnotationButton{ id: 'annotation-parameters', title: 'Parameters', width: 96, active: state.parameter_mode },
 			AnnotationButton{ id: 'annotation-frame', title: 'Stack Frame', width: 99, active: state.frame_mode },
 			AnnotationButton{ id: 'workspace-function-tags', title: 'Function Tags', width: 112 },
+			AnnotationButton{ id: 'workspace-analysis-overrides', title: 'Analysis Overrides…', width: 152 },
 		]
 	}
 	for button in buttons {
@@ -92,7 +95,8 @@ fn (mut app Workbench) annotation_contents(frame ui2.Rect) ui2.Element {
 				ui2.rect(14, y, width, 46), 13)
 			y += 50
 			children << workspace_button('annotation-init', 'Create Project',
-				ui2.rect(14, y, 125, 32), true, !state.busy && !app.project_types.refreshing_project())
+				ui2.rect(14, y, 125, 32), true, !state.busy && !app.project_types.refreshing_project()
+					&& !app.analysis_overrides.refreshing_project())
 			y += 39
 		}
 		if message != '' {

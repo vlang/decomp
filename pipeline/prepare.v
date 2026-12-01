@@ -50,7 +50,7 @@ mut:
 }
 
 fn same_sound_sets(a analysis.FunctionContract, b analysis.FunctionContract) bool {
-	return a.known == b.known && a.reads == b.reads && a.writes == b.writes && a.clobbers == b.clobbers && a.noreturn == b.noreturn && a.read_widths == b.read_widths
+	return a.known == b.known && a.reads == b.reads && a.writes == b.writes && a.clobbers == b.clobbers && a.noreturn == b.noreturn && a.read_widths == b.read_widths && a.storage_widths == b.storage_widths && a.asserted == b.asserted && a.has_abi == b.has_abi && (!a.has_abi || a.abi == b.abi)
 }
 
 // prepare analyzes the selected functions' callee closure in dependencies-first
@@ -96,11 +96,17 @@ fn (s &Session) fill_prepared(mut prepared Prepared) {
 				record_kind_uses(&prepared.inputs.function_indices, &analyzed.facts.types, mut prepared.records[index])
 				prepared.type_facts[index] = analyzed.facts.types.clone()
 				record_virtual_uses(&analyzed.facts.types, &analyzed.facts.interface, mut prepared.records[index])
+				// Demand masks encode slots in one image ABI. Explicit interfaces
+				// may use another ABI or arbitrary roots: never reinterpret their
+				// slots as machine evidence for neighboring functions.
+				if prepared.inputs.own[analyzed.function.address].asserted || analyzed.facts.interface.calls.any(it.asserted) {
+					prepared.records[index] = DemandRecord{}
+				}
 				proof := dataindex.evidence(&s.img, &s.program.functions[index].instructions)
 				prepared.data_uses[index] = dataindex.scan_function(&s.img, &analyzed.function, &proof)
 				prepared.virtual_sites[index] = function_virtual_sites(index, &analyzed.facts.types, &analyzed.facts.interface, analyzed.function.abi)
 				shape := analyzed.facts.interface.result
-				prepared.prints[index] = shape.shape.kind == .value && !shape.has_candidate && (shape.shape.evidence == .proven || s.img.toolchain.compiler == .msvc)
+				prepared.prints[index] = shape.shape.kind == .value && !shape.has_candidate && shape.shape.evidence != .asserted && (shape.shape.evidence == .proven || s.img.toolchain.compiler == .msvc)
 				prepared.proven_void[index] = shape.shape.kind == .void_ && shape.shape.evidence == .proven && !shape.has_candidate
 			}
 		}
@@ -240,10 +246,16 @@ fn (s &Session) function_context(index int, prepared &Prepared, f &ir.Function, 
 		}
 	}
 	mut targets := map[u64]u64{}
+	mut site_abis := map[u64]ir.Abi{}
+	mut site_returns := map[u64]bool{}
 	for inst in f.insts {
 		if inst.op == .call {
 			site := &f.calls[int(inst.imm)]
-			if site.slot != 0 && site.slot in prepared.inputs.prototypes {
+			site_abis[inst.address] = site.effective_abi(f.abi)
+			if site.return_asserted { site_returns[inst.address] = site.no_return }
+			if prepared.inputs.prototypes[site.target].asserted {
+				targets[inst.address] = site.target
+			} else if site.slot != 0 && site.slot in prepared.inputs.prototypes {
 				targets[inst.address] = site.slot
 			}
 		}
@@ -252,7 +264,11 @@ fn (s &Session) function_context(index int, prepared &Prepared, f &ir.Function, 
 		t := block.term
 		if t.kind == .tail_call && t.site >= 0 && t.site < f.calls.len {
 			site := &f.calls[t.site]
-			if site.slot != 0 && site.slot in prepared.inputs.prototypes {
+			site_abis[t.address] = site.effective_abi(f.abi)
+			if site.return_asserted { site_returns[t.address] = site.no_return }
+			if prepared.inputs.prototypes[site.target].asserted {
+				targets[t.address] = site.target
+			} else if site.slot != 0 && site.slot in prepared.inputs.prototypes {
 				targets[t.address] = site.slot
 			}
 		}
@@ -276,7 +292,10 @@ fn (s &Session) function_context(index int, prepared &Prepared, f &ir.Function, 
 			contracts:        contracts
 			presented:        presented
 			prototypes:       prepared.inputs.prototypes.clone()
+			site_prototypes:  prepared.inputs.site_prototypes.clone()
 			site_targets:     targets
+			site_abis:        site_abis
+			site_returns:     site_returns
 			opaque:           opaque
 			strings:          prepared.inputs.strings.clone()
 			own:              own
@@ -293,34 +312,36 @@ fn (s &Session) function_context(index int, prepared &Prepared, f &ir.Function, 
 			}
 		}
 		types:     analysis.TypeContext{
-			flow:            flow.clone()
-			this_class:      prepared.inputs.this_classes[address] or { flow[-2] or { -1 } }
-			prototype_types: prepared.inputs.prototype_types.clone()
-			param_types:     types
-			records:         prepared.inputs.records.clone()
-			own:             own_types
-			has_own:         address in prepared.inputs.own_types
-			image_addresses: prepared.inputs.image_addresses.clone()
-			demand:          analysis.KindDemand{ result_ptr: kinds.result_pointer, param_ptr: kinds.parameter_pointers }
-			vtable_classes:  prepared.inputs.vtable_classes.clone()
-			rtti_classes:    prepared.inputs.rtti_classes.clone()
-			class_sizes:     prepared.inputs.class_sizes.clone()
-			class_bases:     prepared.inputs.class_bases.clone()
-			allocators:      prepared.inputs.allocators.clone()
-			constructors:    prepared.inputs.constructors.clone()
+			flow:                 flow.clone()
+			this_class:           prepared.inputs.this_classes[address] or { flow[-2] or { -1 } }
+			prototype_types:      prepared.inputs.prototype_types.clone()
+			site_prototype_types: prepared.inputs.site_prototype_types.clone()
+			param_types:          types
+			records:              prepared.inputs.records.clone()
+			own:                  own_types
+			has_own:              address in prepared.inputs.own_types
+			image_addresses:      prepared.inputs.image_addresses.clone()
+			demand:               analysis.KindDemand{ result_ptr: kinds.result_pointer, param_ptr: kinds.parameter_pointers }
+			vtable_classes:       prepared.inputs.vtable_classes.clone()
+			rtti_classes:         prepared.inputs.rtti_classes.clone()
+			class_sizes:          prepared.inputs.class_sizes.clone()
+			class_bases:          prepared.inputs.class_bases.clone()
+			allocators:           prepared.inputs.allocators.clone()
+			constructors:         prepared.inputs.constructors.clone()
 		}
 	}
 }
 
 fn (s &Session) analyze_function(index int, prepared &Prepared, presentation bool, verify bool) !Analyzed {
 	graph := &s.program.functions[index]
-	result := s.debug_result_register(graph.address)
-	mut f := lift.function_with(&s.img, &s.program, graph, &lift.Options{ immutable_tables: true, result_reg: result })!
+	options := s.analysis_lift_options(graph.address, &prepared.inputs, true)
+	mut f := lift.function_with(&s.img, &s.program, graph, &options)!
 	apply_import_c_names(mut f, &prepared.names)
 	s.annotate_fp_environment(mut f)
 	ir.verify(&f)!
 	ctx := s.function_context(index, prepared, &f, presentation)
 	apply_call_contracts(mut f, &ctx.interface)
+	analysis.apply_asserted_calls(mut f, &ctx.interface)!
 	before := if verify { f.clone() } else { ir.Function{} }
 	mut entry_values := map[int]u64{}
 	if !f.abi.is_arm64() { entry_values[22] = 0 } // x86 ABIs require DF clear at entry.
@@ -330,6 +351,7 @@ fn (s &Session) analyze_function(index int, prepared &Prepared, presentation boo
 	} else {
 		Verification{}
 	}
+	verification.assumptions = s.analysis_assumptions()
 	pre_stack := if verify { f.clone() } else { ir.Function{} }
 	mut frame := analysis.analyze_stack(mut f, &ctx.stack)!
 	ir.optimize_with(mut f, &s.img)!

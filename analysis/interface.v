@@ -288,6 +288,7 @@ fn value_addresses(f &ir.Function) []u64 {
 // parameter and result presentation. Only proven variadic/exit narrowing changes
 // snapshots; likely facts remain metadata for the emitter's checked view.
 pub fn analyze_interface(mut f ir.Function, frame &FrameInfo, ctx &InterfaceContext) !InterfaceFacts {
+	if ctx.has_own && ctx.own.asserted { validate_asserted_prototype(&ctx.own, f.abi)! }
 	ir.build_ssa(mut f)!
 	cfg := ir.control_flow(&f)
 	mut facts := InterfaceFacts{}
@@ -303,6 +304,8 @@ pub fn analyze_interface(mut f ir.Function, frame &FrameInfo, ctx &InterfaceCont
 		}
 	}
 	facts.contract = FunctionContract{
+		abi:         f.abi
+		has_abi:     true
 		known:       true
 		reads:       reads
 		writes:      exits.writes
@@ -315,6 +318,29 @@ pub fn analyze_interface(mut f ir.Function, frame &FrameInfo, ctx &InterfaceCont
 			bytes
 		})
 		read_widths: widths
+		asserted:    f.calls.any(it.asserted)
+	}
+	for id, inst in f.insts {
+		if inst.op != .entry_reg || !reads.contains(inst.reg) || argument_slot(f.abi, inst.reg) >= 0 || sound.masks[id] == 0 {
+			continue
+		}
+		mut bits := 8
+		for width in [8, 16, 32] {
+			if sound.masks[id] & ~ir.width_mask(width) != 0 { bits = width * 2 }
+		}
+		facts.contract.storage_widths[inst.reg] = u8(bits)
+	}
+	if ctx.has_own && ctx.own.asserted {
+		facts.contract.asserted = true
+		facts.interface.notes << 'analyst assertion: ${ctx.own.provenance}; function storage and calling convention'
+		// Keep additional observed machine dependencies. Explicit widths constrain
+		// declared inputs and are independently checked against the actual body.
+		facts.contract.reads = facts.contract.reads.union(ctx.own.reads)
+		for param in ctx.own.params {
+			if param.loc.kind == .register {
+				facts.contract.storage_widths[param.loc.reg] = u8(param.bits)
+			}
+		}
 	}
 	untouched := untouched_entries(&f, &cfg)
 	uses := call_use_counts(&f)
@@ -337,6 +363,7 @@ pub fn analyze_interface(mut f ir.Function, frame &FrameInfo, ctx &InterfaceCont
 			add_call_arguments(&f, &cfg, ctx, frame, -1, block, available, &uses, mut facts.interface, mut forwarded, mut positioned)
 		}
 	}
+	facts.contract.asserted = facts.contract.asserted || facts.interface.calls.any(it.asserted)
 	mut marks := relevance_for(&f)
 	semantic_relevance(&f, &cfg, ctx, frame, &facts.interface, mut marks)
 	mut entry_bits := []u64{len: 16}
@@ -360,6 +387,17 @@ pub fn analyze_interface(mut f ir.Function, frame &FrameInfo, ctx &InterfaceCont
 	presented_parameters(&f, &cfg, ctx, frame, &marks, &entry_bits, forwarded, positioned, reads, mut facts.interface)
 	reconcile_call_lists(&f, frame, mut facts.interface)
 	facts.contract.params = parameter_shape(&f, frame, &facts.interface)
+	if ctx.has_own && ctx.own.asserted {
+		facts.contract.params.stack_exact = true
+		facts.contract.params.stack_slots = 0
+		for param in ctx.own.params {
+			if param.loc.kind != .stack { continue }
+			slot := int(facts.contract.params.stack_slots)
+			facts.contract.params.stack_offsets[slot] = param.loc.offset
+			facts.contract.params.stack_bits[slot] = u16(param.bits)
+			facts.contract.params.stack_slots++
+		}
+	}
 	facts.contract.result = if facts.interface.result.has_candidate {
 		facts.interface.result.candidate
 	} else {
@@ -390,7 +428,7 @@ pub fn analyze_interface(mut f ir.Function, frame &FrameInfo, ctx &InterfaceCont
 		} else if t.kind == .tail_call {
 			callee := callee_view(ctx, t.address, t.target_address)
 			if callee.kind != .summary || callee.opaque { continue }
-			gone := callee.contract.writes.union(callee.contract.clobbers).union(callee.contract.params.registers(f.abi)).difference(callee.contract.reads)
+			gone := callee.contract.writes.union(callee.contract.clobbers).union(callee.contract.params.registers(callee.contract.effective_abi(f.abi))).difference(callee.contract.reads)
 			for reg, value in f.blocks[block].register_out {
 				if value >= 0 && reg != ir.stack_register(f.abi) && gone.contains(reg) {
 					f.blocks[block].register_out[reg] = -1

@@ -41,7 +41,8 @@ fn (mut app Workbench) ensure_project_types() {
 }
 
 fn (mut app Workbench) run_project_types_action(action string) {
-	if app.path == '' || app.project_types.active != '' || (app.annotations.busy && action != 'read') {
+	if app.path == '' || app.project_types.active != '' || (app.annotations.busy && action != 'read')
+		|| app.analysis_overrides.refreshing_project() {
 		return
 	}
 	app.project_types.active = action

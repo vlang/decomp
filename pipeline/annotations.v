@@ -93,7 +93,7 @@ fn annotation_owner(img &image.Image, program &discover.Program, subject &projec
 	}
 	if subject.kind == .global {
 		_ := img.mapping_at(subject.address) or { return error('0x${subject.address:x} is not mapped by the image') }
-		if img.is_executable(subject.address) {
+		if program.is_code_address(img, subject.address) {
 			if _ := program.function_at(subject.address) {
 				return error('0x${subject.address:x} is a function entry; use a func record')
 			}

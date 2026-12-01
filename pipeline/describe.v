@@ -146,6 +146,7 @@ pub mut:
 	classes      []DescribedClass
 	project      DescribedProject
 	diagnostics  []DescribedDiagnostic
+	assumptions  []string @[omitempty]
 }
 
 fn described_text(text &string) ?string {
@@ -196,7 +197,8 @@ fn described_result(shown &ir.Presentation, asserted bool) ?DescribedResult {
 
 fn (s &Session) describe_signature(f &ir.Function, iface &analysis.FunctionInterface, shown &ir.Presentation) DescribedSignature {
 	annotation := s.annotations['func:0x${f.address:x}'].clone()
-	asserted := annotation.sig.len > 0
+	analysis_asserted := iface.params_evidence == .asserted || (iface.result.from_prototype && iface.result.shape.evidence == .asserted)
+	asserted := annotation.sig.len > 0 || analysis_asserted
 	mut params := []DescribedParameter{}
 	for index, parameter in shown.params {
 		local := if asserted {
@@ -231,7 +233,9 @@ fn (s &Session) describe_signature(f &ir.Function, iface &analysis.FunctionInter
 	}
 	return DescribedSignature{
 		text:        ir.signature(f, shown)
-		source:      if asserted {
+		source:      if analysis_asserted && annotation.sig.len == 0 {
+			'analysis override'
+		} else if asserted {
 			'project'
 		} else if shown.debug_signature {
 			'dwarf'
@@ -240,7 +244,7 @@ fn (s &Session) describe_signature(f &ir.Function, iface &analysis.FunctionInter
 		}
 		params:      params
 		params_list: DescribedParameterList{ status: list_status, also_read: extra, also_read_by: why }
-		result:      described_result(shown, asserted)
+		result:      described_result(shown, asserted || iface.result.shape.evidence == .asserted)
 	}
 }
 
@@ -482,6 +486,7 @@ fn (s &Session) describe(index int, analyzed &Analyzed, prepared &Prepared, supp
 		signature:    s.describe_signature(f, &analyzed.facts.interface, shown)
 		frame_slots:  s.describe_frame_slots(f, &analyzed.facts.frame, shown)
 		project:      s.describe_project(index, f, prepared)
+		assumptions:  s.analysis_assumptions()
 	}
 	if description.name_source != none { description.demangled = described_text(&graph.demangled) }
 	if old := s.name_replacements[graph.address] { description.replaces = old.clone() }

@@ -57,7 +57,8 @@ fn toolbar(app &Workbench, width f64, height f64, accounts ui2.SelectConfig, mod
 		navigation_button(app, ui2.rect(186, 17, 36, 34), true),
 		ui2.Element{
 			...workspace_button('go-to-open', 'Go To…', ui2.rect(232, 17, 77, 34), false,
-				app.format != '' && !app.annotations.busy && !app.project_types.refreshing_project())
+				app.format != '' && !app.annotations.busy && !app.project_types.refreshing_project()
+					&& !app.analysis_overrides.refreshing_project())
 			tooltip: 'Go to an address or symbol (Command or Control + G)'
 		},
 		label(title, title_x, title_y, title_width, 24, 16, text_fg, true),
@@ -179,6 +180,7 @@ fn build() ui2.Element {
 	app.collect_parity_updates()
 	app.collect_annotation_write()
 	app.collect_project_types()
+	app.collect_analysis_overrides()
 	bounds := ui2.bounds()
 	width := math.max(bounds.width, 310)
 	height := math.max(bounds.height, 275)
@@ -266,6 +268,7 @@ fn build() ui2.Element {
 			}
 		}
 		.types { children << app.project_types_panel(tool_frame) }
+		.analysis_overrides { children << app.analysis_overrides_panel(tool_frame) }
 		.control_flow {
 			if width >= 600 {
 				children << app.function_panel(ui2.rect(13, body_y, side, body_height))

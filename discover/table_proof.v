@@ -181,11 +181,11 @@ fn (m &TableMachine) table_like(img &image.Image, value int, depth int) bool {
 	return m.table_like(img, n.a, depth + 1)
 }
 
-fn linear_boundary(img &image.Image, entry u64, target u64) bool {
+fn linear_boundary(img &image.Image, ctx &DiscoveryContext, entry u64, target u64) bool {
 	if target < entry || target - entry >= 1 << 22 { return false }
 	mut address := entry
 	for address < target {
-		ins := decode_at(img, address) or { return false }
+		ins := decode_context(img, ctx, address) or { return false }
 		if ins.length == 0 { return false }
 		address = ins.next_address()
 	}
@@ -193,21 +193,21 @@ fn linear_boundary(img &image.Image, entry u64, target u64) bool {
 }
 
 fn plausible_target(img &image.Image, ctx &DiscoveryContext, f &Function, target u64, strict bool, candidate bool) bool {
-	if !img.is_executable(target) || (candidate && ctx.frozen.get(target)) || ctx.foreign_part(target, f.address) {
+	if !ctx.is_code(img, target) || ctx.outside_function(f.address, target) || (candidate && ctx.frozen.get(target)) || ctx.foreign_part(target, f.address) {
 		return false
 	}
 	if _ := range_at(&ctx.data, target) { return false }
 	if strict {
 		if target < f.address || target - f.address >= 1 << 22 { return false }
 		for entry, _ in ctx.entries { if entry > f.address && entry <= target { return false } }
-		if !linear_boundary(img, f.address, target) { return false }
+		if !linear_boundary(img, ctx, f.address, target) { return false }
 	}
 	if target != f.address && target in ctx.entries { return !strict && target !in ctx.strong }
 	for ins in f.instructions {
 		if ins.address == target { return true }
 		if target > ins.address && target < ins.next_address() { return false }
 	}
-	_ := decode_at(img, target) or { return false }
+	_ := decode_context(img, ctx, target) or { return false }
 	return true
 }
 

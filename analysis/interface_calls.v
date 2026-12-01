@@ -12,7 +12,7 @@ fn reg_argument(f &ir.Function, ctx &InterfaceContext, callee CalleeView, call i
 	mut likely_bits := 0
 	if bits == 0 && ir.is_integer_register(reg) {
 		if callee.kind == .summary {
-			slot := argument_slot(f.abi, reg)
+			slot := argument_slot(callee.contract.effective_abi(f.abi), reg)
 			if slot >= 0 && callee.contract.params.present & (u16(1) << slot) != 0 {
 				if callee.contract.params.unused & (u16(1) << slot) != 0 {
 					likely_bits = prepared_low_bits(f, value)
@@ -209,12 +209,15 @@ fn add_call_arguments(f &ir.Function, cfg &ir.Cfg, ctx &InterfaceContext, frame 
 		f.calls[int(f.insts[call].imm)].target
 	}
 	callee := callee_view(ctx, address, target)
-	mut fact := CallArguments{ call: call, block: block, address: address, tail: tail, target: callee.target, callee: callee.kind, args_start: out.args.len, evidence: callee.evidence }
+	site := if tail { f.blocks[block].term.site } else { int(f.insts[call].imm) }
+	asserted := callee.asserted || callee.contract.asserted || (site >= 0 && site < f.calls.len && f.calls[site].asserted)
+	mut fact := CallArguments{ call: call, block: block, address: address, tail: tail, target: callee.target, callee: callee.kind, args_start: out.args.len, evidence: callee.evidence, asserted: asserted }
 	empty := ''
 	if callee.kind == .summary && !callee.opaque {
+		abi := callee.contract.effective_abi(f.abi)
 		shape := callee.contract.params
-		for slot in shape.ordered(f.abi) {
-			reg := slot_register(f.abi, slot)
+		for slot in shape.ordered(abi) {
+			reg := slot_register(abi, slot)
 			mut arg := reg_argument(f, ctx, callee, call, block, reg, &empty)
 			if !callee.contract.reads.contains(reg) {
 				arg.unread = true
@@ -232,7 +235,7 @@ fn add_call_arguments(f &ir.Function, cfg &ir.Cfg, ctx &InterfaceContext, frame 
 		}
 		for slot in 0 .. 16 {
 			if shape.extra & (u16(1) << slot) == 0 { continue }
-			reg := slot_register(f.abi, slot)
+			reg := slot_register(abi, slot)
 			value := call_snapshot(f, call, block, reg)
 			if value < 0 { continue }
 			own := argument_slot(f.abi, entry_copy(f, value))
@@ -257,7 +260,7 @@ fn add_call_arguments(f &ir.Function, cfg &ir.Cfg, ctx &InterfaceContext, frame 
 		}
 		fact.open = shape.extra != 0
 		for slot in 0 .. int(shape.stack_slots) {
-			mut arg := stack_argument_width(frame, call, block, shape.stack_offset(f.abi, slot), &empty, f.abi, shape.stack_width(slot))
+			mut arg := stack_argument_width(frame, call, block, shape.stack_offset(abi, slot), &empty, abi, shape.stack_width(slot))
 			arg.unread = slot < 32 && shape.stack_unread & (u32(1) << slot) != 0
 			out.args << arg
 		}
@@ -265,37 +268,54 @@ fn add_call_arguments(f &ir.Function, cfg &ir.Cfg, ctx &InterfaceContext, frame 
 		if shape.variadic {
 			fact.variadic_from = out.args.len - fact.args_start
 			fact.evidence = .likely
-			ni, nv := shape_counts(f.abi, shape)
-			prepared_prefix(f, cfg, ctx, frame, call, block, ni, nv, true, untouched, mut out, mut fact, mut forwarded, mut positioned)
+			ni, nv := shape_counts(abi, shape)
+			if abi == f.abi {
+				prepared_prefix(f, cfg, ctx, frame, call, block, ni, nv, true, untouched, mut out, mut fact, mut forwarded, mut positioned)
+			} else {
+				mut convention := f.clone()
+				convention.abi = abi
+				prepared_prefix(&convention, cfg, ctx, frame, call, block, ni, nv, true, untouched, mut out, mut fact, mut forwarded, mut positioned)
+			}
 		}
 	} else if callee.kind == .prototype {
-		proto := ctx.prototypes[callee.target].clone()
+		proto := callee_prototype(ctx, callee)
+		abi := proto.effective_abi(f.abi)
 		mut shape := ParamShape{}
 		for p in proto.params {
 			if p.loc.kind == .register {
 				out.args << reg_argument(f, ctx, callee, call, block, p.loc.reg, &p.name)
 				fact.proven_args.insert(p.loc.reg)
-				slot := argument_slot(f.abi, p.loc.reg)
+				slot := argument_slot(abi, p.loc.reg)
 				if slot >= 0 { shape.present |= u16(1) << slot }
 			} else {
-				out.args << stack_argument_width(frame, call, block, p.loc.offset, &p.name, f.abi, p.bits)
+				out.args << if proto.asserted {
+					asserted_stack_argument(frame, call, block, &p, abi)
+				} else {
+					stack_argument_width(frame, call, block, p.loc.offset, &p.name, abi, p.bits)
+				}
 			}
 		}
 		if proto.variadic {
 			fact.variadic_from = out.args.len - fact.args_start
 			if classes := variadic_classes(f, ctx, call, block, &proto) {
-				for loc in place_variadic(f.abi, &proto, &classes) {
+				for loc in place_variadic(abi, &proto, &classes) {
 					if loc.kind == .register {
 						out.args << reg_argument(f, ctx, callee, call, block, loc.reg, &empty)
 						fact.proven_args.insert(loc.reg)
 					} else {
-						out.args << stack_argument(frame, call, block, loc.offset, &empty, f.abi)
+						out.args << stack_argument(frame, call, block, loc.offset, &empty, abi)
 					}
 				}
 			} else {
 				fact.evidence = .likely
-				ni, nv := shape_counts(f.abi, shape)
-				prepared_prefix(f, cfg, ctx, frame, call, block, ni, nv, true, untouched, mut out, mut fact, mut forwarded, mut positioned)
+				ni, nv := shape_counts(abi, shape)
+				if abi == f.abi {
+					prepared_prefix(f, cfg, ctx, frame, call, block, ni, nv, true, untouched, mut out, mut fact, mut forwarded, mut positioned)
+				} else {
+					mut convention := f.clone()
+					convention.abi = abi
+					prepared_prefix(&convention, cfg, ctx, frame, call, block, ni, nv, true, untouched, mut out, mut fact, mut forwarded, mut positioned)
+				}
 			}
 		}
 	} else if address in ctx.virtual_args {
@@ -306,18 +326,25 @@ fn add_call_arguments(f &ir.Function, cfg &ir.Cfg, ctx &InterfaceContext, frame 
 			push_guessed_argument(f, cfg, ctx, call, block, slot_register(f.abi, slot), untouched, mut out, mut fact, mut forwarded)
 		}
 	} else {
+		abi := callee.contract.effective_abi(f.abi)
 		fact.callee = .unknown
 		fact.evidence = .likely
 		fact.guessed = true
 		if target != 0 && !tail {
-			for slot, reg in ir.argument_registers(f.abi) {
+			for slot, reg in ir.argument_registers(abi) {
 				value := call_snapshot(f, call, block, reg)
 				if value >= 0 && caller_sets(f, cfg, call, block, value, reg, untouched, uses) {
 					fact.set_slots |= u16(1) << slot
 				}
 			}
 		}
-		prepared_prefix(f, cfg, ctx, frame, call, block, 0, 0, false, untouched, mut out, mut fact, mut forwarded, mut positioned)
+		if abi == f.abi {
+			prepared_prefix(f, cfg, ctx, frame, call, block, 0, 0, false, untouched, mut out, mut fact, mut forwarded, mut positioned)
+		} else {
+			mut convention := f.clone()
+			convention.abi = abi
+			prepared_prefix(&convention, cfg, ctx, frame, call, block, 0, 0, false, untouched, mut out, mut fact, mut forwarded, mut positioned)
+		}
 	}
 	fact.args_len = out.args.len - fact.args_start
 	fact.shown_start = fact.args_start

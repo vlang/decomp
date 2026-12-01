@@ -47,3 +47,35 @@ fn test_call_tree_retains_sites_and_distinguishes_tail_calls_and_imports() {
 	assert outgoing.links[3].kind == 'indirect-call' && outgoing.links[3].target == ''
 	assert outgoing.links[4..].map(it.function) == ['0x2000', '0x3000']
 }
+
+fn test_asserted_candidate_calls_are_visible_in_both_directions() {
+	s := Session{
+		program: discover.Program{
+			functions:  [
+				discover.Function{
+					address: 0x1000
+					calls:   [discover.Call{
+						address:  0x1010
+						indirect: true
+						asserted: true
+						targets:  [
+							u64(0x2000),
+							0x3000,
+						]
+					}]
+				},
+				discover.Function{ address: 0x2000 },
+				discover.Function{ address: 0x3000 },
+			]
+			call_edges: [discover.CallEdge{ caller: 0, callee: 1 },
+				discover.CallEdge{ caller: 0, callee: 2 }]
+		}
+	}
+	outgoing := s.call_tree_page(0x1000, false, 0, 10) or { panic(err) }
+	assert outgoing.total == 2 && outgoing.links.all(it.asserted && it.candidate && !it.complete)
+	assert outgoing.links.map(it.target) == ['0x2000', '0x3000']
+	incoming := s.call_tree_page(0x2000, true, 0, 10) or { panic(err) }
+	assert incoming.total == 1 && incoming.links[0].candidate
+	assert s.call_refs(0x3000, true).len == 1
+	assert s.call_refs(0x1000, false).map(it.target) == ['0x2000', '0x3000']
+}

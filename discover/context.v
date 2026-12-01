@@ -6,21 +6,29 @@ import image
 
 struct DiscoveryContext {
 mut:
-	entries           map[u64]bool
-	strong            map[u64]bool
-	noreturn          map[u64]bool
-	entry_depth       map[u64]i32
-	anchors           map[u64]i32
-	parts             map[u64]u64
-	chain_roots       map[u64]u64
-	data              []CodeRange
-	hints             []CodeRange
-	handlers          []CodeRange
-	stubs             []CodeRange
-	code              []CodeRange
-	frozen            CodeBits
-	leaf_unwinding    bool
-	unwind_unreliable bool
+	entries               map[u64]bool
+	strong                map[u64]bool
+	noreturn              map[u64]bool
+	entry_depth           map[u64]i32
+	anchors               map[u64]i32
+	parts                 map[u64]u64
+	chain_roots           map[u64]u64
+	data                  []CodeRange
+	hints                 []CodeRange
+	handlers              []CodeRange
+	stubs                 []CodeRange
+	code                  []CodeRange
+	frozen                CodeBits
+	leaf_unwinding        bool
+	unwind_unreliable     bool
+	forced_code           []CodeRange
+	function_ranges       []CodeRange
+	function_bounds       map[u64]u64
+	returning             map[u64]bool
+	return_overrides      map[u64]ReturnOverride
+	call_returns          map[u64]CallReturnOverride
+	target_overrides      map[u64]TargetOverride
+	override_destinations map[u64][]u64
 }
 
 fn new_context(img &image.Image, options &Options) DiscoveryContext {

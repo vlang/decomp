@@ -58,6 +58,7 @@ fn type_outputs(f &ir.Function, iface &FunctionInterface, mut work TypeWork, mut
 			if vt.kind != .int_ { vt = ValueType{} }
 		}
 		if vt.kind == .unknown && param.class == .float_ { vt.kind = .float_ }
+		if param.evidence == .asserted { vt.evidence = .asserted }
 		out.params << vt
 	}
 	mut signed := false
@@ -72,7 +73,7 @@ fn type_outputs(f &ir.Function, iface &FunctionInterface, mut work TypeWork, mut
 			out.result = ValueType{}
 			break
 		} else {
-			if vt.evidence == .likely { out.result.evidence = .likely }
+			out.result.evidence = out.result.evidence.and(vt.evidence)
 			if vt.pointee != out.result.pointee { out.result.pointee = -1 }
 		}
 	}
@@ -159,13 +160,13 @@ fn type_shape(f &ir.Function, iface &FunctionInterface, out &TypeFacts, mut cont
 		vt := out.params[index]
 		shape.set_kind(slot, vt.kind)
 		if vt.signed { shape.signed |= u16(1) << slot }
-		if vt.evidence == .likely && vt.kind != .unknown { shape.likely |= u16(1) << slot }
+		if vt.evidence != .proven && vt.kind != .unknown { shape.likely |= u16(1) << slot }
 		if vt.pointee >= 0 && slot < 8 { shape.tags[slot] = out.views[vt.pointee].tag }
 	}
 	if iface.result.shape.kind == .value {
 		shape.result = out.result.kind
 		shape.result_signed = out.result.signed
-		shape.result_likely = out.result.evidence == .likely
+		shape.result_likely = out.result.evidence != .proven
 		if out.result.pointee >= 0 { shape.result_tag = out.views[out.result.pointee].tag }
 	}
 	contract.types = shape

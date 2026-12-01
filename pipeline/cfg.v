@@ -16,6 +16,9 @@ pub:
 	end_address  string
 	end          string
 	unresolved   bool
+	asserted     bool   @[omitempty]
+	complete     bool   @[omitempty]
+	provenance   string @[omitempty]
 	instructions []GraphInstruction
 }
 
@@ -25,7 +28,10 @@ pub:
 	to         string
 	kind       string
 	outside    bool
-	case_index ?int @[json_null]
+	case_index ?int   @[json_null]
+	asserted   bool   @[omitempty]
+	complete   bool   @[omitempty]
+	provenance string @[omitempty]
 }
 
 pub struct FlowGraph {
@@ -47,7 +53,9 @@ pub fn (s &Session) control_flow_with_calls(index int, include_calls bool) !Flow
 	mut calls := map[u64][]int{}
 	for i, call in f.calls {
 		if call.tail && !call.indirect { tails[call.address] = call.target }
-		if include_calls && !call.tail && call.target != 0 { calls[call.address] << i }
+		if include_calls && !call.tail && (call.target != 0 || call.targets.len > 0) {
+			calls[call.address] << i
+		}
 	}
 	mut blocks := []GraphBlock{cap: f.blocks.len}
 	mut edges := []GraphEdge{}
@@ -62,11 +70,11 @@ pub fn (s &Session) control_flow_with_calls(index int, include_calls bool) !Flow
 		mut unresolved := block.unknown_flow || block.dangling || block.end == .invalid
 		if has_table {
 			table := &f.tables[block.table]
-			unresolved = unresolved || !table.bound_proven
+			unresolved = unresolved || (!table.bound_proven && !(block.override_targets && block.targets_complete))
 			// Discovery stores each successor once. The table retains slot order
 			// and repeated targets, allowing the consumer to label every case.
 			for slot, target in table.targets {
-				edges << GraphEdge{ from: address.clone(), to: '0x${target:x}', kind: 'table', outside: f.block_at(target) == none, case_index: slot }
+				edges << GraphEdge{ from: address.clone(), to: '0x${target:x}', kind: 'table', outside: f.block_at(target) == none, case_index: slot, asserted: block.override_targets, complete: block.targets_complete, provenance: block.assertion.clone() }
 			}
 		} else {
 			for edge in block.edges {
@@ -75,7 +83,7 @@ pub fn (s &Session) control_flow_with_calls(index int, include_calls bool) !Flow
 					.tail_call { 'tail_call' }
 					else { edge.kind.clone() }
 				}
-				edges << GraphEdge{ from: address.clone(), to: '0x${edge.target:x}', kind: kind, outside: f.block_at(edge.target) == none }
+				edges << GraphEdge{ from: address.clone(), to: '0x${edge.target:x}', kind: kind, outside: f.block_at(edge.target) == none, asserted: block.override_targets, complete: block.targets_complete, provenance: block.assertion.clone() }
 			}
 			if block.end == .tail_call && block.edges.len == 0 && block.instructions.len > 0 {
 				last := f.instructions[block.instructions.last()].address
@@ -86,7 +94,7 @@ pub fn (s &Session) control_flow_with_calls(index int, include_calls bool) !Flow
 					unresolved = true
 				}
 			}
-			unresolved = unresolved || block.end == .indirect_jump
+			unresolved = unresolved || (block.end == .indirect_jump && !(block.override_targets && block.targets_complete))
 		}
 		if include_calls {
 			for id in block.instructions {
@@ -94,11 +102,20 @@ pub fn (s &Session) control_flow_with_calls(index int, include_calls bool) !Flow
 				if site !in calls { continue }
 				for call_index in calls[site] {
 					call := &f.calls[call_index]
-					edges << GraphEdge{
-						from:    address.clone()
-						to:      '0x${call.target:x}'
-						kind:    if call.indirect { 'indirect_call' } else { 'call' }
-						outside: f.block_at(call.target) == none
+					mut destinations := call.targets.clone()
+					if call.target != 0 && call.target !in destinations {
+						destinations << call.target
+					}
+					for target in destinations {
+						edges << GraphEdge{
+							from:       address.clone()
+							to:         '0x${target:x}'
+							kind:       if call.indirect { 'indirect_call' } else { 'call' }
+							outside:    f.block_at(target) == none
+							asserted:   call.asserted
+							complete:   call.targets_complete
+							provenance: call.assertion.clone()
+						}
 					}
 				}
 			}
@@ -108,6 +125,9 @@ pub fn (s &Session) control_flow_with_calls(index int, include_calls bool) !Flow
 			end_address:  '0x${block.end_address:x}'
 			end:          block.end.str()
 			unresolved:   unresolved
+			asserted:     block.override_targets
+			complete:     block.targets_complete
+			provenance:   block.assertion.clone()
 			instructions: instructions
 		}
 	}

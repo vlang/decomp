@@ -23,6 +23,8 @@ pub mut:
 	contract_valid    bool = true
 	skipped           int
 	skip_reasons      []string
+	// Explicit assumptions are inputs to verification, not facts proved by it.
+	assumptions []string
 }
 
 struct Attempt {

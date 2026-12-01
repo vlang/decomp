@@ -72,6 +72,7 @@ mut:
 	comments             CommentsView
 	function_tags        FunctionTagView
 	project_types        ProjectTypesView
+	analysis_overrides   AnalysisOverridesView
 	history              NavigationHistory
 	go_to                GoToView
 	go_to_recent         []GoToQuery
@@ -135,6 +136,7 @@ fn (mut app Workbench) open(path string) {
 	app.comments = CommentsView{}
 	app.function_tags = FunctionTagView{}
 	app.project_types = ProjectTypesView{}
+	app.analysis_overrides = AnalysisOverridesView{}
 	app.history = NavigationHistory{}
 	app.go_to = GoToView{}
 	app.go_to_recent = []
@@ -240,6 +242,9 @@ fn (mut app Workbench) collect_updates() {
 				if app.page == .types {
 					app.ensure_project_types()
 				}
+				if app.page == .analysis_overrides {
+					app.ensure_analysis_overrides()
+				}
 				if app.page == .defined_data {
 					app.show_defined_data()
 				}
@@ -298,6 +303,9 @@ fn (mut app Workbench) collect_updates() {
 				app.code_note = 'Open an executable to see pseudocode.'
 				if app.page == .types {
 					app.ensure_project_types()
+				}
+				if app.page == .analysis_overrides {
+					app.ensure_analysis_overrides()
 				}
 			}
 			.disassembly {
@@ -472,7 +480,8 @@ fn (mut app Workbench) dispatch_event(event string) bool {
 		|| app.handle_program_text_event(event) || app.handle_scalar_event(event)
 		|| app.handle_comments_event(event)
 		|| app.handle_string_event(event) || app.handle_symbol_event(event)
-		|| app.handle_annotation_event(event) || app.handle_project_types_event(event) {
+		|| app.handle_annotation_event(event) || app.handle_project_types_event(event)
+		|| app.handle_analysis_overrides_event(event) {
 		return true
 	}
 	match event {

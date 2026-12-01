@@ -176,32 +176,58 @@ pub mut:
 	inputs []PhiInput
 }
 
+pub struct StackParameter {
+pub:
+	offset i64 // Relative to the callee entry stack pointer.
+	bits   int
+}
+
 pub struct CallSite implements IClone {
 pub mut:
-	name     string
-	target   u64
-	slot     u64
-	indirect int = -1
-	args     []int
-	arg_regs []int
-	writes   []int
-	clobbers []int
+	abi          Abi
+	has_abi      bool
+	name         string
+	target       u64
+	slot         u64
+	indirect     int = -1
+	args         []int
+	arg_regs     []int
+	stack_params []StackParameter
+	writes       []int
+	clobbers     []int
 	// A known empty effect set means the callee preserves every machine register.
 	// Without a contract, an empty writes list expands to the ABI defaults.
-	effects_known bool
-	no_return     bool
-	reads_memory  bool = true
-	writes_memory bool = true
-	likely        bool = true
+	effects_known   bool
+	no_return       bool
+	return_asserted bool
+	reads_memory    bool = true
+	writes_memory   bool = true
+	likely          bool = true
+	// An asserted prototype may return in a nondefault scalar register.
+	result_reg int = -1
+	asserted   bool
+	provenance string
 	// Register snapshot immediately before the call, indexed by register root.
 	state []int
+}
+
+pub fn (site &CallSite) effective_result_register(abi Abi) int {
+	return if site.result_reg >= 0 {
+		site.result_reg
+	} else {
+		result_register(site.effective_abi(abi))
+	}
+}
+
+pub fn (site &CallSite) effective_abi(fallback Abi) Abi {
+	return if site.has_abi { site.abi } else { fallback }
 }
 
 // written_registers includes result writes and unconstrained clobbers. An
 // absent contract uses the ABI's volatile set; a known empty contract preserves.
 pub fn (site &CallSite) written_registers(abi Abi) []int {
 	if !site.effects_known && site.writes.len == 0 && site.clobbers.len == 0 {
-		return caller_saved_registers(abi)
+		return caller_saved_registers(site.effective_abi(abi))
 	}
 	mut result := site.writes.clone()
 	for reg in site.clobbers { if reg !in result { result << reg } }

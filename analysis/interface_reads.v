@@ -142,8 +142,10 @@ fn callee_read_bits(f &ir.Function, ctx &InterfaceContext, callee CalleeView, re
 		return callee.contract.read_bits(f.abi, reg)
 	}
 	if callee.kind == .prototype && callee.lifted {
-		for param in ctx.prototypes[callee.target].params {
+		proto := callee_prototype(ctx, callee)
+		for param in proto.params {
 			if param.loc.kind != .register || param.loc.reg != reg { continue }
+			if proto.asserted { return param.bits }
 			if param.class == .int_ && ir.is_integer_register(reg) {
 				return if param.bits < 32 {
 					32
@@ -199,7 +201,7 @@ fn sound_relevance(f &ir.Function, cfg &ir.Cfg, ctx &InterfaceContext, frame &Fr
 			for pos, value in site.args {
 				reg := site.arg_regs[pos]
 				v := resolved(f, value)
-				if callee.kind == .summary && !callee.contract.reads.contains(reg) && callee.contract.params.registers(f.abi).contains(reg) && v >= 0 && f.insts[v].op == .entry_reg && f.insts[v].reg == reg {
+				if callee.kind == .summary && !callee.contract.reads.contains(reg) && callee.contract.params.registers(callee.contract.effective_abi(f.abi)).contains(reg) && v >= 0 && f.insts[v].op == .entry_reg && f.insts[v].reg == reg {
 					continue
 				}
 				marks.push(value, relevant_sound, callee_read_bits(f, ctx, callee, reg))

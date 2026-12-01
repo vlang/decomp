@@ -16,8 +16,31 @@ fn decide_slots(f &ir.Function, cfg &ir.Cfg, context &StackContext, live &SlotLi
 		slot := scan.slots[index]
 		mut reason := MemoryReason.none_
 		mut saved := -1
+		mut asserted_argument := false
+		for site in scan.sites {
+			if !site.stack_asserted { continue }
+			if !site.sp_bounded {
+				asserted_argument = true
+				break
+			}
+			return_bytes := if site.kind == .tail_call {
+				i64(0)
+			} else {
+				ir.return_address_size(site.abi)
+			}
+			lo := site.sp_lo + site.stack_min - return_bytes
+			hi := site.sp_hi + site.stack_end - return_bytes
+			if slot.lo < hi && slot.hi > lo {
+				asserted_argument = true
+				break
+			}
+		}
 		if slot.base != 0 {
 			reason = .aligned
+		} else if asserted_argument {
+			// Explicit outgoing bytes remain observable even if they resemble
+			// private saves or fall in a different convention's shadow area.
+			reason = .escaped
 		} else if slot.lo < ir.return_address_size(f.abi) && slot.hi > 0 {
 			reason = .return_address
 		} else {

@@ -7,6 +7,10 @@ import x86
 
 fn decode_at(img &image.Image, address u64) !x86.Instruction {
 	if !img.is_executable(address) { return error('non-executable address 0x${address:x}') }
+	return decode_instruction(img, address)
+}
+
+fn decode_instruction(img &image.Image, address u64) !x86.Instruction {
 	span := img.file_span(address) or { return error('unbacked address 0x${address:x}') }
 	if img.arch == .aarch64 {
 		if address & 3 != 0 { return error('unaligned AArch64 instruction address') }

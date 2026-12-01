@@ -24,13 +24,19 @@ enum FrameSiteKind {
 }
 
 struct FrameSite {
-	inst       int = -1
-	block      int
-	kind       FrameSiteKind
-	sp         FrameValue
-	sp_bounded bool
-	sp_lo      i64
-	sp_hi      i64
+	call           int = -1
+	abi            ir.Abi
+	has_abi        bool
+	stack_asserted bool
+	stack_min      i64
+	stack_end      i64
+	inst           int = -1
+	block          int
+	kind           FrameSiteKind
+	sp             FrameValue
+	sp_bounded     bool
+	sp_lo          i64
+	sp_hi          i64
 }
 
 struct SlotData {
@@ -98,6 +104,18 @@ fn make_frame_site(inst int, block int, kind FrameSiteKind, value FrameValue, al
 	}
 }
 
+fn call_frame_site(f &ir.Function, site FrameSite, index int) FrameSite {
+	if index < 0 || index >= f.calls.len { return site }
+	call := &f.calls[index]
+	mut lo := i64(1048576)
+	mut hi := i64(0)
+	for param in call.stack_params {
+		if param.offset < lo { lo = param.offset }
+		if param.offset + param.bits / 8 > hi { hi = param.offset + param.bits / 8 }
+	}
+	return FrameSite{ ...site, call: index, abi: call.effective_abi(f.abi), has_abi: true, stack_asserted: call.stack_params.len > 0, stack_min: lo, stack_end: hi }
+}
+
 fn scan_frame(f &ir.Function, cfg &ir.Cfg, values &[]FrameValue, aligned &[]AlignedBase) FrameScan {
 	mut scan := FrameScan{ access_of: []int{len: f.insts.len, init: -1} }
 	saved := callee_saved(f.abi)
@@ -134,7 +152,7 @@ fn scan_frame(f &ir.Function, cfg &ir.Cfg, values &[]FrameValue, aligned &[]Alig
 				if ir.stack_register(f.abi) in call.written_registers(f.abi) {
 					scan.escapes << FrameEscape{ inst: id, designates: true }
 				}
-				scan.sites << make_frame_site(id, block, .call, sp, aligned)
+				scan.sites << call_frame_site(f, make_frame_site(id, block, .call, sp, aligned), int(i.imm))
 			} else if i.op == .unknown {
 				effect := &f.effects[int(i.imm)]
 				mut stack := ir.stack_register(f.abi) in effect.writes
@@ -172,9 +190,19 @@ fn scan_frame(f &ir.Function, cfg &ir.Cfg, values &[]FrameValue, aligned &[]Alig
 			} else {
 				FrameSiteKind.indirect_jump
 			}
-			scan.sites << make_frame_site(-1, block, kind, sp, aligned)
+			site := make_frame_site(-1, block, kind, sp, aligned)
+			scan.sites << if term.kind == .tail_call {
+				call_frame_site(f, site, term.site)
+			} else {
+				site
+			}
 			if term.kind == .tail_call {
-				for reg in ir.call_input_registers(f.abi) {
+				abi := if term.site >= 0 && term.site < f.calls.len {
+					f.calls[term.site].effective_abi(f.abi)
+				} else {
+					f.abi
+				}
+				for reg in ir.call_input_registers(abi) {
 					scan.escape(f, values, aligned, -1, snapshot_value(&f.blocks[block].register_out, reg), false, saved.contains(reg))
 				}
 			}

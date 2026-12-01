@@ -30,11 +30,12 @@ fn parse(argv &[]string) !Args {
 	value_flags := ['function', 'address', 'name', 'out', 'grep', 'stage', 'project', 'dir', 'comment',
 		'sig', 'type', 'decl', 'seeds', 'jobs', 'by', 'note', 'libsig', 'pdb', 'length',
 		'source-project', 'max-ranges', 'category', 'replace-from', 'expect-types', 'expect-plan',
-		'new-name']
+		'new-name', 'record', 'from', 'expect-analysis']
 	bool_flags := ['json', 'single-file', 'verify', 'no-project', 'force', 'no-gap-scan', 'addresses',
 		'delete', 'clear-name', 'clear-sig', 'clear-type', 'clear-comment', 'help', 'no-libsig',
 		'libsig-only', 'no-debug', 'no-strnames', 'read-only', 'apply', 'relative', 'projects',
-		'references', 'stack-references', 'register-references', 'instructions', 'data', 'calls']
+		'references', 'stack-references', 'register-references', 'instructions', 'data', 'calls',
+		'dry-run']
 	mut i := 1
 	mut positional_only := false
 	for i < argv.len {
@@ -82,7 +83,7 @@ fn (a &Args) option(key string) string { return a.flags[key].clone() }
 fn (a &Args) has(key string) bool { return key in a.flags }
 
 fn validate_options(a &Args) ! {
-	if a.command in ['project', 'annotate'] && a.has('no-project') {
+	if a.command in ['project', 'annotate', 'analysis'] && a.has('no-project') {
 		return error('--no-project cannot be used with ${a.command}')
 	}
 	if a.has('no-debug') && a.has('pdb') { return error('--no-debug cannot be used with --pdb') }
@@ -100,6 +101,7 @@ fn validate_options(a &Args) ! {
 	}
 	extra := match a.command {
 		'info', 'memory-map', 'compare' { ['json'] }
+		'analysis' { ['json', 'record', 'from', 'expect-analysis', 'dry-run'] }
 		'transfer' { ['apply', 'expect-plan', 'json'] }
 		'diff' {
 			['address', 'length', 'max-ranges', 'relative', 'projects', 'source-project', 'project',
@@ -219,6 +221,10 @@ fn run(a &Args) ! {
 	}
 	if a.command == 'annotate' {
 		run_annotate(a)!
+		return
+	}
+	if a.command == 'analysis' {
+		run_analysis(a)!
 		return
 	}
 	valid := ['info', 'functions', 'imports', 'disasm', 'ir', 'decompile', 'export', 'strings',
@@ -561,10 +567,9 @@ fn run_annotate(a &Args) ! {
 			clear[key.clone()] = ''
 		}
 	}
-	// Binding needs the decoded image, while storage validation uses the
-	// pending project. Keeping the load independent also permits repairing an
-	// invalid old signature by appending a valid replacement.
-	session := pipeline.open(&a.file, &pipeline.Options{ no_project: true, force: a.has('force'), gap_scan: !a.has('no-gap-scan'), no_debug: a.has('no-debug'), pdb_path: a.option('pdb'), no_string_names: a.has('no-strnames'), libsig: pipeline.LibsigOptions{ off: a.has('no-libsig'), files: a.libsig_files.clone(), only_files: a.has('libsig-only') } })!
+	// Bind against current discovery overrides, while presentation validation
+	// uses the pending snapshot so an invalid old display signature is repairable.
+	session := pipeline.open(&a.file, &pipeline.Options{ project_dir: path.clone(), annotation_binding: true, force: a.has('force'), gap_scan: !a.has('no-gap-scan'), no_debug: a.has('no-debug'), pdb_path: a.option('pdb'), no_string_names: a.has('no-strnames'), libsig: pipeline.LibsigOptions{ off: a.has('no-libsig'), files: a.libsig_files.clone(), only_files: a.has('libsig-only') } })!
 	abi := pipeline.image_project_abi(&img)
 	if clear.len == 0 {
 		record := project.new_annotation(&subject, &props, a.has('delete'), &by, &note)!

@@ -14,7 +14,7 @@ fn finish_exploration(img &image.Image, ctx &DiscoveryContext, mut f Function, w
 		if f.blocks[bi].instructions.len == 0 { continue }
 		last_id := f.blocks[bi].instructions.last()
 		jump := f.instructions[last_id].address
-		if f.blocks[bi].end == .indirect_jump && f.blocks[bi].table < 0 {
+		if f.blocks[bi].end == .indirect_jump && f.blocks[bi].table < 0 && !f.blocks[bi].override_targets {
 			proof := prove_jump(img, ctx, &f, bi, candidate, true)
 			if proof.pointer && f.blocks[bi].stack_depth == 0 {
 				f.blocks[bi].end = .tail_call
@@ -39,7 +39,7 @@ fn finish_exploration(img &image.Image, ctx &DiscoveryContext, mut f Function, w
 						last_call = i
 					}
 				}
-				if last_call >= 0 {
+				if last_call >= 0 && f.calls[last_call].address !in ctx.call_returns && !ctx.declared_returning(f.calls[last_call].target, f.calls[last_call].slot) && !f.calls[last_call].asserted {
 					call_address := f.calls[last_call].address
 					mut call_position := -1
 					mut only_padding := true
@@ -94,10 +94,11 @@ fn finish_exploration(img &image.Image, ctx &DiscoveryContext, mut f Function, w
 		}
 	}
 	for table in f.tables {
-		if !table.bound_proven {
+		if !table.bound_proven && !table.asserted {
 			f.diagnostics << '0x${table.jump:x}: jump table without a proven selector bound; dynamic fallback retained'
 		}
 	}
+	apply_call_return_overrides(ctx, mut f)
 	f.calls.sort(a.address < b.address)
 	mut live_calls := []Call{}
 	mut bi := 0

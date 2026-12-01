@@ -263,7 +263,7 @@ fn emit_body(mut out strings.Builder, f &Function, bid int, inline_value &[]bool
 				result_reg := if id in presentation.calls {
 					shown.result_reg
 				} else {
-					result_register(f.abi)
+					site.effective_result_register(f.abi)
 				}
 				call_text := '${callee}(${call_args.join(', ')})'
 				if shown.result.kind == .void_ {
@@ -271,10 +271,10 @@ fn emit_body(mut out strings.Builder, f &Function, bid int, inline_value &[]bool
 				} else {
 					out.writeln('${indent}uint64_t call_result_${id} = ${hint_to_bits(&shown.result, &call_text)};${mark}')
 				}
-				if result_reg == result_register(f.abi) && shown.result.kind != .void_ {
+				if result_reg == site.effective_result_register(f.abi) && shown.result.kind != .void_ {
 					out.writeln('${indent}v${id} = call_result_${id};')
 				} else {
-					out.writeln('${indent}v${id} = __call_result("${register_name(result_register(f.abi))}");')
+					out.writeln('${indent}v${id} = __call_result("${register_name(site.effective_result_register(f.abi))}");')
 				}
 				writes := site.written_registers(f.abi)
 				for reg in writes {

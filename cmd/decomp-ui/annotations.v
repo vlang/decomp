@@ -105,6 +105,7 @@ fn (mut app Workbench) receive_annotations(update Update) {
 fn (app &Workbench) annotation_ready() bool {
 	return app.annotations.target.address != '' && app.annotations.target == app.annotation_target()
 		&& app.annotations.current.has_project && !app.annotations.busy && !app.project_types.refreshing_project()
+		&& !app.analysis_overrides.refreshing_project()
 }
 
 fn data_annotation_changes(current ServiceAnnotationFields, name string, typ string, comment string) []string {
@@ -262,7 +263,8 @@ fn (mut app Workbench) handle_annotation_event(event string) bool {
 		}
 		'annotation-init' {
 			if app.annotations.target.address != '' && app.annotations.target == app.annotation_target()
-				&& app.annotations.loaded && !app.annotations.current.has_project && !app.annotations.busy && !app.project_types.refreshing_project() {
+				&& app.annotations.loaded && !app.annotations.current.has_project && !app.annotations.busy && !app.project_types.refreshing_project()
+				&& !app.analysis_overrides.refreshing_project() {
 				app.write_annotations(['project', 'init', app.path], 'Project created.')
 			}
 		}
@@ -346,6 +348,7 @@ fn (mut app Workbench) reload_project() {
 	listing_site := app.listing_site
 	filter := app.filter
 	types := app.project_types
+	analysis_overrides := app.analysis_overrides
 	mut history := app.history
 	history.pending = none
 	symbol_query := app.symbol_browser.query
@@ -362,6 +365,7 @@ fn (mut app Workbench) reload_project() {
 	app.annotations.frame.scroll = frame_scroll
 	app.listing_site = listing_site
 	app.project_types = types
+	app.analysis_overrides = analysis_overrides
 	app.history = history
 	app.symbol_browser.query = symbol_query
 	app.symbol_browser.category = symbol_category

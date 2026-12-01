@@ -248,7 +248,7 @@ fn evaluate_statement(f &Function, id int, immutable &ConstMemory, mut state Ast
 			event := call_event(f, site, &state.values, &state.defined, &state.poison, inst.address)!
 			writes := site.written_registers(f.abi)
 			oracle_effect(&event, &writes, &site.clobbers, site.writes_memory, state.options, immutable, &state.initial_memory, mut state.trace, mut state.registers, mut state.reg_poison, mut state.memory)
-			state.values[id] = state.registers[result_register(f.abi)] & width_mask(inst.bits)
+			state.values[id] = state.registers[site.effective_result_register(f.abi)] & width_mask(inst.bits)
 			if site.no_return { return error('call does not return') }
 		}
 		.intrinsic {

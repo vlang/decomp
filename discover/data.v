@@ -32,13 +32,17 @@ pub:
 
 pub struct JumpTable implements IClone {
 pub mut:
-	jump         u64
-	load         u64
-	address      u64
-	encoding     EntryEncoding
-	targets      []u64
+	jump     u64
+	load     u64
+	address  u64
+	encoding EntryEncoding
+	targets  []u64
+	// Exhaustive edge set. For asserted tables this is an analyst assumption,
+	// not a machine proof; consumers must retain asserted/assertion provenance.
 	bound_proven bool
 	extents      []CodeRange
+	asserted     bool
+	assertion    string
 	// Registers whose facts can strengthen an otherwise heuristic proof.
 	needs u32
 }
@@ -92,6 +96,7 @@ pub mut:
 	import_thunks         int
 	jump_tables           int
 	jump_tables_unproven  int
+	jump_tables_asserted  int
 	unresolved_table_like int
 	unresolved_other      int
 	merged_fragments      int

@@ -32,6 +32,8 @@ Commands:
   libsig        build|merge|info|match|archive (libsig --help for options)
   project       init|check|status|compact FILE [--dir PATH]
                 types FILE [--json] [--replace-from HEADER [--expect-types SHA256]]
+  analysis      FILE [--json]
+                [--record JSON | --from FILE] [--expect-analysis SHA256] [--dry-run]
   bookmark      FILE list|set|remove [--address VA] [--type TYPE] [--category NAME]
                 [--comment TEXT on set] [--json on list]
   function-tag  FILE list|create|edit|assign|unassign|delete [--name NAME]
@@ -87,8 +89,17 @@ models, unavailable memory or unknown semantics are reported as skipped.
 
 Decompile JSON includes the exact displayed signature and parameter locations,
 evidence status, name provenance, callers/callees, used data and class roles,
-project assertions, structured diagnostics, and text. Resident text pages retain
-the complete facts. changes_since reports only confirmed changed function text.
+project assertions, structured diagnostics, and text. Analysis overrides are
+explicit assumptions, recorded in analysis.jsonl with provenance. They can change
+function boundaries, code/data classification, return behavior, indirect targets,
+jump tables, calling conventions, and scalar parameter/result storage. A complete
+batch is reanalyzed before it is saved. --dry-run validates without saving;
+--expect-analysis detects stale editors. See docs/analysis-overrides.md for schema.
+Analysis overrides require the matching binary even with --force. --no-project
+disables them. Verification is conditional on these assumptions.
+Resident text pages retain the complete facts. analysis_overrides reads the log;
+analysis_override applies record/records with dry_run and expect_analysis.
+changes_since reports confirmed changed function text and removed addresses.
 
 Build: make (V with -ownership support and a C compiler).
 Test:  make check && make test

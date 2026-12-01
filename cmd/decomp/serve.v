@@ -56,6 +56,7 @@ struct Request {
 	records          []json2.Any
 	types            string
 	dry_run          bool
+	expect_analysis  string
 	token            u64
 }
 
@@ -80,6 +81,7 @@ mut:
 	prepared       pipeline.Prepared
 	prepared_ready bool
 	texts          map[u64]ResidentText
+	removed        map[u64]u64
 	token          u64
 	memory_refresh pipeline.MemoryRefreshState
 }
@@ -157,7 +159,16 @@ fn (mut state ServerState) refresh() ! {
 	session := pipeline.open(&path, &options)!
 	mut next := ServerState{ session: session, token: state.token + 1 }
 	next.prepare()!
+	state.publish(mut next)
+}
+
+fn (mut state ServerState) publish(mut next ServerState) {
+	next.removed = state.removed.clone()
+	for address, _ in state.texts {
+		if address !in next.texts { next.removed[address] = next.token }
+	}
 	for address, current in next.texts {
+		next.removed.delete(address)
 		mut changed := next.token
 		if previous := state.texts[address] {
 			if previous.hash == current.hash && previous.failed == current.failed {
@@ -170,6 +181,8 @@ fn (mut state ServerState) refresh() ! {
 	state.session = next.session
 	state.prepared = next.prepared
 	state.texts = next.texts
+	state.removed = next.removed
+	state.prepared_ready = next.prepared_ready
 	state.token = next.token
 	state.memory_refresh = pipeline.MemoryRefreshState{}
 }
@@ -238,11 +251,11 @@ fn serve(session pipeline.Session, mcp bool, read_only bool) ! {
 fn dispatch_request(mut state ServerState, req &Request, raw &string) !string {
 	if state.read_only {
 		match req.op {
-			'annotate', 'project_init', 'reload', 'changes_since' {
+			'annotate', 'analysis_override', 'project_init', 'reload', 'changes_since' {
 				return error('${req.op} requires a writable resident session')
 			}
 			'help' {
-				return '{"operations":["info","memory_map","sections_page","section_details","bytes","checksums","search_memory","find_memory","refresh_memory","preview_memory_pattern","search_text","search_scalars","comments_page","functions","function_annotations","line_annotations","global_annotations","go_to","navigate_unit","imports","symbols_page","data_page","data_details","relocations_page","decompile","disasm","instruction_info","cfg","ir","strings","strings_page","string_details","globals","vcalls","xrefs","references","call_tree","callers","callees","vtables","classes","class","project_check","project_status","help"]}'
+				return '{"operations":["info","memory_map","sections_page","section_details","bytes","checksums","search_memory","find_memory","refresh_memory","preview_memory_pattern","search_text","search_scalars","comments_page","functions","function_annotations","line_annotations","global_annotations","go_to","navigate_unit","imports","symbols_page","data_page","data_details","relocations_page","decompile","disasm","instruction_info","cfg","ir","strings","strings_page","string_details","globals","vcalls","xrefs","references","call_tree","callers","callees","vtables","classes","class","analysis_overrides","project_check","project_status","help"]}'
 			}
 			'decompile', 'strings', 'strings_page', 'string_details', 'globals', 'vcalls', 'xrefs' {
 				if !state.prepared_ready { state.prepare_facts()! }
@@ -253,6 +266,7 @@ fn dispatch_request(mut state ServerState, req &Request, raw &string) !string {
 	if req.op in ['annotate', 'project_init', 'reload'] {
 		return mutate_request(mut state, req, raw)
 	}
+	if req.op == 'analysis_override' { return mutate_analysis_request(mut state, req, raw) }
 	if req.op == 'changes_since' { return changes_request(&state, req) }
 	if req.op == 'refresh_memory' {
 		match req.stage {
@@ -270,8 +284,9 @@ fn dispatch_request(mut state ServerState, req &Request, raw &string) !string {
 
 fn session_request(s &pipeline.Session, prepared &pipeline.Prepared, req &Request) !string {
 	match req.op {
+		'analysis_overrides' { return s.analysis_json(false, 0) }
 		'help' {
-			return '{"operations":["info","memory_map","sections_page","section_details","bytes","checksums","search_memory","find_memory","refresh_memory","preview_memory_pattern","search_text","search_scalars","comments_page","functions","function_annotations","line_annotations","global_annotations","go_to","navigate_unit","imports","symbols_page","data_page","data_details","relocations_page","decompile","disasm","instruction_info","cfg","ir","strings","strings_page","string_details","globals","vcalls","xrefs","references","call_tree","callers","callees","vtables","classes","class","annotate","project_init","project_check","project_status","reload","changes_since","help"]}'
+			return '{"operations":["info","memory_map","sections_page","section_details","bytes","checksums","search_memory","find_memory","refresh_memory","preview_memory_pattern","search_text","search_scalars","comments_page","functions","function_annotations","line_annotations","global_annotations","go_to","navigate_unit","imports","symbols_page","data_page","data_details","relocations_page","decompile","disasm","instruction_info","cfg","ir","strings","strings_page","string_details","globals","vcalls","xrefs","references","call_tree","callers","callees","vtables","classes","class","analysis_overrides","analysis_override","annotate","project_init","project_check","project_status","reload","changes_since","help"]}'
 		}
 		'function_annotations' {
 			address := project.parse_address(&req.address)!
@@ -633,9 +648,38 @@ fn mutate_request(mut state ServerState, req &Request, raw &string) !string {
 	}}}'
 }
 
+fn mutate_analysis_request(mut state ServerState, req &Request, raw &string) !string {
+	has_record := project.json_property(raw, 'record') or { '' }
+	has_records := project.json_property(raw, 'records') or { '' }
+	if (has_record.len > 0) == (has_records.len > 0) {
+		return error('give exactly one of record or records')
+	}
+	if req.types.len > 0 { return error('analysis_override does not accept types') }
+	text := if has_record.len > 0 { has_record.clone() } else { has_records.clone() }
+	records := project.parse_analysis_records(&text)!
+	mut change := state.session.change_analysis(&records, &req.expect_analysis, req.dry_run)!
+	response := change.session.analysis_json(req.dry_run, if req.dry_run { 0 } else { records.len })
+	if !req.dry_run {
+		mut next := ServerState{ session: change.session, prepared: change.prepared, prepared_ready: true, token: state.token + 1 }
+		for index, function in next.session.program.functions {
+			next.texts[function.address] = resident_hash(&next.session, &next.prepared, index)
+		}
+		state.publish(mut next)
+	}
+	return response
+}
+
 fn changes_request(state &ServerState, req &Request) !string {
 	if req.token > state.token { return error('token is later than this session') }
-	if req.token == state.token { return '{"functions":[],"since":${req.token},"next":null}' }
+	if req.token == state.token {
+		return '{"functions":[],"removed":[],"since":${req.token},"next":null}'
+	}
+	mut removed := []string{}
+	mut removed_addresses := state.removed.keys()
+	removed_addresses.sort()
+	for address in removed_addresses {
+		if state.removed[address] > req.token { removed << '0x${address:x}' }
+	}
 	empty := ''
 	mut rows := []pipeline.FunctionRow{}
 	for row in state.session.function_rows(&empty) {
@@ -648,7 +692,7 @@ fn changes_request(state &ServerState, req &Request) !string {
 		return error('invalid cursor or limit')
 	}
 	end := if req.cursor + req.limit < rows.len { req.cursor + req.limit } else { rows.len }
-	return '{"functions":${json2.encode(rows[req.cursor..end])},"since":${req.token},"confirmed":true,"next":${if end < rows.len {
+	return '{"functions":${json2.encode(rows[req.cursor..end])},"removed":${json2.encode(removed)},"since":${req.token},"confirmed":true,"next":${if end < rows.len {
 		end.str()
 	} else {
 		'null'
@@ -662,7 +706,7 @@ fn mcp_request(state &ServerState, req &Request) !string {
 		}
 		'ping' { return '{}' }
 		'tools/list' {
-			return '{"tools":[{"name":"info","description":"Describe the loaded binary","inputSchema":{"type":"object","properties":{}}},{"name":"memory_map","description":"List mapped image addresses and permissions","inputSchema":{"type":"object","properties":{}}},{"name":"bytes","description":"Read bytes at an image virtual address","inputSchema":{"type":"object","required":["address","length"],"properties":{"address":{"type":"string"},"length":{"type":"integer","minimum":1,"maximum":${pipeline.memory_read_limit}}}}},{"name":"functions","description":"List functions by name","inputSchema":{"type":"object","properties":{"name":{"type":"string"}}}},{"name":"decompile","description":"Read C-like pseudocode","inputSchema":{"type":"object","properties":{"function":{"type":"string"},"address":{"type":"string"}}}},{"name":"disasm","description":"Read disassembly","inputSchema":{"type":"object","properties":{"function":{"type":"string"},"address":{"type":"string"}}}},{"name":"cfg","description":"Inspect a function control-flow graph","inputSchema":{"type":"object","properties":{"function":{"type":"string"},"address":{"type":"string"}},"oneOf":[{"required":["function"]},{"required":["address"]}]}},{"name":"strings","description":"Search static strings","inputSchema":{"type":"object","properties":{"grep":{"type":"string"}}}},{"name":"xrefs","description":"List references","inputSchema":{"type":"object","properties":{"function":{"type":"string"},"address":{"type":"string"}}}},{"name":"globals","description":"Inspect referenced global objects","inputSchema":{"type":"object","properties":{"name":{"type":"string"}}}},{"name":"vcalls","description":"Inspect virtual call sites","inputSchema":{"type":"object","properties":{}}},{"name":"vtables","description":"Inspect possible virtual method tables","inputSchema":{"type":"object","properties":{}}}]}'
+			return '{"tools":[{"name":"info","description":"Describe the loaded binary","inputSchema":{"type":"object","properties":{}}},{"name":"memory_map","description":"List mapped image addresses and permissions","inputSchema":{"type":"object","properties":{}}},{"name":"bytes","description":"Read bytes at an image virtual address","inputSchema":{"type":"object","required":["address","length"],"properties":{"address":{"type":"string"},"length":{"type":"integer","minimum":1,"maximum":${pipeline.memory_read_limit}}}}},{"name":"analysis_overrides","description":"Read explicit analyst assumptions and provenance","inputSchema":{"type":"object","properties":{}}},{"name":"functions","description":"List functions by name","inputSchema":{"type":"object","properties":{"name":{"type":"string"}}}},{"name":"decompile","description":"Read C-like pseudocode","inputSchema":{"type":"object","properties":{"function":{"type":"string"},"address":{"type":"string"}}}},{"name":"disasm","description":"Read disassembly","inputSchema":{"type":"object","properties":{"function":{"type":"string"},"address":{"type":"string"}}}},{"name":"cfg","description":"Inspect a function control-flow graph","inputSchema":{"type":"object","properties":{"function":{"type":"string"},"address":{"type":"string"}},"oneOf":[{"required":["function"]},{"required":["address"]}]}},{"name":"strings","description":"Search static strings","inputSchema":{"type":"object","properties":{"grep":{"type":"string"}}}},{"name":"xrefs","description":"List references","inputSchema":{"type":"object","properties":{"function":{"type":"string"},"address":{"type":"string"}}}},{"name":"globals","description":"Inspect referenced global objects","inputSchema":{"type":"object","properties":{"name":{"type":"string"}}}},{"name":"vcalls","description":"Inspect virtual call sites","inputSchema":{"type":"object","properties":{}}},{"name":"vtables","description":"Inspect possible virtual method tables","inputSchema":{"type":"object","properties":{}}}]}'
 		}
 		'tools/call' {
 			args := &req.params.arguments

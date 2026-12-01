@@ -1,5 +1,5 @@
 // Copyright (c) 2026 fast-decomp contributors and V decomp contributors. MIT license.
-// Append-only presentation facts. No assertion is used to change machine semantics.
+// Presentation facts and a separately validated log of explicit analysis assumptions.
 module project
 
 import crypto.sha256
@@ -38,9 +38,11 @@ pub:
 	size       u64
 	verified   bool
 pub mut:
-	types       string
-	records     []Annotation
-	diagnostics []string
+	types            string
+	records          []Annotation
+	analysis_records []AnalysisRecord
+	analysis_text    string
+	diagnostics      []string
 mut:
 	record_lines []int
 	next_line    int = 1
@@ -86,7 +88,7 @@ pub fn init(binary &string, path &string, bytes &[]u8) ! {
 	os.write_file(os.join_path(*path, 'project.toml'), metadata(binary, bytes))!
 	os.write_file(os.join_path(*path, 'annotations.jsonl'), '')!
 	os.write_file(os.join_path(*path, 'types.h'), '// User-declared types are presentation assertions.\n')!
-	os.write_file(os.join_path(*path, 'AGENTS.md'), '# Binary analysis project\n\nUse `decomp functions BINARY`, `decomp decompile BINARY --address 0xADDRESS`, and `decomp xrefs BINARY --address 0xADDRESS`.\n\nRecord names and comments with `decomp annotate BINARY func 0xADDRESS --name NAME --comment TEXT`. Records are appended to annotations.jsonl; the last property wins. Assertions only change presentation, never the instruction semantics. A `delete` record retracts named properties, or all properties when none are named.\n\nThe project is bound to the SHA-256 of the binary. Do not apply it to another image without explicitly choosing --force.\n')!
+	os.write_file(os.join_path(*path, 'AGENTS.md'), '# Binary analysis project\n\nUse `decomp functions BINARY`, `decomp decompile BINARY --address 0xADDRESS`, and `decomp xrefs BINARY --address 0xADDRESS`.\n\nRecord names and comments with `decomp annotate BINARY func 0xADDRESS --name NAME --comment TEXT`. Records are appended to annotations.jsonl; the last property wins. These annotations only change presentation, never the instruction semantics. Explicit analysis corrections use `decomp analysis BINARY --from corrections.json [--dry-run]` and a separate `analysis.jsonl` log. Analysis overrides require the matching binary, are validated and reanalyzed before saving, and retain provenance. Read `docs/analysis-overrides.md` in the decomp repository for their schema. A `delete` record retracts named properties, or all properties when none are named.\n\nThe project is bound to the SHA-256 of the binary. The --force option can allow unverified presentation annotations; it never enables analysis overrides on another binary.\n')!
 }
 
 pub fn load(path &string, bytes &[]u8, force bool) !Project {
@@ -104,6 +106,7 @@ pub fn load(path &string, bytes &[]u8, force bool) !Project {
 	// Transfers publish declarations before any records that refer to them.
 	// Reading the log first keeps readers compatible with either snapshot.
 	p.read_annotations()!
+	p.read_analysis()!
 	p.types = read_bounded(os.join_path(*path, 'types.h'), type_header_limit, true)!
 	return p
 }

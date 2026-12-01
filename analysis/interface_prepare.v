@@ -241,6 +241,47 @@ fn stack_argument(frame &FrameInfo, call int, block int, off i64, name &string, 
 	return stack_argument_width(frame, call, block, off, name, abi, 0)
 }
 
+fn asserted_stack_argument(frame &FrameInfo, call int, block int, param &ProtoParam, abi ir.Abi) Argument {
+	mut out := stack_argument_width(frame, call, block, param.loc.offset, &param.name, abi, param.bits)
+	out.bits = param.bits
+	// Legacy x86 matching permits eight-byte ABI slots. An asserted subword
+	// parameter needs an exact byte range, including when no exact store exists.
+	out.value = -1
+	out.store = -1
+	out.store_removable = false
+	if out.slot_size < param.bits / 8 { out.has_slot = false }
+	if out.has_slot { out.slot_size = param.bits / 8 }
+	cf := call_frame(frame, call, block) or { return out }
+	if !cf.sp_known && !cf.relative { return out }
+	position := (if cf.relative { i64(0) } else { cf.sp }) + param.loc.offset - ir.return_address_size(abi)
+	if !cf.relative {
+		index := frame.slot_at(position)
+		if index >= 0 && position + param.bits / 8 <= frame.slots[index].offset + frame.slots[index].size {
+			out.has_slot = true
+			out.slot_offset = position
+			out.slot_size = param.bits / 8
+		}
+	}
+	for index in cf.args_start .. cf.args_start + cf.args_len {
+		arg := frame.stack_args[index]
+		if arg.offset == position && param.bits <= arg.size * 8 {
+			out.value = arg.value
+			out.store = arg.store
+			out.store_removable = call < 0 || (!cf.relative && removable_argument_store(frame, arg.offset))
+			return out
+		}
+	}
+	if call < 0 {
+		for input in frame.inputs {
+			if input.offset == position && param.bits <= input.size * 8 && input.load >= 0 {
+				out.value = input.load
+				return out
+			}
+		}
+	}
+	return out
+}
+
 fn stack_argument_width(frame &FrameInfo, call int, block int, off i64, name &string, abi ir.Abi, bits int) Argument {
 	mut out := Argument{
 		loc:  Location{ kind: .stack, offset: off }

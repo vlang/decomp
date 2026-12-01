@@ -15,7 +15,7 @@ fn (app &Workbench) project_types_contents(frame ui2.Rect) ui2.Element {
 	width := frame.width - 28
 	state := &app.project_types
 	editable := state.active == ''
-	available := editable && !app.annotations.busy
+	available := editable && !app.annotations.busy && !app.analysis_overrides.refreshing_project()
 	if app.path == '' {
 		return panel(frame, [label('Open a binary to edit its project types.', 14, 12, width,
 			26, 14, muted, false)])

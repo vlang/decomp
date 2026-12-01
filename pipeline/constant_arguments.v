@@ -8,6 +8,9 @@ import ir
 
 fn (s &Session) library_argument_constant(f &ir.Function, call &analysis.CallArguments, parameter int, arg &analysis.Argument, prepared &Prepared, mut shown ir.Presentation) string {
 	if arg.unread || arg.value < 0 || arg.value >= f.insts.len { return '' }
+	if proto := call_prototype(f, call, prepared) {
+		if proto.asserted { return '' }
+	}
 	mut target := call.target
 	if !call.tail && call.call >= 0 && call.call < f.insts.len {
 		site := &f.calls[int(f.insts[call.call].imm)]
