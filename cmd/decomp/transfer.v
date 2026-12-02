@@ -1,6 +1,7 @@
 module main
 
 import crypto.sha256
+import image
 import json2
 import os
 import pipeline
@@ -11,7 +12,7 @@ fn run_transfer(a &Args) ! {
 	if a.has('expect-plan') && (!a.has('apply') || expected == '') {
 		return error('--expect-plan requires a revision and --apply')
 	}
-	options := comparison_options(a)
+	options := comparison_options(a)!
 	before := pipeline.open(&a.positionals[0], &options)!
 	after := pipeline.open(&a.positionals[1], &options)!
 	source := if a.has('source-project') {
@@ -26,10 +27,14 @@ fn run_transfer(a &Args) ! {
 	if os.real_path(source) == os.real_path(destination) {
 		return error('transfer requires distinct project directories')
 	}
-	from := project.load(&source, &before.img.data, false)!
+	before_bytes := before.img.source_bytes()
+	after_bytes := after.img.source_bytes()
+	image.verify_project_loader(source.clone(), &before.img)!
+	image.verify_project_loader(destination.clone(), &after.img)!
+	from := project.load(&source, &before_bytes, false)!
 	mut guard := project.lock_edits(&destination, !a.has('apply'))!
 	defer { guard.release() }
-	mut to := project.load(&destination, &after.img.data, false)!
+	mut to := project.load(&destination, &after_bytes, false)!
 	mut plan := pipeline.transfer_annotations(&before, &after, &from, &to)!
 	// Hash the records and merged header as well as the visible rows so the
 	// revision also covers differences in provenance and dependent types.

@@ -54,7 +54,7 @@ fn source_priority(source &string) int {
 }
 
 fn (mut d DiscoveryDriver) add(img &image.Image, address u64, name &string, source string, evidence Evidence) bool {
-	if address == 0 || !d.ctx.is_code(img, address) || !d.ctx.permits_entry(address) || (img.arch == .aarch64 && address & 3 != 0) {
+	if (address == 0 && !img.entries.any(it.address == 0)) || !d.ctx.is_code(img, address) || !d.ctx.permits_entry(address) || (img.arch == .aarch64 && address & 3 != 0) {
 		return false
 	}
 	if evidence == .strong {

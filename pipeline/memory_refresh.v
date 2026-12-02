@@ -37,7 +37,7 @@ pub fn (mut state MemoryRefreshState) begin(s &Session, target &string) ! {
 	state.ready = false
 	state.pending = image.Image{}
 	state.comparing = *target != ''
-	updated := image.open(if state.comparing { target.clone() } else { s.path.clone() })!
+	updated := image.open_with_options(if state.comparing { target.clone() } else { s.path.clone() }, &s.options.load)!
 	if !state.comparing && (updated.format != s.img.format || updated.arch != s.img.arch) {
 		return error('The executable format or architecture changed. Reopen the binary to analyze it.')
 	}

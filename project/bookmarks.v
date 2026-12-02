@@ -74,6 +74,7 @@ fn bookmark_order(a &Bookmark, b &Bookmark) int {
 }
 
 pub fn (p &Project) bookmarks() ![]Bookmark {
+	p.ensure_current_generation()!
 	path := regular_project_file(&p.path, bookmark_file)!
 	text := read_bounded(path, bookmark_bytes_limit, true)!
 	mut entries := []Bookmark{}
@@ -89,6 +90,7 @@ pub fn (p &Project) bookmarks() ![]Bookmark {
 			return error('${p.path}/${bookmark_file}: duplicate bookmark at 0x${sorted[i].address:x}')
 		}
 	}
+	p.ensure_current_generation()!
 	return sorted
 }
 

@@ -1,6 +1,7 @@
 module main
 
 import ir
+import image
 import json2
 import os
 import pipeline
@@ -57,6 +58,7 @@ struct Request {
 	types            string
 	dry_run          bool
 	expect_analysis  string
+	expect_project   string
 	token            u64
 }
 
@@ -84,6 +86,7 @@ mut:
 	removed        map[u64]u64
 	token          u64
 	memory_refresh pipeline.MemoryRefreshState
+	refresh_stats  ResidentRefreshStats
 }
 
 struct InputLine {
@@ -122,9 +125,15 @@ struct ResidentText {
 	changed u64
 }
 
-// fd-pipeline/resident.rs: retain whole-program facts and only text hashes. Every
-// update confirms all texts, a conservative fallback to dependency invalidation;
-// reads never rerun whole-program preparation and byte-identical edits disappear.
+struct ResidentRefreshStats {
+	mode       string = 'initial'
+	prepared   int
+	decompiled int
+	reused     int
+}
+
+// Retain whole-program facts and text hashes. Local presentation edits only
+// recompute their readers; other edits keep the conservative full preparation.
 fn resident_text_hash(text &string) u64 {
 	mut hash := u64(0xcbf29ce484222325)
 	for byte in text.bytes() { hash = (hash ^ u64(byte)) * u64(0x100000001b3) }
@@ -151,6 +160,33 @@ fn (mut state ServerState) prepare() ! {
 		address := state.session.program.functions[index].address
 		state.texts[address] = resident_hash(&state.session, &state.prepared, index)
 	}
+	state.refresh_stats = ResidentRefreshStats{ prepared: state.texts.len, decompiled: state.texts.len }
+}
+
+fn (mut state ServerState) refresh_display() ! {
+	path := state.session.project.path.clone()
+	bytes := state.session.img.source_bytes()
+	image.verify_project_loader(path.clone(), &state.session.img)!
+	pending := project.load(&path, &bytes, state.session.options.force)!
+	refresh := state.session.apply_display_project(pending)!
+	if !refresh.supported {
+		state.refresh()!
+		return
+	}
+	state.token++
+	for index in refresh.functions {
+		address := state.session.program.functions[index].address
+		current := resident_hash(&state.session, &state.prepared, index)
+		previous := state.texts[address]
+		changed := if current.hash == previous.hash && current.failed == previous.failed {
+			previous.changed
+		} else {
+			state.token
+		}
+		state.texts[address] = ResidentText{ ...current, changed: changed }
+	}
+	state.refresh_stats = ResidentRefreshStats{ mode: 'display', decompiled: refresh.functions.len, reused: state.texts.len - refresh.functions.len }
+	state.memory_refresh = pipeline.MemoryRefreshState{}
 }
 
 fn (mut state ServerState) refresh() ! {
@@ -159,6 +195,7 @@ fn (mut state ServerState) refresh() ! {
 	session := pipeline.open(&path, &options)!
 	mut next := ServerState{ session: session, token: state.token + 1 }
 	next.prepare()!
+	next.refresh_stats = ResidentRefreshStats{ mode: 'full', prepared: next.texts.len, decompiled: next.texts.len }
 	state.publish(mut next)
 }
 
@@ -184,7 +221,34 @@ fn (mut state ServerState) publish(mut next ServerState) {
 	state.removed = next.removed
 	state.prepared_ready = next.prepared_ready
 	state.token = next.token
+	state.refresh_stats = next.refresh_stats
 	state.memory_refresh = pipeline.MemoryRefreshState{}
+}
+
+// Resident reads use an immutable image. Edits must still refer to that image
+// on disk; otherwise even a presentation-only edit could bind stale code.
+fn (state &ServerState) current_source() ![]u8 {
+	bytes := os.read_bytes(state.session.path)!
+	expected := state.session.img.source_bytes()
+	if bytes != expected {
+		return error('binary changed on disk; reload before applying project edits')
+	}
+	return bytes
+}
+
+// Call while holding the project edit lock. Do not publish a fresh disk revision
+// for analysis facts prepared from another project snapshot.
+fn (state &ServerState) current_project(force bool) !project.Project {
+	path := state.session.project.path.clone()
+	bytes := state.current_source()!
+	image.verify_project_loader(path.clone(), &state.session.img)!
+	current := project.load(&path, &bytes, force)!
+	if current.types != state.session.project.types
+		|| current.analysis_text != state.session.project.analysis_text
+		|| current.records != state.session.project.records {
+		return error('project changed on disk; reload before reading its revision or applying edits')
+	}
+	return current
 }
 
 fn serve(session pipeline.Session, mcp bool, read_only bool) ! {
@@ -249,13 +313,26 @@ fn serve(session pipeline.Session, mcp bool, read_only bool) ! {
 }
 
 fn dispatch_request(mut state ServerState, req &Request, raw &string) !string {
+	if req.op == 'refresh_stats' { return json2.encode(state.refresh_stats) }
+	if req.op == 'project_revision' {
+		if !state.session.has_project { return error('no project; project_init creates it') }
+		path := state.session.project.path.clone()
+		mut guard := project.lock_edits(&path, false)!
+		defer { guard.release() }
+		current := state.current_project(false)!
+		snapshot := current.snapshot()!
+		revision := snapshot.revision()
+		return json2.encode({
+			'revision': revision
+		})
+	}
 	if state.read_only {
 		match req.op {
 			'annotate', 'analysis_override', 'project_init', 'reload', 'changes_since' {
 				return error('${req.op} requires a writable resident session')
 			}
 			'help' {
-				return '{"operations":["info","memory_map","sections_page","section_details","bytes","checksums","search_memory","find_memory","refresh_memory","preview_memory_pattern","search_text","search_scalars","comments_page","functions","function_annotations","line_annotations","global_annotations","go_to","navigate_unit","imports","symbols_page","data_page","data_details","relocations_page","decompile","disasm","instruction_info","cfg","ir","strings","strings_page","string_details","globals","vcalls","xrefs","references","call_tree","callers","callees","vtables","classes","class","analysis_overrides","project_check","project_status","help"]}'
+				return '{"operations":["refresh_stats","project_revision","info","memory_map","sections_page","section_details","bytes","checksums","search_memory","find_memory","refresh_memory","preview_memory_pattern","search_text","search_scalars","comments_page","functions","function_annotations","line_annotations","global_annotations","go_to","navigate_unit","imports","symbols_page","data_page","data_details","relocations_page","decompile","disasm","instruction_info","cfg","ir","strings","strings_page","string_details","globals","vcalls","xrefs","references","call_tree","callers","callees","vtables","classes","class","analysis_overrides","project_check","project_status","help"]}'
 			}
 			'decompile', 'strings', 'strings_page', 'string_details', 'globals', 'vcalls', 'xrefs' {
 				if !state.prepared_ready { state.prepare_facts()! }
@@ -286,7 +363,7 @@ fn session_request(s &pipeline.Session, prepared &pipeline.Prepared, req &Reques
 	match req.op {
 		'analysis_overrides' { return s.analysis_json(false, 0) }
 		'help' {
-			return '{"operations":["info","memory_map","sections_page","section_details","bytes","checksums","search_memory","find_memory","refresh_memory","preview_memory_pattern","search_text","search_scalars","comments_page","functions","function_annotations","line_annotations","global_annotations","go_to","navigate_unit","imports","symbols_page","data_page","data_details","relocations_page","decompile","disasm","instruction_info","cfg","ir","strings","strings_page","string_details","globals","vcalls","xrefs","references","call_tree","callers","callees","vtables","classes","class","analysis_overrides","analysis_override","annotate","project_init","project_check","project_status","reload","changes_since","help"]}'
+			return '{"operations":["refresh_stats","project_revision","info","memory_map","sections_page","section_details","bytes","checksums","search_memory","find_memory","refresh_memory","preview_memory_pattern","search_text","search_scalars","comments_page","functions","function_annotations","line_annotations","global_annotations","go_to","navigate_unit","imports","symbols_page","data_page","data_details","relocations_page","decompile","disasm","instruction_info","cfg","ir","strings","strings_page","string_details","globals","vcalls","xrefs","references","call_tree","callers","callees","vtables","classes","class","analysis_overrides","analysis_override","annotate","project_init","project_check","project_status","reload","changes_since","help"]}'
 		}
 		'function_annotations' {
 			address := project.parse_address(&req.address)!
@@ -596,7 +673,9 @@ fn mutate_request(mut state ServerState, req &Request, raw &string) !string {
 		} else {
 			'${state.session.path}.fdproj'
 		}
-		project.init(&state.session.path, &path, &state.session.img.data)!
+		bytes := state.current_source()!
+		project.init(&state.session.path, &path, &bytes)!
+		image.save_project_loader(path.clone(), &state.session.img)!
 		state.refresh()!
 		return '{"created":${json2.encode(path)}}'
 	}
@@ -608,10 +687,19 @@ fn mutate_request(mut state ServerState, req &Request, raw &string) !string {
 	if count != 1 { return error('give exactly one of record, records, or types') }
 	mut guard := project.lock_edits(&path, req.dry_run)!
 	defer { guard.release() }
+	mut pending := state.current_project(state.session.options.force)!
+	if req.expect_project != '' {
+		snapshot := pending.snapshot()!
+		if snapshot.revision() != req.expect_project {
+			return error('project changed since the preview; reload before applying')
+		}
+	}
 	if req.types.len > 0 {
 		if req.types.len > 65536 { return error('declaration exceeds 64 KiB') }
 		project.check_types_for_target(&path, &req.types, target_abi)!
 		if !req.dry_run {
+			_ = state.current_source()!
+			image.verify_project_loader(path.clone(), &state.session.img)!
 			project.append_types_for_target(&path, &req.types, target_abi)!
 			guard.release()
 			state.refresh()!
@@ -626,7 +714,6 @@ fn mutate_request(mut state ServerState, req &Request, raw &string) !string {
 		batch := project.json_property(raw, 'records')!
 		parsed_records = project.parse_records(&batch)!
 	}
-	mut pending := project.load(&path, &state.session.img.data, state.session.options.force)!
 	mut records := []project.Annotation{}
 	for record in parsed_records {
 		bound := state.session.bind_annotation(&record)!
@@ -637,9 +724,11 @@ fn mutate_request(mut state ServerState, req &Request, raw &string) !string {
 	pending.validate_for_target(target_abi)!
 	if !req.dry_run {
 		// The complete batch is validated before any record is appended.
+		_ = state.current_source()!
+		image.verify_project_loader(path.clone(), &state.session.img)!
 		project.append_records(&path, &records)!
 		guard.release()
-		state.refresh()!
+		state.refresh_display()!
 	}
 	return '{"dry_run":${req.dry_run},"records":${records.len},"written":${if req.dry_run {
 		0
@@ -664,6 +753,7 @@ fn mutate_analysis_request(mut state ServerState, req &Request, raw &string) !st
 		for index, function in next.session.program.functions {
 			next.texts[function.address] = resident_hash(&next.session, &next.prepared, index)
 		}
+		next.refresh_stats = ResidentRefreshStats{ mode: 'analysis', prepared: next.texts.len, decompiled: next.texts.len }
 		state.publish(mut next)
 	}
 	return response

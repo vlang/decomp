@@ -30,7 +30,8 @@ fn parse(argv &[]string) !Args {
 	value_flags := ['function', 'address', 'name', 'out', 'grep', 'stage', 'project', 'dir', 'comment',
 		'sig', 'type', 'decl', 'seeds', 'jobs', 'by', 'note', 'libsig', 'pdb', 'length',
 		'source-project', 'max-ranges', 'category', 'replace-from', 'expect-types', 'expect-plan',
-		'new-name', 'record', 'from', 'expect-analysis']
+		'new-name', 'record', 'from', 'expect-analysis', 'loader', 'arch', 'abi', 'base', 'entry',
+		'permissions', 'state']
 	bool_flags := ['json', 'single-file', 'verify', 'no-project', 'force', 'no-gap-scan', 'addresses',
 		'delete', 'clear-name', 'clear-sig', 'clear-type', 'clear-comment', 'help', 'no-libsig',
 		'libsig-only', 'no-debug', 'no-strnames', 'read-only', 'apply', 'relative', 'projects',
@@ -87,7 +88,7 @@ fn validate_options(a &Args) ! {
 		return error('--no-project cannot be used with ${a.command}')
 	}
 	if a.has('no-debug') && a.has('pdb') { return error('--no-debug cannot be used with --pdb') }
-	common := if a.command == 'compare' {
+	mut common := if a.command == 'compare' {
 		['no-project', 'no-gap-scan', 'no-debug', 'help']
 	} else if a.command == 'transfer' {
 		['project', 'source-project', 'no-gap-scan', 'no-debug', 'help']
@@ -97,8 +98,10 @@ fn validate_options(a &Args) ! {
 		['help']
 	} else {
 		['project', 'no-project', 'force', 'no-gap-scan', 'jobs', 'help', 'libsig', 'no-libsig',
-			'libsig-only', 'pdb', 'no-debug', 'no-strnames']
+			'libsig-only', 'pdb', 'no-debug', 'no-strnames', 'loader', 'arch', 'abi', 'base', 'entry',
+			'permissions']
 	}
+	common << ['loader', 'arch', 'abi', 'base', 'entry', 'permissions']
 	extra := match a.command {
 		'info', 'memory-map', 'compare' { ['json'] }
 		'analysis' { ['json', 'record', 'from', 'expect-analysis', 'dry-run'] }
@@ -120,6 +123,7 @@ fn validate_options(a &Args) ! {
 		'vtables', 'vcalls' { ['json'] }
 		'bench', 'selfcheck' { ['verify', 'seeds', 'addresses'] }
 		'serve' { ['read-only'] }
+		'emulate' { ['function', 'address', 'state'] }
 		'project' {
 			if a.positionals.len > 0 && a.positionals[0] == 'types' {
 				['dir', 'json', 'replace-from', 'expect-types']
@@ -166,6 +170,22 @@ fn main() {
 		$compile_error('decomp requires V ownership mode; compile with -ownership')
 	}
 	argv := os.args[1..].clone()
+	if argv.len > 0 && argv[0] == 'platform' {
+		arguments := argv[1..].clone()
+		run_platform(&arguments) or {
+			eprintln('decomp platform: ${err.msg()}')
+			exit(2)
+		}
+		return
+	}
+	if argv.len > 0 && argv[0] == 'loaders' {
+		if argv.len > 2 || (argv.len == 2 && argv[1] != '--json') {
+			eprintln('usage: decomp loaders [--json]')
+			exit(2)
+		}
+		println(json2.encode(image.loader_catalogue()))
+		return
+	}
 	if argv.len > 0 && argv[0] == 'libsig' {
 		arguments := argv[1..].clone()
 		run_libsig(&arguments) or {
@@ -229,7 +249,7 @@ fn run(a &Args) ! {
 	}
 	valid := ['info', 'functions', 'imports', 'disasm', 'ir', 'decompile', 'export', 'strings',
 		'globals', 'vcalls', 'xrefs', 'callers', 'callees', 'vtables', 'classes', 'class', 'bench',
-		'selfcheck', 'serve', 'mcp', 'memory-map', 'bytes', 'cfg']
+		'selfcheck', 'serve', 'mcp', 'memory-map', 'bytes', 'cfg', 'emulate']
 	if a.command !in valid { return error('unknown command ${a.command}; use --help') }
 	mut timer := time.new_stopwatch()
 	jobs := if a.has('jobs') { strconv.atoi(a.option('jobs'))! } else { 0 }
@@ -245,12 +265,16 @@ fn run(a &Args) ! {
 		0
 	}
 	if seeds < 0 || seeds > 1024 { return error('--seeds must be between 0 and 1024') }
-	mut s := pipeline.open(&a.file, &pipeline.Options{ project_dir: a.option('project'), no_project: a.has('no-project'), force: a.has('force'), gap_scan: !a.has('no-gap-scan'), jobs: jobs, verify_runs: seeds, addresses: a.has('addresses'), libsig: pipeline.LibsigOptions{ off: a.has('no-libsig'), files: a.libsig_files.clone(), only_files: a.has('libsig-only') }, no_debug: a.has('no-debug'), pdb_path: a.option('pdb'), no_string_names: a.has('no-strnames') })!
+	mut s := pipeline.open(&a.file, &pipeline.Options{ load: load_options(a)!, project_dir: a.option('project'), no_project: a.has('no-project'), force: a.has('force'), gap_scan: !a.has('no-gap-scan'), jobs: jobs, verify_runs: seeds, addresses: a.has('addresses'), libsig: pipeline.LibsigOptions{ off: a.has('no-libsig'), files: a.libsig_files.clone(), only_files: a.has('libsig-only') }, no_debug: a.has('no-debug'), pdb_path: a.option('pdb'), no_string_names: a.has('no-strnames') })!
 	open_ms := timer.elapsed().milliseconds()
 	name := a.option('function')
 	address_text := a.option('address')
 	address := if a.has('address') { project.parse_address(&address_text)! } else { u64(0) }
 	match a.command {
+		'emulate' {
+			index := s.select(&name, address, a.has('address'))!
+			run_emulator(&s, index, a.option('state'))!
+		}
 		'cfg' {
 			index := s.select(&name, address, a.has('address'))!
 			graph := s.control_flow_with_calls(index, a.has('calls'))!
@@ -262,7 +286,7 @@ fn run(a &Args) ! {
 		}
 		'info' {
 			if a.has('json') {
-				println(json2.encode(Info{ file: s.path.clone(), format: s.img.format.str(), architecture: s.img.arch.str(), abi: s.img.abi.str(), entry: '0x${s.img.entry:x}', image_base: '0x${s.img.image_base:x}', file_size: s.img.data.len, functions: s.program.functions.len, sections: s.img.sections.len, imports: s.img.imports.len, warnings: s.img.warnings.clone() }))
+				println(json2.encode(Info{ file: s.path.clone(), format: s.img.format.str(), architecture: s.img.arch.str(), abi: s.img.abi.str(), entry: '0x${s.img.entry:x}', image_base: '0x${s.img.image_base:x}', file_size: s.img.source_size(), functions: s.program.functions.len, sections: s.img.sections.len, imports: s.img.imports.len, warnings: s.img.warnings.clone() }))
 			} else {
 				print(s.info())
 			}
@@ -499,21 +523,24 @@ fn run_project(a &Args) ! {
 		return
 	}
 	bytes := os.read_bytes(a.file)!
+	loader_options := load_options(a)!
+	img := image.parse_with_options(bytes.clone(), &loader_options)!
 	if action == 'init' {
 		project.init(&a.file, &path, &bytes)!
+		image.save_project_loader(path.clone(), &img)!
 		println('created ${path}')
 		return
 	}
 	mut guard := project.lock_edits(&path, action != 'compact')!
 	defer { guard.release() }
 	p := project.load(&path, &bytes, a.has('force'))!
-	img := image.parse(bytes.clone())!
+	image.verify_project_loader(path.clone(), &img)!
 	match action {
 		'check', 'status' {
 			p.validate_for_target(pipeline.image_project_abi(&img))!
 			bookmarks := p.bookmarks()!
 			tags := p.function_tags()!
-			session := pipeline.open(&a.file, &pipeline.Options{ project_dir: path.clone(), force: a.has('force'), gap_scan: !a.has('no-gap-scan'), no_debug: a.has('no-debug'), pdb_path: a.option('pdb'), no_string_names: a.has('no-strnames'), libsig: pipeline.LibsigOptions{ off: a.has('no-libsig'), files: a.libsig_files.clone(), only_files: a.has('libsig-only') } })!
+			session := pipeline.open(&a.file, &pipeline.Options{ load: load_options(a)!, project_dir: path.clone(), force: a.has('force'), gap_scan: !a.has('no-gap-scan'), no_debug: a.has('no-debug'), pdb_path: a.option('pdb'), no_string_names: a.has('no-strnames'), libsig: pipeline.LibsigOptions{ off: a.has('no-libsig'), files: a.libsig_files.clone(), only_files: a.has('libsig-only') } })!
 			println('project: ${path}\nverified: ${p.verified}\nrecords: ${p.records.len}\ndiagnostics: ${p.diagnostics.len + session.program.diagnostics.len}')
 			println('bookmarks: ${bookmarks.len}')
 			println('function tags: ${tags.len}')
@@ -536,7 +563,9 @@ fn run_annotate(a &Args) ! {
 	mut guard := project.lock_edits(&path, false)!
 	defer { guard.release() }
 	mut pending := project.load(&path, &bytes, a.has('force'))!
-	img := image.parse(bytes.clone())!
+	loader_options := load_options(a)!
+	img := image.parse_with_options(bytes.clone(), &loader_options)!
+	image.verify_project_loader(path.clone(), &img)!
 	kind := a.positionals[1].clone()
 	if kind == 'types' {
 		if a.positionals.len != 2 { return error('annotate types accepts no address') }
@@ -569,7 +598,7 @@ fn run_annotate(a &Args) ! {
 	}
 	// Bind against current discovery overrides, while presentation validation
 	// uses the pending snapshot so an invalid old display signature is repairable.
-	session := pipeline.open(&a.file, &pipeline.Options{ project_dir: path.clone(), annotation_binding: true, force: a.has('force'), gap_scan: !a.has('no-gap-scan'), no_debug: a.has('no-debug'), pdb_path: a.option('pdb'), no_string_names: a.has('no-strnames'), libsig: pipeline.LibsigOptions{ off: a.has('no-libsig'), files: a.libsig_files.clone(), only_files: a.has('libsig-only') } })!
+	session := pipeline.open(&a.file, &pipeline.Options{ load: load_options(a)!, project_dir: path.clone(), annotation_binding: true, force: a.has('force'), gap_scan: !a.has('no-gap-scan'), no_debug: a.has('no-debug'), pdb_path: a.option('pdb'), no_string_names: a.has('no-strnames'), libsig: pipeline.LibsigOptions{ off: a.has('no-libsig'), files: a.libsig_files.clone(), only_files: a.has('libsig-only') } })!
 	abi := pipeline.image_project_abi(&img)
 	if clear.len == 0 {
 		record := project.new_annotation(&subject, &props, a.has('delete'), &by, &note)!

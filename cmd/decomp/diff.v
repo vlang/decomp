@@ -14,8 +14,9 @@ fn run_diff(a &Args) ! {
 	address := if window { project.parse_address(&address_text)! } else { u64(0) }
 	length := if window { project.parse_address(&length_text)! } else { u64(0) }
 	limit := if a.has('max-ranges') { strconv.atoi(a.option('max-ranges'))! } else { 1000 }
-	before := image.open(a.positionals[0].clone())!
-	after := image.open(a.positionals[1].clone())!
+	loader_options := load_options(a)!
+	before := image.open_with_options(a.positionals[0].clone(), &loader_options)!
+	after := image.open_with_options(a.positionals[1].clone(), &loader_options)!
 	opts := pipeline.DiffOptions{
 		relative:            a.has('relative')
 		window:              window
@@ -89,8 +90,12 @@ fn attach_diff_projects(a &Args, before &image.Image, after &image.Image, opts p
 	if source.len == 0 || destination.len == 0 {
 		return error('project directories cannot be empty')
 	}
-	left := project.load(&source, &before.data, false) or { return error('${source}: ${err.msg()}') }
-	right := project.load(&destination, &after.data, false) or {
+	before_bytes := before.source_bytes()
+	after_bytes := after.source_bytes()
+	image.verify_project_loader(source.clone(), before)!
+	image.verify_project_loader(destination.clone(), after)!
+	left := project.load(&source, &before_bytes, false) or { return error('${source}: ${err.msg()}') }
+	right := project.load(&destination, &after_bytes, false) or {
 		return error('${destination}: ${err.msg()}')
 	}
 	report.project = pipeline.diff_projects(before, after, &left, &right, opts)!

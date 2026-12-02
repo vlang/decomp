@@ -16,6 +16,7 @@ import strings
 
 pub struct Options implements IClone {
 pub:
+	load            image.LoadOptions
 	project_dir     string
 	no_project      bool
 	force           bool
@@ -48,7 +49,6 @@ pub:
 	verify_runs            int
 	addresses              bool
 	types                  project.TypeLibrary
-	annotations            map[string]project.Facts
 	name_replacements      map[u64]NameReplacement
 	library                libdata.Catalogue
 	contract_targets       map[u64]int
@@ -59,6 +59,7 @@ pub:
 	source_names           metadata.StringNames
 	data_statics           dataindex.Statics
 pub mut:
+	annotations map[string]project.Facts
 	program     discover.Program
 	project     project.Project
 	has_project bool
@@ -92,7 +93,7 @@ pub:
 }
 
 pub fn open(path &string, options &Options) !Session {
-	mut img := image.open(path.clone())!
+	mut img := image.open_with_options(path.clone(), &options.load)!
 	debug := if options.no_debug {
 		debuginfo.Info{}
 	} else {
@@ -111,7 +112,9 @@ pub fn open(path &string, options &Options) !Session {
 	mut p := project.Project{}
 	mut has_project := false
 	if !options.no_project && os.is_dir(project_dir) {
-		p = project.load(&project_dir, &img.data, options.force)!
+		image.verify_project_loader(project_dir.clone(), &img)!
+		source_bytes := img.source_bytes()
+		p = project.load(&project_dir, &source_bytes, options.force)!
 		has_project = true
 	}
 	if options.analysis_snapshot {
@@ -123,7 +126,7 @@ pub fn open(path &string, options &Options) !Session {
 	}
 	analysis_rules := p.effective_analysis()
 	discovery_rules := analysis_discovery_overrides(&analysis_rules)!
-	library := if img.format == .macho && img.arch == .x86_64 {
+	library := if img.abi == .darwin && img.arch == .x86_64 {
 		libdata.Catalogue{ abi: .sysv_amd64 }
 	} else {
 		libdata.builtin(image_library_abi(&img))!
@@ -263,7 +266,7 @@ pub fn (s &Session) info() string {
 	mut out := strings.new_builder(1024)
 	out.writeln('format       ${s.img.format}, ${s.img.arch}, ABI ${s.img.abi}')
 	out.writeln('image base   0x${s.img.image_base:x}')
-	out.writeln('file size    ${s.img.data.len} bytes')
+	out.writeln('file size    ${s.img.source_size()} bytes')
 	out.writeln('entry        0x${s.img.entry:x}')
 	out.writeln('sections     ${s.img.sections.len}')
 	for sec in s.img.sections {

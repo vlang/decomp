@@ -12,6 +12,15 @@ const type_header_limit = 4 * 1024 * 1024
 // The lock inode stays in the project, including when annotations are replaced
 // or compacted. Writers acquire it before loading their destination snapshot.
 pub fn lock_edits(path &string, preview bool) !filelock.FileLock {
+	ensure_no_transaction(path)!
+	return acquire_project_lock(path, preview, false)
+}
+
+fn lock_edits_recovery(path &string) !filelock.FileLock {
+	return acquire_project_lock(path, false, true)
+}
+
+fn acquire_project_lock(path &string, preview bool, recovery bool) !filelock.FileLock {
 	lock_path := os.join_path(*path, '.edit.lock')
 	mut guard := filelock.new_file(lock_path.clone())
 	if preview { return guard }
@@ -22,6 +31,12 @@ pub fn lock_edits(path &string, preview bool) !filelock.FileLock {
 	}
 	if !guard.wait_acquire(10 * time.second) {
 		return error('project edit lock is unavailable: ${*path}')
+	}
+	if !recovery {
+		ensure_no_transaction(path) or {
+			guard.release()
+			return err
+		}
 	}
 	return guard
 }

@@ -13,7 +13,7 @@ fn run_analysis(a &Args) ! {
 	if a.has('expect-analysis') && a.option('expect-analysis').len == 0 {
 		return error('--expect-analysis needs a revision')
 	}
-	session := pipeline.analysis_project(&a.file, &pipeline.Options{ project_dir: a.option('project'), force: a.has('force'), gap_scan: !a.has('no-gap-scan'), no_debug: a.has('no-debug'), pdb_path: a.option('pdb'), no_string_names: a.has('no-strnames'), libsig: pipeline.LibsigOptions{ off: a.has('no-libsig'), files: a.libsig_files.clone(), only_files: a.has('libsig-only') } })!
+	session := pipeline.analysis_project(&a.file, &pipeline.Options{ load: load_options(a)!, project_dir: a.option('project'), force: a.has('force'), gap_scan: !a.has('no-gap-scan'), no_debug: a.has('no-debug'), pdb_path: a.option('pdb'), no_string_names: a.has('no-strnames'), libsig: pipeline.LibsigOptions{ off: a.has('no-libsig'), files: a.libsig_files.clone(), only_files: a.has('libsig-only') } })!
 	if !edit {
 		if a.has('json') {
 			println(session.analysis_json(false, 0))

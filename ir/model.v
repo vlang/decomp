@@ -184,17 +184,22 @@ pub:
 
 pub struct CallSite implements IClone {
 pub mut:
-	abi          Abi
-	has_abi      bool
-	name         string
-	target       u64
-	slot         u64
-	indirect     int = -1
-	args         []int
-	arg_regs     []int
-	stack_params []StackParameter
-	writes       []int
-	clobbers     []int
+	abi      Abi
+	has_abi  bool
+	name     string
+	target   u64
+	slot     u64
+	indirect int = -1
+	args     []int
+	arg_regs []int
+	// A full asserted signature records source parameter order independently of
+	// the register-number-ordered read snapshot. -1 denotes a stack parameter.
+	// Flow/target assertions alone do not provide this signature metadata.
+	parameter_regs     []int
+	signature_asserted bool
+	stack_params       []StackParameter
+	writes             []int
+	clobbers           []int
 	// A known empty effect set means the callee preserves every machine register.
 	// Without a contract, an empty writes list expands to the ABI defaults.
 	effects_known   bool
