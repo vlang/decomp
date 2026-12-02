@@ -547,9 +547,14 @@ reread and verified pause and session cleanup. The Ghidra check collected the
 agent's bytes through a test trace sink.
 [Ghidra dynamic memory reads](https://ghidra.re/ghidra_docs/GhidraClass/Debugger/A4-MachineState.html)
 
-Program-level merging, interactive match review, shared type archives,
-debugger attachment and trace history, and broader processor and loader
-coverage remain open.
+At the revision measured above, program-level merging, reviewed matches,
+shared type archives, debugger attachment/history, and broader loader coverage
+were open. The subsequent [platform implementation](PLATFORM.md) adds versioned
+project snapshot merges, saved match decisions, shared type archives, LLDB attach
+and captured-state traces, and raw/Intel HEX/S-record loaders. Those additions
+have separate regression tests; the historical timings above do not measure
+them. A general editable program database, live collaboration, additional CPU
+semantics, and cross-architecture similarity remain open.
 [Program Diff](https://ghidra.re/ghidra_docs/api/ghidra/program/util/ProgramDiffFilter.html),
 [Version Tracking](https://github.com/NationalSecurityAgency/ghidra/blob/master/Ghidra/Features/VersionTracking/src/main/help/help/topics/VersionTrackingPlugin/Version_Tracking_Intro.html),
 [Debugger](https://ghidra.re/ghidra_docs/GhidraClass/Debugger/README.html).

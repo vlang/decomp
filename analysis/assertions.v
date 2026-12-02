@@ -173,10 +173,15 @@ pub fn apply_asserted_calls(mut f ir.Function, ctx &InterfaceContext) ! {
 		}
 		f.calls[call.site].args = args
 		f.calls[call.site].arg_regs = roots
+		f.calls[call.site].parameter_regs.clear()
+		f.calls[call.site].signature_asserted = true
 		f.calls[call.site].stack_params.clear()
 		for param in proto.params {
 			if param.loc.kind == .stack {
+				f.calls[call.site].parameter_regs << -1
 				f.calls[call.site].stack_params << ir.StackParameter{ offset: param.loc.offset, bits: param.bits }
+			} else {
+				f.calls[call.site].parameter_regs << param.loc.reg
 			}
 		}
 		f.calls[call.site].abi = proto.effective_abi(f.abi)

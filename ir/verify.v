@@ -154,6 +154,32 @@ fn verify_call_site(f &Function, cfg &Cfg, owners &[]int, positions &[]int, inde
 	if site.arg_regs.len > 0 && site.args.len != site.arg_regs.len {
 		return error('call snapshot values and registers differ in length')
 	}
+	if site.signature_asserted {
+		if !site.asserted || !site.effects_known || site.parameter_regs.len > 32 {
+			return error('invalid asserted call signature metadata')
+		}
+		mut stack_count := 0
+		mut seen := map[int]bool{}
+		for reg in site.parameter_regs {
+			if reg == -1 {
+				stack_count++
+				continue
+			}
+			if !valid_storage_register(reg, f.abi.is_arm64()) || reg in seen
+				|| (f.form == .registers && reg !in site.arg_regs) {
+				return error('invalid asserted parameter storage or missing register snapshot')
+			}
+			seen[reg] = true
+		}
+		if stack_count != site.stack_params.len {
+			return error('asserted parameter order and stack storage differ')
+		}
+		if site.result_reg >= 0 && site.result_reg !in site.writes {
+			return error('asserted result storage is missing from the call write set')
+		}
+	} else if site.parameter_regs.len > 0 {
+		return error('ordered parameter storage requires an asserted call signature')
+	}
 	for reg in site.arg_regs {
 		if reg < 0 || reg >= register_count { return error('invalid call argument register') }
 	}

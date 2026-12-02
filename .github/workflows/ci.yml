@@ -31,8 +31,12 @@ jobs:
           git -C .tools/v remote add origin https://github.com/vlang/v.git
           git -C .tools/v fetch --depth 1 origin bcc7f9b287e07a8f2dbaaeed4b01c659445840a4
           git -C .tools/v checkout --detach FETCH_HEAD
-          make -C .tools/v -j2
+          git -C .tools/v apply "$PWD/tools/v-map-rehash.patch"
+          make -C .tools/v -j1 VFLAGS='-cc cc'
           .tools/v/v version
+          mkdir -p build
+          .tools/v/v -no-parallel -prealloc -gc none -cc cc -o build/compiler-map-rehash tests/compiler_map_rehash.v
+          ./build/compiler-map-rehash
       - name: Ownership checker and formatting
         run: make V="$PWD/.tools/v/v" check
       - name: Ownership tests, native oracle, and CLI integration

@@ -8,6 +8,10 @@ pub enum Format {
 	elf
 	pe
 	macho
+	raw
+	ihex
+	srec
+	custom
 }
 
 pub enum Arch {
@@ -134,7 +138,12 @@ pub:
 // Image owns its bytes and metadata. Pass &Image to borrow it between pipeline stages.
 pub struct Image {
 pub mut:
-	data       []u8
+	data []u8
+	// Text loaders retain the input separately from their decoded backing store.
+	// Project identities always use source_bytes(), never the packed byte store.
+	source_data []u8
+	// Canonical loader configuration, bound to projects alongside source hashes.
+	load_spec  string
 	format     Format
 	arch       Arch
 	abi        Abi
@@ -223,7 +232,23 @@ fn (mut img Image) finish() ! {
 }
 
 pub fn (img &Image) mapping_at(va u64) ?Mapping {
-	// Tables are usually sorted, but loaders query them while still being built.
+	if img.tables_sorted {
+		mut lo := 0
+		mut hi := img.mappings.len
+		for lo < hi {
+			mid := lo + (hi - lo) / 2
+			mapping := img.mappings[mid]
+			if va < mapping.va {
+				hi = mid
+			} else if va - mapping.va >= mapping.size {
+				lo = mid + 1
+			} else {
+				return mapping
+			}
+		}
+		return none
+	}
+	// Loaders query mappings while still constructing an unsorted table.
 	for m in img.mappings {
 		if va >= m.va && va - m.va < m.size { return m }
 	}

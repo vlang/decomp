@@ -54,7 +54,7 @@ def run_checked(command, label):
 # test compilation. The negative fixture below checks that move checking is live.
 binary = root / 'bin' / 'decomp'
 binary.parent.mkdir(parents=True, exist_ok=True)
-if not run_checked([v, '-ownership', '-cc', cc, '-cflags', ' '.join(cflags), '-o', str(binary),
+if not run_checked([v, '-no-parallel', '-ownership', '-cc', cc, '-cflags', ' '.join(cflags), '-o', str(binary),
                     str(root / 'cmd' / 'decomp')], 'ownership CLI build'):
     sys.exit(1)
 
@@ -74,7 +74,7 @@ failed = []
 for test in tests:
     output = build / (test.parent.name + '_' + test.stem)
     label = str(test.relative_to(root))
-    command = [v, '-ownership', '-cc', cc, '-cflags', ' '.join(cflags), '-o', str(output), str(test)]
+    command = [v, '-no-parallel', '-ownership', '-cc', cc, '-cflags', ' '.join(cflags), '-o', str(output), str(test)]
     if not run_checked(command, label + ' compilation') or not run_checked([str(output)], label):
         failed.append(label)
     else:
@@ -85,10 +85,14 @@ if failed:
     sys.exit('FAILED: ' + ', '.join(failed))
 integration_suites = ['integration.py', 'arm64_integration.py', 'libsig_integration.py',
                       'project_subjects.py', 'project_transfer.py', 'program_diff.py',
-                      'upstream_parity.py', 'analysis_cli.py']
+                      'upstream_parity.py', 'analysis_cli.py', 'firmware_cli.py',
+                      'platform_cli.py', 'emulation_cli.py', 'incremental_cli.py', 'extension_cli.py']
 for script in integration_suites:
     arguments = [str(binary)] if script == 'libsig_integration.py' else []
     if not run_checked([sys.executable, str(root / 'tests' / script), *arguments], script):
         sys.exit(1)
     print('PASS', script, flush=True)
+if not run_checked([sys.executable, '-m', 'unittest', 'discover', '-s', 'tests/extensions',
+                    '-p', 'test_*.py', '-v'], 'extension SDK unit tests'):
+    sys.exit(1)
 print(f'PASS {len(tests)} ownership-compiled test suites and {len(integration_suites)} CLI integration suites', flush=True)

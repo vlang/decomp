@@ -1,0 +1,6 @@
+{
+  "schema": "decomp-extension/1",
+  "id": "example.large-functions",
+  "command": ["${python}", "large_functions.py"],
+  "capabilities": ["annotations"]
+}

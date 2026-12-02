@@ -21,9 +21,26 @@ Requirements: a recent V compiler with aggregate ownership support, a C compiler
 Make, `pkg-config`, and the PCRE2 8-bit development library
 (`libpcre2-dev` on Debian/Ubuntu, `pcre2` on Homebrew). Tests additionally use
 Python 3, a C++ compiler, and `strip`. CI covers
-Linux x86-64 and ARM64 hosts. Both hosts can decompile either target architecture.
+Linux x86-64 and ARM64 hosts. A separate desktop workflow builds the CLI and
+workbench on Linux, macOS, and Windows and runs portable platform and debugger
+protocol checks. Either host architecture can decompile either target architecture.
 The pinned compiler revision is
 [`bcc7f9b287e07a8f2dbaaeed4b01c659445840a4`](https://github.com/vlang/v/commit/bcc7f9b287e07a8f2dbaaeed4b01c659445840a4).
+This revision needs the small bundled map-rehash fix before bootstrapping.
+From the Decomp checkout, using a V checkout at the pinned revision:
+
+```sh
+git -C /path/to/v apply "$PWD/tools/v-map-rehash.patch"
+make -C /path/to/v -j1 VFLAGS='-cc cc'
+```
+
+The pinned compiler's arena allocator can overread the old map metadata during
+a large rehash. The patch allocates fresh zeroed metadata and rebuilds it from
+the unchanged keys, avoiding the invalid copy. Ownership checking remains
+enabled. Both CI workflows apply the exact patch and run its map-growth
+regression; see [tools/README.md](tools/README.md) for the diagnosis and scope.
+Apply it once to a clean pinned checkout; an already patched checkout should
+pass `git apply --reverse --check` instead of applying the patch twice.
 
 On ARM64 Linux, tests additionally need the `gcc-x86-64-linux-gnu`,
 `g++-x86-64-linux-gnu`, `binutils-x86-64-linux-gnu`, and `libc6-dev-amd64-cross`
@@ -39,9 +56,11 @@ make V=/path/to/v/v
 ```
 
 If V is on `PATH`, `make` is sufficient. The build uses
-`v -ownership -prod -cc cc -o bin/decomp cmd/decomp`. The application rejects a
+`v -no-parallel -ownership -prod -cc cc -o bin/decomp cmd/decomp`. The application rejects a
 build that omits ownership mode. V's default garbage collector stays enabled;
-the ownership checker also handles owned cleanup in application code. See
+the ownership checker also handles owned cleanup in application code. Compiler
+code generation runs serially (`-no-parallel`); Decomp's analysis/export workers
+remain available. See
 [OWNERSHIP.md](docs/OWNERSHIP.md) for the distinction and the concrete borrowing
 boundaries.
 
@@ -175,6 +194,24 @@ both headers beside it. Output is deterministic across worker counts.
 Export workers borrow one immutable session and own their function-local IR and
 text; the writer emits results in address order in bounded batches.
 
+## Platform workflows
+
+The [platform guide](docs/PLATFORM.md) maps these additions and their limits:
+
+- [Firmware loading](docs/LOADERS.md): raw bytes, Intel HEX and Motorola S-records
+  with explicit architecture, ABI, load base, entry and permissions.
+- [Project collaboration and comparison](docs/PROJECT_PLATFORM.md): checkpoints,
+  three-way merges, crash recovery, shared type archives, persistent match
+  decisions, and advisory similarity indexes.
+- [Interactive emulation](docs/EMULATION.md) and the [LLDB debugger](docs/DEBUGGER.md).
+- [Extension APIs](docs/EXTENSIONS.md): Python resident clients, local analyzer
+  proposals, and validated V loader callbacks.
+
+These workflows continue to target x86-64 and AArch64. Additional processor
+families, live collaboration services, a general editable program database,
+cross-architecture similarity, and dynamic processor/UI plugins remain separate
+engineering work. The additions do not establish full Ghidra platform parity.
+
 ## Desktop workbench
 
 The optional desktop workbench shows a searchable function browser next to the
@@ -292,14 +329,21 @@ choose **Whole Image**. The report counts file-backed bytes in address order,
 including ranges separated by holes. Choose **Byte Order** to compare the
 numeric checksum bytes directly with Ghidra.
 
-Open **Memory → Debug Memory…** and choose **Launch** to start the opened
-executable under LLDB. This uses `lldb-dap` on `PATH` or the macOS developer
-tools. When the process stops, enter a runtime address or a `+` offset from
-the displayed runtime image base, enter a byte count from 1 to 256, and
-choose **Read**.
-Use **Continue** and **Pause** to inspect another stop. **Reread** highlights
-bytes that changed at the same address, and **End Debugging** closes the
-launched process. **Image Memory** returns to the executable's mapped bytes.
+Open **Memory → Debug Memory…** to launch an executable, attach to a PID, or
+connect to a remote LLDB/GDB server through `lldb-dap`. The panel provides
+instruction breakpoints, watchpoints, stepping, run-to-address, thread/frame
+selection, register and variable scopes, expression evaluation, and memory
+reads/writes. Explicit mappings correlate image and runtime addresses. Bounded
+captured-state traces can be saved and reopened for historical inspection.
+Ending an attached or remote session detaches; ending a launched session
+terminates its target. Adapter capabilities control which operations are
+available. See [DEBUGGER.md](docs/DEBUGGER.md) for controls, trace semantics,
+address mapping, and current backend limitations.
+
+For execution independent of a live process, `decomp emulate FILE --function NAME`
+provides a stateful JSON-lines IR emulator with editable inputs, breakpoints,
+checkpoints, and explicit external-call models. Unknown effects stop execution.
+See [EMULATION.md](docs/EMULATION.md).
 
 Open **Search Memory** to find raw bytes. In **Hex**, spaces separate groups.
 **Big endian** reads the bytes in each group as entered, and **Little endian**
@@ -578,8 +622,9 @@ disabled or unconfigured.
 | Names and classes | Native Itanium/MSVC/Rust legacy/v0 grammars, overload identifiers, runtime-string naming, RTTI, inheritance, vtables and constructor/destructor evidence |
 | Library data | Platform prototypes, record layouts, constants/flag sets, contextual argument formatting, allocator/noreturn/FP evidence and runtime helper contracts |
 | Library recognition | Native `.libsig` format, code/data/call-context matching, archive/PDB-backed build/merge/truth tools and bundled MSVC databases |
-| Projects | Binary/fingerprint binding, function/global/line/parameter/frame/field assertions, C declarations and ABI layouts, validation, retraction and provenance-preserving compaction |
-| Automation | Structured decompilation JSON, resident prepared facts with project edits/change generations, and MCP read tools over stdio |
+| Projects | Binary/fingerprint binding, annotations and analysis overrides, C layouts, immutable revisions, three-way merge with conflict choices, recovery journals, and shared type archives |
+| Automation | Structured JSON, resident prepared facts, dependency-limited refresh for local presentation edits, MCP read tools, a Python session client, and a versioned local analyzer protocol |
+| Platform workflows | LLDB DAP debugger, captured-state history, interactive IR emulation, reviewed function match decisions, advisory structural similarity, and checked raw/Intel HEX/S-record loaders |
 
 Both architectures use the same discovery, SSA, analysis, decompilation, project,
 export, JSON, resident-service and MCP workflows. ARM64 uses AAPCS64 on ELF,
@@ -989,7 +1034,8 @@ it returns the addend, original file byte preview, symbol, and mapped target.
 whole-program facts on the first request that needs them.
 
 Project operations are `project_init`, `project_check`, `project_status`,
-`annotate`, `analysis_overrides`, `analysis_override`, `reload`, and `changes_since`. For example:
+`annotate`, `analysis_overrides`, `analysis_override`, `reload`, `changes_since`,
+`project_revision`, and `refresh_stats`. For example:
 
 ```json
 {"id":4,"op":"annotate","record":{"func":"0x1234","name":"read_packet"},"dry_run":true}
@@ -1001,8 +1047,14 @@ facts, compare emitted-text hashes and advance the generation token.
 `changes_since` reports functions whose output changed since a token and removed
 function addresses in `removed`; unchanged
 reloads advance the token without false changes. Failed validation leaves
-files and token unchanged. Refresh currently reanalyzes the whole program;
-upstream dependency-driven incremental performance is not reproduced.
+files and token unchanged. Local comments and parameter/frame names retain
+prepared machine facts and re-decompile only their readers. Field edits,
+function/global renames, signatures, types and analysis changes use full
+preparation. `refresh_stats` reports the work performed; this is selective
+presentation refresh, not fully incremental interprocedural analysis.
+`project_revision` supplies an optimistic edit guard through `expect_project`.
+Changed source bytes, loader configuration or externally edited project content
+require `reload` before a resident edit. See [PLATFORM.md](docs/PLATFORM.md).
 
 `./bin/decomp mcp BINARY` exposes the read tools using JSON-RPC over stdio and
 the MCP `2024-11-05` protocol. It reports tools through `tools/list` and accepts

@@ -21,12 +21,14 @@ pub:
 // no longer binds under the chosen discovery options. Reanalysis validates the
 // proposed snapshot, not the old one, so such a record can still be retracted.
 pub fn analysis_project(path &string, options &Options) !Session {
-	img := image.open(path.clone())!
+	img := image.open_with_options(path.clone(), &options.load)!
 	dir := if options.project_dir.len > 0 { options.project_dir.clone() } else { '${*path}.fdproj' }
 	mut p := project.Project{}
 	mut has_project := false
 	if !options.no_project && os.is_dir(dir) {
-		p = project.load(&dir, &img.data, options.force)!
+		image.verify_project_loader(dir.clone(), &img)!
+		source_bytes := img.source_bytes()
+		p = project.load(&dir, &source_bytes, options.force)!
 		has_project = true
 	}
 	return Session{ path: path.clone(), options: options.clone(), img: img, project: p, has_project: has_project }
@@ -74,7 +76,9 @@ pub fn (s &Session) change_analysis(records &[]project.AnalysisRecord, expected 
 	path := s.project.path.clone()
 	mut guard := project.lock_edits(&path, dry_run)!
 	defer { guard.release() }
-	mut pending := project.load(&path, &s.img.data, false)!
+	image.verify_project_loader(path.clone(), &s.img)!
+	source_bytes := s.img.source_bytes()
+	mut pending := project.load(&path, &source_bytes, false)!
 	revision := pending.analysis_revision()
 	if expected.len > 0 && *expected != revision {
 		return error('analysis.jsonl changed on disk; reload overrides before saving')
@@ -100,6 +104,7 @@ pub fn (s &Session) change_analysis(records &[]project.AnalysisRecord, expected 
 		// open verified these bytes against project metadata; check once more in
 		// case a binary producer replaced the input during expensive reanalysis.
 		bytes := os.read_bytes(s.path)!
+		image.verify_project_loader(path.clone(), &s.img)!
 		_ = project.load(&path, &bytes, false)!
 		candidate.project.write_analysis(&revision)!
 	}

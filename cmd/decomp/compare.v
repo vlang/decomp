@@ -3,8 +3,9 @@ module main
 import json2
 import pipeline
 
-fn comparison_options(a &Args) pipeline.Options {
+fn comparison_options(a &Args) !pipeline.Options {
 	return pipeline.Options{
+		load:            load_options(a)!
 		no_project:      true
 		gap_scan:        !a.has('no-gap-scan')
 		no_debug:        a.has('no-debug')
@@ -14,7 +15,7 @@ fn comparison_options(a &Args) pipeline.Options {
 }
 
 fn run_compare(a &Args) ! {
-	options := comparison_options(a)
+	options := comparison_options(a)!
 	before := pipeline.open(&a.positionals[0], &options)!
 	after := pipeline.open(&a.positionals[1], &options)!
 	report := pipeline.compare(&before, &after)!

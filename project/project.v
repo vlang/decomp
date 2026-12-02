@@ -37,6 +37,7 @@ pub:
 	quick_hash string
 	size       u64
 	verified   bool
+	generation string
 pub mut:
 	types            string
 	records          []Annotation
@@ -92,6 +93,8 @@ pub fn init(binary &string, path &string, bytes &[]u8) ! {
 }
 
 pub fn load(path &string, bytes &[]u8, force bool) !Project {
+	ensure_no_transaction(path)!
+	generation := project_generation(path)!
 	text := read_bounded(os.join_path(*path, 'project.toml'), 1024 * 1024, false)!
 	doc := toml.parse_text(text)!
 	if doc.value('format').int() != 1 { return error('unsupported project format') }
@@ -102,12 +105,13 @@ pub fn load(path &string, bytes &[]u8, force bool) !Project {
 	if !verified && !force {
 		return error('project belongs to another binary (use --force to apply unverified assertions)')
 	}
-	mut p := Project{ path: path.clone(), binary: doc.value('binary').string(), sha256: expected, quick_hash: expected_quick, size: expected_size, verified: verified }
+	mut p := Project{ path: path.clone(), binary: doc.value('binary').string(), sha256: expected, quick_hash: expected_quick, size: expected_size, verified: verified, generation: generation }
 	// Transfers publish declarations before any records that refer to them.
 	// Reading the log first keeps readers compatible with either snapshot.
 	p.read_annotations()!
 	p.read_analysis()!
 	p.types = read_bounded(os.join_path(*path, 'types.h'), type_header_limit, true)!
+	p.ensure_current_generation()!
 	return p
 }
 

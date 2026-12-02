@@ -29,9 +29,9 @@ pub:
 // Outgoing calls begin with the image convention and are refined per call.
 fn image_call_abi(img &image.Image) ir.Abi {
 	if img.arch != .aarch64 { return if img.abi == .win64 { .win64 } else { .sysv } }
-	return if img.format == .macho {
+	return if img.abi == .darwin_arm64 || img.format == .macho {
 		.darwin_arm64
-	} else if img.format == .pe || img.abi == .win64 {
+	} else if img.abi in [.windows_arm64, .win64] || img.format == .pe {
 		.windows_arm64
 	} else {
 		.aapcs64

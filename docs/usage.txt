@@ -28,6 +28,10 @@ Commands:
   bench         Time whole-program decompilation
   selfcheck     Check IR structure and bounded execution comparisons
   serve         Resident JSON-lines service on stdin/stdout (--read-only)
+  emulate       Interactive IR emulation (--function NAME or --address VA, --state JSON)
+  loaders       List supported loaders and source API version (--json; no FILE)
+  platform      Project revisions, merge/recovery, shared types and match decisions
+                (platform help for options)
   mcp           MCP read tools over stdin/stdout
   libsig        build|merge|info|match|archive (libsig --help for options)
   project       init|check|status|compact FILE [--dir PATH]
@@ -52,6 +56,9 @@ Commands:
 Common: --project DIR, --no-project, --force, --no-gap-scan, --jobs N
 Names:  --libsig FILE (repeatable), --libsig-only, --no-libsig, --no-strnames
 Debug:  --pdb FILE, --no-debug
+Loader: --loader auto|elf|pe|macho|raw|ihex|srec
+        Firmware: --arch x86_64|aarch64 [--abi ABI] [--base VA] [--entry VA]
+                  [--permissions r|rw|rx|rwx]
 Output: --json where listed, --addresses on decompile/export
 Checks: --verify and --seeds N on decompile/export/bench; selfcheck defaults to 4
 
@@ -100,6 +107,11 @@ disables them. Verification is conditional on these assumptions.
 Resident text pages retain the complete facts. analysis_overrides reads the log;
 analysis_override applies record/records with dry_run and expect_analysis.
 changes_since reports confirmed changed function text and removed addresses.
+refresh_stats reports prepared/decompiled/reused function counts. Comments and
+local-name edits reuse machine facts and recheck only affected output readers.
+Other edits use full preparation. project_revision returns a project state digest;
+annotate accepts expect_project to reject a stale editor under the edit lock.
+See docs/PLATFORM.md, docs/EMULATION.md and docs/EXTENSIONS.md for new workflows.
 
 Build: make (V with -ownership support and a C compiler).
 Test:  make check && make test
