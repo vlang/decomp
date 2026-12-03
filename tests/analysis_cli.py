@@ -482,7 +482,13 @@ local_target:
         ('register_value', 'r10', 'asserted'), ('stack_value', 'stack+0x8', 'asserted')]
     assert description['signature']['result']['location'] == 'rax'
     caller = query('decompile', binary, '--function', 'custom_caller')
-    assert re.search(r'custom_storage\(6(?:ULL|UL|LL|U|L)?, 9(?:ULL|UL|LL|U|L)?\)', caller['text']), caller['text']
+    # Canonical scalar presentation may wrap each literal in its exact type;
+    # continue checking both custom argument values and their storage order.
+    literal_suffix = r'(?:ULL|UL|LL|U|L)?'
+    expected_args = [rf'(?:{value}{literal_suffix}|\(uint64_t\)\({value}{literal_suffix}\))'
+                     for value in (6, 9)]
+    assert re.search(r'custom_storage\(\s*' + r'\s*,\s*'.join(expected_args) + r'\s*\)',
+                     caller['text']), caller['text']
     assert any('custom storage review' in note for note in caller['assumptions'])
     before = log_bytes(binary)
     invalid = {**custom, 'params': [{'register': 'rsp', 'bits': 64}]}

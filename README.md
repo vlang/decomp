@@ -1084,6 +1084,9 @@ python3 tests/quality/run.py --decomp ./bin/decomp \
 
 The [historical Ghidra benchmark](docs/GHIDRA_BENCHMARK.md) retains the separate
 freestanding nine-function measurements and their original qualifications.
+The [review follow-up validation](docs/REVIEW_VALIDATION.md) records the current
+compiler correction, instruction and recovery checks, production CLI results,
+frozen continuous comparison, and explicit remaining measurement limits.
 
 For a constrained development environment, `DECOMP_TEST_LOW_DISK=1` removes
 passing test binaries. `DECOMP_TEST_CC` selects the C compiler for V test builds
