@@ -94,6 +94,10 @@ pub fn function_with(img &image.Image, program &discover.Program, graph &discove
 				current = next
 				continue
 			}
+			if next := lift_evex(mut f, current, ins) {
+				current = next
+				continue
+			}
 			if ins.flow in [.call, .indirect_call] {
 				lift_call(mut f, current, img, program, ins, recovered_calls[ins.address] or { ins.target }, false, asserted_targets[ins.address])
 			} else if !lift_instruction(mut f, current, ins) {
@@ -567,6 +571,9 @@ fn lift_instruction(mut f ir.Function, block int, ins &x86.Instruction) bool {
 		return true
 	}
 	if lift_scalar_extra(mut f, block, ins) { return true }
+	if lift_opmask(mut f, block, ins) { return true }
+	if lift_mmx(mut f, block, ins) { return true }
+	if lift_x87(mut f, block, ins) { return true }
 	if ins.rep || ins.repne { return false }
 	// Like the upstream machine model, the IR describes one sequential execution.
 	// LOCK changes atomicity, not these read/modify/write values or flags.

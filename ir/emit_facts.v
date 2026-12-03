@@ -168,6 +168,32 @@ fn normalized_presentation(f &Function, supplied &Presentation) Presentation {
 		names[name] = true
 		shown.params[i].name = name.clone()
 	}
+	for alias in shown.frame_aliases { names[alias.name] = true }
+	mut values := shown.value_names.keys()
+	values.sort()
+	for id in values {
+		if id < 0 || id >= f.insts.len || !f.insts[id].op.has_value() || f.insts[id].op in [
+			.nop,
+			.entry_reg,
+			.get_reg,
+			.undef,
+			.copy_in,
+		] {
+			shown.value_names.delete(id)
+			continue
+		}
+		requested := shown.value_names[id].clone()
+		wanted := identifier(&requested)
+		base := if parameter_name_reserved(&wanted) { 'debug_' + wanted } else { wanted.clone() }
+		mut name := base.clone()
+		mut suffix := 2
+		for (name in names) {
+			name = '${base}_${suffix}'
+			suffix++
+		}
+		names[name] = true
+		shown.value_names[id] = name.clone()
+	}
 	return shown
 }
 
@@ -305,19 +331,25 @@ pub struct PresentedFrameAlias implements IClone {
 pub:
 	name   string
 	offset i64
+	debug  bool
 }
 
 pub fn literal_expression(value &string) string {
 	return '(uint64_t)(uintptr_t)"${escape_string(value)}"'
 }
 
+fn variable_name(id int, presentation &Presentation) string {
+	return presentation.value_names[id] or { 'v${id}' }
+}
+
 fn variable_raw(id int, presentation &Presentation) string {
-	value := 'v${id}'
+	value := variable_name(id, presentation)
 	if hint := presentation.value_types[id] { return hint_to_bits(&hint, &value) }
 	return value
 }
 
 fn assign_variable(id int, value &string, presentation &Presentation) string {
-	if hint := presentation.value_types[id] { return 'v${id} = ${hint_from_bits(&hint, value)}' }
-	return 'v${id} = ${*value}'
+	name := variable_name(id, presentation)
+	if hint := presentation.value_types[id] { return '${name} = ${hint_from_bits(&hint, value)}' }
+	return '${name} = ${*value}'
 }

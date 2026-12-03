@@ -6,7 +6,13 @@ fn checked_add(a u64, b u64) ?u64 {
 	return a + b
 }
 
-fn first_range(file &[]u8, sections &map[string]Span, unit &Unit, ranges Attr) ?u64 {
+struct AddressRange {
+	start u64
+	end   u64
+}
+
+fn address_ranges(file &[]u8, sections &map[string]Span, unit &Unit, ranges Attr) ?[]AddressRange {
+	mut out := []AddressRange{}
 	if unit.version < 5 {
 		span := sections['.debug_ranges']
 		if span.start > span.end || ranges.value >= u64(span.end - span.start) { return none }
@@ -16,14 +22,14 @@ fn first_range(file &[]u8, sections &map[string]Span, unit &Unit, ranges Attr) ?
 		for r.at < r.end {
 			begin := r.unsigned(file, unit.address_size) or { return none }
 			end := r.unsigned(file, unit.address_size) or { return none }
-			if begin == 0 && end == 0 { return none }
+			if begin == 0 && end == 0 { return out }
 			if begin == marker {
 				base = end
 				continue
 			}
 			if end <= begin { continue }
-			checked_add(base, end)?
-			return checked_add(base, begin)
+			out << AddressRange{checked_add(base, begin)?, checked_add(base, end)?}
+			if out.len > 65536 { return none }
 		}
 		return none
 	}
@@ -41,7 +47,7 @@ fn first_range(file &[]u8, sections &map[string]Span, unit &Unit, ranges Attr) ?
 		mut begin := u64(0)
 		mut end := u64(0)
 		match kind {
-			0 { return none }
+			0 { return out }
 			1 {
 				index := r.uleb(file) or { return none }
 				base = indexed_at(file, sections['.debug_addr'], unit.address_base, index, unit.address_size)?
@@ -80,15 +86,47 @@ fn first_range(file &[]u8, sections &map[string]Span, unit &Unit, ranges Attr) ?
 			}
 			else { return none }
 		}
-		if end > begin { return begin }
+		if end > begin { out << AddressRange{begin, end} }
+		if out.len > 65536 { return none }
 	}
 	return none
+}
+
+fn first_range(file &[]u8, sections &map[string]Span, unit &Unit, ranges Attr) ?u64 {
+	items := address_ranges(file, sections, unit, ranges)?
+	if items.len == 0 { return none }
+	return items[0].start
+}
+
+fn scope_ranges(file &[]u8, sections &map[string]Span, unit &Unit, index int) []AddressRange {
+	mut at := index
+	for at >= 0 && at < unit.dies.len {
+		context := unit.context_for(at)
+		if ranges := unit.attr(at, 0x55) {
+			return address_ranges(file, sections, &context, ranges) or { []AddressRange{} }
+		}
+		if low := unit.attr(at, 0x11) {
+			if high := unit.attr(at, 0x12) {
+				start := attr_address(file, sections, &context, low) or { return []AddressRange{} }
+				end := if high.kind in [.address, .address_index] {
+					attr_address(file, sections, &context, high) or { return []AddressRange{} }
+				} else {
+					checked_add(start, high.value) or { return []AddressRange{} }
+				}
+				if end <= start { return []AddressRange{} }
+				return [AddressRange{start, end}]
+			}
+		}
+		at = unit.dies[at].parent
+	}
+	return [AddressRange{}]
 }
 
 fn entry_address(file &[]u8, sections &map[string]Span, unit &Unit, index int) ?u64 {
 	if low := unit.attr(index, 0x11) { return attr_address(file, sections, unit, low) }
 	ranges := unit.attr(index, 0x55)?
-	return first_range(file, sections, unit, ranges)
+	context := unit.context_for(index)
+	return first_range(file, sections, &context, ranges)
 }
 
 fn fixed_address(file &[]u8, sections &map[string]Span, unit &Unit, index int) ?u64 {
@@ -99,10 +137,11 @@ fn fixed_address(file &[]u8, sections &map[string]Span, unit &Unit, index int) ?
 	if op == 3 && r.end - r.at == unit.address_size {
 		return r.unsigned(file, unit.address_size) or { return none }
 	}
-	if op == 0xa1 {
+	if op == 0xa1 || op == 0xfb {
 		address_index := r.uleb(file) or { return none }
 		if r.at != r.end { return none }
-		return indexed_at(file, sections['.debug_addr'], unit.address_base, address_index, unit.address_size)
+		context := unit.context_for(index)
+		return indexed_at(file, sections['.debug_addr'], context.address_base, address_index, context.address_size)
 	}
 	return none
 }

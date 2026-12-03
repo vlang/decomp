@@ -3,6 +3,7 @@
 module project
 
 import crypto.sha256
+import ir
 import os
 import strconv
 import time
@@ -280,7 +281,7 @@ pub fn parse_analysis_record(text &string) !AnalysisRecord {
 		abi:                 abi
 		params:              params
 		result:              result
-		clobbers:            analysis_strings(&doc, 0, 'clobbers', 236)!
+		clobbers:            analysis_strings(&doc, 0, 'clobbers', ir.register_count)!
 		has_clobbers:        doc.member(0, 'clobbers') != none
 		variadic:            variadic
 		by:                  by

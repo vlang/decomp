@@ -200,9 +200,12 @@ def acceptance_gates(args, report):
         gates.append({'name': name, 'passed': bool(passed), 'reason': reason})
     if args.require_decomp or args.require_comparison:
         tools = ['decomp', 'ghidra'] if args.require_comparison else ['decomp']
+        expected = {(case['id'], tool) for case in report['corpus']['cases'] for tool in tools}
+        observed = {(row['case_id'], row['tool']) for row in report['results']}
         bad = [f"{row['case_id']}/{row['tool']}" for row in report['results'] if row['tool'] in tools and
                (row['status'] != 'ok' or not row['metrics']['discovery']['discovery_complete'] or
                 any(run['status'] != 'ok' or not run.get('discovery_complete', True) for run in row.get('runs', [])))]
+        bad += [f'{case}/{tool} (missing)' for case, tool in sorted(expected - observed)]
         add('required tool workflows', bool(report['results']) and not bad, ', '.join(bad) or 'all required tool discovery/export workflows completed')
     if args.require_full_matrix:
         omissions = len(report['corpus'].get('skipped', [])) + len(report['corpus'].get('failures', []))
@@ -230,6 +233,8 @@ def acceptance_gates(args, report):
 def parser():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--decomp', default=str(ROOT / 'bin' / 'decomp'))
+    p.add_argument('--tool', action='append', choices=('decomp', 'ghidra'),
+                   help='tool to measure; repeatable; defaults to both (including unavailable-tool rows)')
     p.add_argument('--ghidra', default=os.environ.get('GHIDRA_HEADLESS') or
                    (str(Path(os.environ['GHIDRA_HOME']) / 'support' / 'analyzeHeadless') if os.environ.get('GHIDRA_HOME') else None))
     p.add_argument('--profile', choices=('quick', 'full'), default='quick')
@@ -267,6 +272,11 @@ def main(argv=None):
         p.error('seed must be an unsigned 64-bit integer')
     if args.fail_on_regression and not args.baseline:
         p.error('--fail-on-regression requires --baseline')
+    selected_tools = list(dict.fromkeys(args.tool or ['decomp', 'ghidra']))
+    if args.require_comparison and set(selected_tools) != {'decomp', 'ghidra'}:
+        p.error('--require-comparison requires both tools')
+    if args.require_decomp and 'decomp' not in selected_tools:
+        p.error('--require-decomp requires --tool decomp')
     args.out = args.out.resolve()
     if args.out.exists() and (not args.out.is_dir() or any(args.out.iterdir())):
         p.error('--out must be a new or empty directory; raw evidence is never overwritten')
@@ -300,13 +310,13 @@ def main(argv=None):
         reviews = json.loads(args.reviews.read_text())['reviews'] if args.reviews else []
         report = {'schema_version': SCHEMA_VERSION, 'created_at': datetime.now(timezone.utc).isoformat(),
                   'environment': environment(paths), 'corpus': corpus_report, 'results': [], 'gates': [],
-                  'measurement_contract': {'version': 1, 'samples': args.samples, 'seed': args.seed,
+                  'measurement_contract': {'version': 2, 'samples': args.samples, 'seed': args.seed,
                                            'max_functions': args.max_functions, 'timeout': args.timeout,
                                            'function_timeout': args.function_timeout,
                                            'behavior_optimizations': ['O0', 'O2'], 'measure_edits': args.measure_edits}}
         write_json(args.out / 'report.json', report)
         for case in corpus_report['cases']:
-            for tool in ('decomp', 'ghidra'):
+            for tool in selected_tools:
                 runs = []
                 for number in range(1, args.repeats + 1):
                     directory = args.out / 'results' / case['id'] / tool / f'run-{number}'

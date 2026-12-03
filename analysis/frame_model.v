@@ -5,44 +5,47 @@ module analysis
 
 import ir
 
+const register_set_words = (ir.register_count + 63) / 64
+
 // RegisterSet is copyable; analysis facts never own aliases into a function.
 pub struct RegisterSet {
 pub mut:
-	words [4]u64
+	words [register_set_words]u64
 }
 
 pub fn (mut set RegisterSet) insert(reg int) {
-	if reg >= 0 && reg < 256 { set.words[reg / 64] |= u64(1) << (reg % 64) }
+	if reg >= 0 && reg < ir.register_count { set.words[reg / 64] |= u64(1) << (reg % 64) }
 }
 
 pub fn (mut set RegisterSet) remove(reg int) {
-	if reg >= 0 && reg < 256 { set.words[reg / 64] &= ~(u64(1) << (reg % 64)) }
+	if reg >= 0 && reg < ir.register_count { set.words[reg / 64] &= ~(u64(1) << (reg % 64)) }
 }
 
 pub fn (set RegisterSet) contains(reg int) bool {
-	return reg >= 0 && reg < 256 && set.words[reg / 64] & (u64(1) << (reg % 64)) != 0
+	return reg >= 0 && reg < ir.register_count && set.words[reg / 64] & (u64(1) << (reg % 64)) != 0
 }
 
 pub fn (set RegisterSet) union(other RegisterSet) RegisterSet {
 	mut result := set
-	for i in 0 .. 4 { result.words[i] |= other.words[i] }
+	for i in 0 .. register_set_words { result.words[i] |= other.words[i] }
 	return result
 }
 
 pub fn (set RegisterSet) intersection(other RegisterSet) RegisterSet {
 	mut result := set
-	for i in 0 .. 4 { result.words[i] &= other.words[i] }
+	for i in 0 .. register_set_words { result.words[i] &= other.words[i] }
 	return result
 }
 
 pub fn (set RegisterSet) difference(other RegisterSet) RegisterSet {
 	mut result := set
-	for i in 0 .. 4 { result.words[i] &= ~other.words[i] }
+	for i in 0 .. register_set_words { result.words[i] &= ~other.words[i] }
 	return result
 }
 
 pub fn (set RegisterSet) empty() bool {
-	return set.words[0] | set.words[1] | set.words[2] | set.words[3] == 0
+	for word in set.words { if word != 0 { return false } }
+	return true
 }
 
 pub fn (set RegisterSet) registers() []int {

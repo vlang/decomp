@@ -3,6 +3,13 @@
 // Explicit named opaque operations, with exact portable models where available.
 module ir
 
+// An available concrete model is not a claim that arbitrary operands are valid.
+// The ARM atomic model is evaluated with memory by both reference interpreters.
+pub fn intrinsic_has_model(name &string) bool {
+	return x87_intrinsic(name) || *name in ['pdep', 'pext', 'crc32_8', 'crc32_16', 'crc32_32',
+		'crc32_64', 'pshufb', 'pclmulqdq', 'arm64_atomic_rmw']
+}
+
 fn intrinsic_name_hash(name &string) u64 {
 	mut hash := u64(0xcbf29ce484222325)
 	for index in 0 .. name.len { hash = (hash ^ u64((*name)[index])) * u64(0x100000001b3) }
@@ -29,6 +36,7 @@ fn same_intrinsic(f &Function, a &IntrinsicSite, b &IntrinsicSite) bool {
 // eval_intrinsic evaluates the pure bit operations whose semantics fit a small
 // portable model. Other named operations remain opaque unless an oracle is used.
 pub fn eval_intrinsic(name &string, args &[]u64) ?[]u64 {
+	if x87_intrinsic(name) { return eval_x87(name, args) }
 	if *name in ['pdep', 'pext'] && args.len == 2 {
 		mut mask := args[1]
 		mut result := u64(0)
@@ -95,6 +103,9 @@ pub fn intrinsic_values(site &IntrinsicSite, args &[]u64, address u64, options E
 			return error('intrinsic model result count differs')
 		}
 		return exact
+	}
+	if x87_intrinsic(&site.name) {
+		return error('intrinsic ${site.name} has malformed operands or an unsupported x87 control mode')
 	}
 	if !options.model_effects { return error('intrinsic ${site.name} needs an execution model') }
 	mut hash := oracle_combine(options.seed, intrinsic_name_hash(&site.name))

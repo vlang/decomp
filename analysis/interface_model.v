@@ -122,7 +122,7 @@ pub mut:
 	read_widths u32
 	// Explicit analyst storage can use registers outside the ABI parameter list.
 	// Zero retains the inferred ABI-slot width; other values are asserted widths.
-	storage_widths [236]u8
+	storage_widths [ir.register_count]u8
 	asserted       bool
 	params         ParamShape
 	result         ResultShape

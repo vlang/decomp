@@ -11,7 +11,7 @@ pub enum Abi {
 	windows_arm64
 }
 
-pub const register_count = 236
+pub const register_count = 444
 
 pub enum Form {
 	registers
@@ -391,6 +391,10 @@ pub fn (f &Function) live_instructions() int {
 }
 
 pub fn register_name(reg int) string {
+	if reg >= 236 && reg < 300 { return 'zmm${(reg - 236) / 4}_${4 + (reg - 236) % 4}' }
+	if reg >= 300 && reg < 428 { return 'zmm${16 + (reg - 300) / 8}_${(reg - 300) % 8}' }
+	if reg >= 428 && reg < 436 { return 'k${reg - 428}' }
+	if reg >= 436 && reg < 444 { return 'x87_r${reg - 436}_hi' }
 	if reg >= 134 && reg < 165 { return 'x${reg - 134}' }
 	if reg >= 170 && reg < 234 {
 		return 'v${(reg - 170) / 2}_${if reg % 2 == 0 { 'lo64' } else { 'hi64' }}'
@@ -447,12 +451,13 @@ pub fn register_name(reg int) string {
 }
 
 pub fn register_bits(reg int) int {
+	if reg >= 436 && reg < 444 { return 16 }
 	if reg >= 166 && reg <= 169 { return 1 }
 	if reg in [234, 235] { return 32 }
 	if reg >= 16 && reg <= 22 { return 1 }
 	if reg >= 23 && reg < 55 { return 128 }
 	if reg == 55 { return 32 }
-	if reg >= 58 && reg < 66 { return 80 }
+	if reg >= 58 && reg < 66 { return 64 }
 	if reg >= 66 && reg < 69 { return 16 }
 	if reg == 69 { return 512 }
 	return 64
@@ -494,6 +499,9 @@ pub fn caller_saved_registers(abi Abi) []int {
 	out << 67
 	out << 68
 	out << 69
+	// AVX-512 upper limbs, high vector registers, opmasks and x87 high words
+	// are caller-saved under the supported x86-64 ABIs.
+	for reg in 236 .. register_count { out << reg }
 	return out
 }
 

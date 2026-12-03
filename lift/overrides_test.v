@@ -5,9 +5,9 @@ import discover
 import image
 import ir
 
-fn override_image(arm bool, data []u8) image.Image {
+fn override_image(arm bool, data &[]u8) image.Image {
 	size := u64(data.len)
-	return image.Image{ data: data, arch: if arm { .aarch64 } else { .x86_64 }, format: .elf, abi: .sysv, entry: 0x1000, mappings: [image.Mapping{ va: 0x1000, size: size, file_size: size, readable: true, executable: true }] }
+	return image.Image{ data: data.clone(), arch: if arm { .aarch64 } else { .x86_64 }, format: .elf, abi: .sysv, entry: 0x1000, mappings: [image.Mapping{ va: 0x1000, size: size, file_size: size, readable: true, executable: true }] }
 }
 
 fn override_words(words []u32) []u8 {
@@ -21,7 +21,7 @@ fn override_words(words []u32) []u8 {
 fn test_asserted_function_convention_and_custom_result_are_lifted_on_both_isas() {
 	for arm in [false, true] {
 		data := if arm { override_words([u32(0xd65f03c0)]) } else { [u8(0xc3)] }
-		img := override_image(arm, data)
+		img := override_image(arm, &data)
 		p := discover.discover(&img, &discover.Options{ gap_scan: false, pointer_scan: false })!
 		abi := if arm { ir.Abi.windows_arm64 } else { ir.Abi.win64 }
 		reg := if arm { 145 } else { 10 }
@@ -47,7 +47,7 @@ fn test_function_convention_does_not_reclassify_unknown_outgoing_calls() {
 		} else {
 			[u8(0xff), 0xd0, 0xc3]
 		}
-		img := override_image(arm, data)
+		img := override_image(arm, &data)
 		p := discover.discover(&img, &discover.Options{ gap_scan: false, pointer_scan: false })!
 		own := if arm { ir.Abi.windows_arm64 } else { ir.Abi.win64 }
 		called := if arm { ir.Abi.aapcs64 } else { ir.Abi.sysv }
@@ -76,7 +76,7 @@ fn test_asserted_indirect_jumps_keep_runtime_dispatch_and_require_complete_targe
 				[u8(0xff), 0xe0, 0x90, 0x90, 0xb8, 17, 0, 0, 0, 0xc3, 0x90, 0x90, 0xb8, 34, 0,
 					0, 0, 0xc3]
 			}
-			img := override_image(arm, data)
+			img := override_image(arm, &data)
 			p := discover.discover(&img, &discover.Options{
 				gap_scan:     false
 				pointer_scan: false
@@ -126,7 +126,7 @@ fn test_asserted_indirect_call_resolution_and_return_behavior_retain_provenance(
 			} else {
 				[u8(0xff), 0xd0, 0xc3, 0x90, 0x90, 0x90, 0x90, 0x90, 0xc3]
 			}
-			img := override_image(arm, data)
+			img := override_image(arm, &data)
 			p := discover.discover(&img, &discover.Options{
 				gap_scan:     false
 				pointer_scan: false

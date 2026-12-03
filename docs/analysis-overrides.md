@@ -34,6 +34,10 @@ An edit validates the complete resulting set of assumptions, discovers the
 program, prepares all functions, and checks their decompilation before publishing
 the log. Newly failing functions reject the edit; unchanged pre-existing failures
 elsewhere do not block a repair. Failed edits and dry runs do not write the log.
+If the old saved log no longer binds, a repair compares against its still-applicable
+original assumptions. Only assumptions explicitly replaced or retracted by the edit
+can be excluded; old assumptions that still bind are restored for this comparison.
+New or changed assumptions are never used to excuse their own analysis failures.
 The proposed revision returned by a dry run is **not** the current saved revision.
 Writers share the project edit lock, and the log is replaced atomically.
 
@@ -138,6 +142,9 @@ a structured switch; an override does not invent an index expression.
 `signature` describes a function entry or import; `call_signature` describes one
 recovered call instruction. Site signatures take precedence over function
 signatures, which take precedence over inferred or catalogued interfaces.
+An explicit analysis signature also takes precedence over debug metadata for
+parameter names, types, storage, and the selected return value. The original debug
+signature remains visible as metadata in the decompilation comment.
 Import-slot signatures propagate through inspected PLT stubs and import thunks
 that preserve their declared inputs and effects. Wrappers that transform arguments
 retain a derived interface while their outgoing call uses the slot signature.

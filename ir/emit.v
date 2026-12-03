@@ -18,6 +18,7 @@ pub mut:
 	result_regs     []int
 	result_likely   bool
 	value_types     map[int]TypeHint
+	value_names     map[int]string
 	structures      []PresentedStruct
 	stack_inputs    map[int]int
 	calls           map[int]PresentedCall
@@ -29,6 +30,8 @@ pub mut:
 	enums           []PresentedEnum
 	enum_inputs     map[int]int
 	vcalls          map[int]PresentedVcall
+mut:
+	used_call_values map[int]bool
 }
 
 // emit prints C-like pseudocode. Labels retain every CFG edge that has not been
@@ -50,6 +53,7 @@ pub fn emit_ast(ast &AstProgram, supplied &Presentation) string {
 	f := &ast.function
 	mut presentation := normalized_presentation(f, supplied)
 	withdrawn := protect_likely(f, mut presentation)
+	presentation.used_call_values = used_call_values(f)
 	mut out := strings.new_builder(f.insts.len * 32 + 256)
 	if withdrawn.hidden.len > 0 {
 		out.writeln('/* Withdrew ${withdrawn.calls.len} likely call lists${if withdrawn.result {
@@ -117,7 +121,7 @@ pub fn emit_ast(ast &AstProgram, supplied &Presentation) string {
 			} else {
 				c_type(inst.bits)
 			}
-			out.writeln('    ${typ} v${id};')
+			out.writeln('    ${typ} ${variable_name(id, &presentation)};')
 		}
 	}
 	for reg, used in registers {
@@ -150,7 +154,8 @@ pub fn emit_ast(ast &AstProgram, supplied &Presentation) string {
 		} else {
 			''
 		}
-		out.writeln('    uint8_t *const ${alias.name} = (uint8_t *)(uintptr_t)(entry_${register_name(stack_register(f.abi))}${delta}); /* asserted frame name */')
+		origin := if alias.debug { 'debug local' } else { 'asserted frame name' }
+		out.writeln('    uint8_t *const ${alias.name} = (uint8_t *)(uintptr_t)(entry_${register_name(stack_register(f.abi))}${delta}); /* ${origin} */')
 	}
 	if registers.any(it) || f.live_instructions() > 0 { out.writeln('') }
 	tree := &ast.regions
@@ -186,6 +191,34 @@ fn referenced_call_registers(f &Function) []bool {
 	return observed
 }
 
+// A void source call still carries a conservative machine-result value in IR.
+// Do not invent an external result helper when no instruction or machine-state
+// observation consumes that value. Retain every real use, including snapshots.
+fn used_call_values(f &Function) map[int]bool {
+	mut used := map[int]bool{}
+	for id, inst in f.insts {
+		if inst.op == .nop { continue }
+		for value in f.value_operands(id) {
+			if value >= 0 && value < f.insts.len && f.insts[value].op == .call {
+				used[value] = true
+			}
+		}
+	}
+	for block in f.blocks {
+		mut values := [block.term.cond, block.term.value]
+		if block.term.kind in [.ret, .tail_call] { values << block.register_out }
+		if block.term.kind == .tail_call && block.term.site >= 0 && block.term.site < f.calls.len {
+			values << f.calls[block.term.site].args
+		}
+		for value in values {
+			if value >= 0 && value < f.insts.len && f.insts[value].op == .call {
+				used[value] = true
+			}
+		}
+	}
+	return used
+}
+
 fn emit_source_address(mut out strings.Builder, address u64, enabled bool, indent string) {
 	if enabled && address != 0 { out.writeln('${indent}// 0x${address:x}') }
 }
@@ -195,6 +228,14 @@ fn call_target_text(f &Function, key int, site &CallSite, target int, inline_val
 		return named.text.clone()
 	}
 	if site.indirect >= 0 || (site.target == 0 && target >= 0) {
+		if shown := presentation.calls[key] {
+			if !shown.open && !shown.likely {
+				mut types := []string{}
+				for arg in shown.args { types << arg.typ.declaration() }
+				if types.len == 0 { types << 'void' }
+				return '((${shown.result.declaration()} (*)(${types.join(', ')}))(uintptr_t)(${expression(f, target, inline_value, 0, presentation)}))'
+			}
+		}
 		return '((uint64_t (*)())(uintptr_t)(${expression(f, target, inline_value, 0, presentation)}))'
 	}
 	if site.name.len > 0 { return identifier(&site.name) }
@@ -272,9 +313,9 @@ fn emit_body(mut out strings.Builder, f &Function, bid int, inline_value &[]bool
 					out.writeln('${indent}uint64_t call_result_${id} = ${hint_to_bits(&shown.result, &call_text)};${mark}')
 				}
 				if result_reg == site.effective_result_register(f.abi) && shown.result.kind != .void_ {
-					out.writeln('${indent}v${id} = call_result_${id};')
-				} else {
-					out.writeln('${indent}v${id} = __call_result("${register_name(site.effective_result_register(f.abi))}");')
+					out.writeln('${indent}${variable_name(id, presentation)} = call_result_${id};')
+				} else if shown.result.kind != .void_ || id in presentation.used_call_values {
+					out.writeln('${indent}${variable_name(id, presentation)} = __call_result("${register_name(site.effective_result_register(f.abi))}");')
 				}
 				writes := site.written_registers(f.abi)
 				for reg in writes {
@@ -525,14 +566,35 @@ fn instruction_expr(f &Function, id int, inline_value &[]bool, depth int, presen
 		.parity { text = '__parity8(${a})' }
 		.intrinsic {
 			site := &f.intrinsics[int(inst.imm)]
+			// Exact pure tuples are recomputed at each projection, so emitted
+			// tokens never alias mutable static storage or require allocation.
+			if x87_intrinsic(&site.name) { return '0' }
 			mut args := []string{}
 			for value in site.args {
 				args << expression(f, value, inline_value, depth + 1, presentation)
 			}
+			if site.name == 'arm64_atomic_rmw' && !site.pure && args.len == 6 && site.result_bits.len == 1 {
+				return 'fd_arm64_atomic_rmw(${args.join(', ')})'
+			}
 			extra := if args.len > 0 { ', ' + args.join(', ') } else { '' }
 			return '__intrinsic("${escape_string(&site.name)}", ${int(site.pure)}, ${site.result_bits.len}, ${site.args.len}${extra})'
 		}
-		.intrinsic_result { text = '__intrinsic_result(${a}, ${inst.imm}, ${inst.bits})' }
+		.intrinsic_result {
+			site := &f.intrinsics[int(f.insts[inst.a].imm)]
+			if x87_intrinsic(&site.name) {
+				mut args := []string{}
+				for value in site.args {
+					arg := expression(f, value, inline_value, depth + 1, presentation)
+					args << '(uint64_t)(${arg})'
+				}
+				extra := if args.len > 0 { ', ' + args.join(', ') } else { '' }
+				text = 'fd_x87_value("${escape_string(&site.name)}", ${inst.imm}, ${site.args.len}${extra})'
+			} else if site.name == 'arm64_atomic_rmw' && !site.pure && site.args.len == 6 && site.result_bits == [inst.bits] && inst.imm == 0 {
+				text = a.clone()
+			} else {
+				text = '__intrinsic_result(${a}, ${inst.imm}, ${inst.bits})'
+			}
+		}
 		.bswap, .ctz, .clz, .popcount { text = '__${inst.op}(${a}, ${a_bits})' }
 		else { text = '__${inst.op}(${a}, ${b}, ${inst.bits})' }
 	}
@@ -606,6 +668,13 @@ pub fn format_ir(f &Function) string {
 			if inst.op == .constant { operands << '0x${inst.imm:x}' }
 			if inst.op in [.get_reg, .set_reg] { operands << register_name(inst.reg) }
 			if inst.op in [.call, .unknown] { operands << 'site=${inst.imm}' }
+			if inst.op == .intrinsic && inst.imm < u64(f.intrinsics.len) {
+				site := &f.intrinsics[int(inst.imm)]
+				model := if intrinsic_has_model(&site.name) { 'portable' } else { 'external' }
+				operands << 'name=${site.name}'
+				operands << 'model=${model}'
+				for arg in site.args { operands << 'v${arg}' }
+			}
 			out.writeln('    v${id}:i${inst.bits} = ${inst.op} ${operands.join(', ')}  // 0x${inst.address:x}')
 		}
 		term := block.term

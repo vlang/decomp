@@ -5,6 +5,31 @@ import discover
 import image
 import os
 
+fn test_real_reporter_call_wins_over_a_synthetic_fallthrough_at_the_same_address() {
+	img := image.Image{}
+	for tail_first in [false, true] {
+		actual := discover.Call{ caller: 0x1000, address: 0x1004, target: 0x2000 }
+		tail := discover.Call{ caller: 0x1000, address: 0x1004, target: 0x1008, tail: true }
+		calls := if tail_first {
+			[tail.clone(), actual.clone()]
+		} else {
+			[actual.clone(), tail.clone()]
+		}
+		program := discover.Program{
+			functions: [
+				discover.Function{ address: 0x1000, calls: calls },
+				discover.Function{ address: 0x1008 },
+				discover.Function{ address: 0x2000 },
+			]
+		}
+		index := source_call_index(&img, &program)
+		callee := index.callees[u64(0x1004)] or { panic('missing reporter call') }
+		assert callee == SourceCallee{.function, 2}
+		assert index.counts[source_callee_key(callee)] == 1
+		assert source_callee_key(SourceCallee{.function, 1}) !in index.counts
+	}
+}
+
 fn test_source_path_grammar() {
 	p := 'scene/gui/control.cpp'
 	parsed_p := source_path(&p)?
@@ -267,8 +292,12 @@ fn source_choice_symbol(names &StringNames, program &discover.Program, symbol st
 }
 
 fn source_check_real_cpp_reporter_calls(shared_executable_segment bool) {
+	cxx := os.find_abs_path_of_executable('c++') or { return }
+	source_check_real_cpp_reporter_calls_with_compiler(cxx, shared_executable_segment)
+}
+
+fn source_check_real_cpp_reporter_calls_with_compiler(cxx string, shared_executable_segment bool) {
 	$if linux {
-		cxx := os.find_abs_path_of_executable('c++') or { return }
 		dir := os.join_path(os.vtmp_dir(), 'decomp_reporters_${os.getpid()}')
 		os.mkdir_all(dir) or { panic(err) }
 		defer { os.rmdir_all(dir) or {} }
@@ -351,6 +380,14 @@ fn test_real_cpp_reporter_calls_roles_names_and_source_lines() {
 
 fn test_real_cpp_reporters_in_readonly_sections_of_executable_segments() {
 	source_check_real_cpp_reporter_calls(true)
+}
+
+fn test_arm64_cpp_reporters_with_and_without_symbols_on_every_host() {
+	$if linux {
+		cxx := os.find_abs_path_of_executable('aarch64-linux-gnu-g++') or { return }
+		source_check_real_cpp_reporter_calls_with_compiler(cxx.clone(), false)
+		source_check_real_cpp_reporter_calls_with_compiler(cxx, true)
+	}
 }
 
 fn test_win64_reporter_stack_arguments_shared_call_and_utf16() {

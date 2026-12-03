@@ -12,8 +12,9 @@ timings are not results from this suite. Adding this harness establishes a
 measurement process; it does not establish current-main correctness or Ghidra
 quality parity without running and reviewing the resulting evidence.
 
-[Implementation validation](QUALITY_VALIDATION.md) records the local harness
-checks, limited live Ghidra measurements, and the current-main compiler blocker.
+[Implementation validation](QUALITY_VALIDATION.md) preserves the original local
+harness checks and compiler failure. The [continuous canary](../tests/quality/canary/README.md)
+records the subsequent executable comparison and its acceptance policy.
 
 ## Run the benchmark
 
@@ -40,6 +41,40 @@ The quick profile requests native C and C++ inputs from GCC and Clang, at `-O0`
 and `-O2`, with debug information and with symbols stripped. It also adds four
 authored ELF flow fixtures covering both supported architectures. When Ghidra
 is not configured, its results remain explicit skipped rows.
+
+Use `--tool decomp` for an explicitly Decomp-only run, or repeat `--tool` to
+select tools. The default still records both tools, including unavailable-tool
+rows. A required comparison cannot omit a tool.
+
+### Continuous correctness canary
+
+The frozen [canary manifest](../tests/quality/canary/corpus.json) contains GCC
+`O2` x86-64 and ARM64 inputs, their original source hashes, independent symbol
+references, and four authored flow fixtures. Both Linux host jobs execute the emitted C against separately
+compiled source on these same binary bytes. The dedicated comparison job also
+runs pinned Ghidra on every push and pull request.
+
+```sh
+python3 tests/quality/run.py \
+  --decomp ./bin/decomp --tool decomp \
+  --manifest tests/quality/canary/corpus.json \
+  --repeats 2 --samples 256 \
+  --require-decomp --require-complete-behavior --fail-on-behavior-failure \
+  --baseline tests/quality/canary/decomp-baseline.json --fail-on-regression \
+  --out build/quality-canary
+```
+
+For the two-tool gate, omit `--tool decomp`, provide `--ghidra`, replace
+`--require-decomp` with `--require-comparison`, and use
+`tests/quality/canary/comparison-baseline.json`. A missing result, unexecuted
+planned sample, behavior failure, changed input/reference, nonrepeatable quality
+result, or measured regression fails acceptance. Timing remains descriptive.
+
+The broader quick/full corpus remains an exploratory measurement. Manual
+workflow dispatch runs it after the strict canary and retains its skips and
+unknown effects. Its permissive recording policy does not weaken the continuous
+canary. Updating frozen inputs or baselines requires an explicit reviewed change;
+CI never regenerates its own expectations.
 
 ### A two-tool comparison
 
@@ -78,8 +113,9 @@ python3 tests/quality/run.py \
 
 The full matrix requires more than the host compiler to complete. The builder
 looks for GCC/G++, Clang/Clang++, LLD (`ld.lld` and `ld64.lld`), native or cross
-GCC toolchains, and suitable strip tools. `llvm-strip` is preferred; supported
-target-specific or native strip tools are used where available. Clang builds
+GCC toolchains, and suitable strip tools. ELF inputs prefer target-specific or
+native GNU strip, with `llvm-strip` as a fallback; PE and Mach-O prefer
+`llvm-strip`. Clang builds
 use explicit target triples. Cross-target freestanding fixtures need no target
 standard library; hosted runtime fixtures need their normal native libraries.
 An installed compiler that fails to build a requested input is a **build
@@ -217,7 +253,12 @@ is false.
 Adapters retain instruction addresses, encodings, operand metadata, and exact
 bytes/text. Form frequency is **static frequency within exported functions**,
 not execution frequency from profiling. Decomp's lifted IR and diagnostics help
-identify unknown instruction sites. Ghidra's p-code export distinguishes
+identify unknown instruction sites. Named intrinsics include their name and
+whether a portable model exists in the lifted IR export. Operations requiring
+an external model remain in Decomp's opaque-site counts; older exports without
+this evidence are marked as unclassified intrinsics. A portable model label
+does not establish independent validation or make unsupported operands valid.
+Ghidra's p-code export distinguishes
 unimplemented instructions from opaque `CALLOTHER` operations. Failure to obtain
 semantic classification is recorded as unclassified, not supported.
 
@@ -457,6 +498,11 @@ Each case/tool pair must also have matching binary and reference hashes. Changed
 inputs, changed reference evidence, added/removed populations, and unavailable
 measurements are distinguished from measured quality changes. Keep compiler,
 tool, and harness identity from the report when interpreting a comparison.
+
+The version-2 measurement contract also compares function identities: newly
+missing entries, lost or newly marked outputs, worse body boundaries, lost type
+matches, and new missing/extra CFG edges fail even if another function improves
+by the same amount. Aggregate scores cannot offset those regressions.
 
 Baseline gates compare quality evidence; they do not enforce noisy timing
 thresholds across different hosts. Review cold/warm latency and memory together

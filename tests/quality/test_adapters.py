@@ -14,6 +14,7 @@ import adapters
 FAKE_RESIDENT = r'''
 import json, pathlib, sys, time
 mode = MODE
+if mode == "memory_diagnostic": print("double string.free detected", file=sys.stderr, flush=True)
 token = 0
 note = None
 functions = [dict(address="0x1000", name="first", size=2),
@@ -37,6 +38,11 @@ for line in sys.stdin:
         text = "uint64_t f(uint64_t x) { return x; }\n"
         if note: text = "// " + note + "\n" + text
         if op == "ir": text = "    v3:i0 = unknown site=0  // " + entry + "\n"
+        if op == "ir" and mode == "named_intrinsics":
+            text = ("v1:i64 = intrinsic name=arm64_pacia, model=external, v0 // " + entry + "\n"
+                    "v2:i64 = intrinsic name=pdep, model=portable, v0 // " + entry + "\n")
+        if op == "ir" and mode == "legacy_intrinsic":
+            text = "v1:i64 = intrinsic // " + entry + "\n"
         result = dict(address=entry, text=text, truncated=False, next_offset=None,
                       unknown_effects=1, diagnostics=[], signature={"text":"uint64_t f(uint64_t x)"},
                       project={"comment":note})
@@ -138,6 +144,14 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(len(result["discovery"]["functions"]), 1)
         self.assertEqual(result["returncode"], 7)
 
+    def test_zero_exit_memory_diagnostic_cannot_pass_quality_gate(self):
+        result = self.run_tool("memory_diagnostic", max_functions=1)
+        self.assertEqual(result["returncode"], 0)
+        self.assertEqual(result["status"], "failed")
+        self.assertTrue(result["discovery"]["complete"])
+        self.assertIn("memory diagnostic", result["reason"])
+        self.assertEqual(result["runtime_diagnostics"], ["double string.free detected"])
+
     def test_utf8_pages_use_byte_offsets_and_export_complete_text(self):
         result = self.run_tool("utf8", max_functions=1)
         self.assertEqual(result["functions"]["0x1000"]["text"], "μ tail")
@@ -201,6 +215,13 @@ class AdapterTests(unittest.TestCase):
         self.assertTrue(result["text_changed"])
         self.assertGreaterEqual(result["edit_to_output_seconds"], result["mutation_seconds"])
 
+    def test_edit_memory_diagnostic_is_not_success(self):
+        result = adapters.run_decomp_edit(self.tool("memory_diagnostic"), self.binary,
+                                         self.root / "edit", address="0x1000")
+        self.assertEqual(result["returncode"], 0)
+        self.assertEqual(result["status"], "failed")
+        self.assertIn("memory diagnostic", result["reason"])
+
     def test_invalid_addresses_and_limits_rejected(self):
         for value in (True, None, -1, 1.5, 1 << 64, "nonsense"):
             with self.subTest(value=value), self.assertRaises(adapters.AdapterError):
@@ -218,6 +239,19 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(summary["unknown_instructions"], 1)
         self.assertEqual(summary["opaque_instructions"], 1)
         self.assertEqual(summary["semantics_unmeasured"], 1)
+
+    def test_decomp_external_models_are_counted_separately_from_supported_intrinsics(self):
+        result = self.run_tool("named_intrinsics", max_functions=1)
+        function = result["functions"]["0x1000"]
+        self.assertEqual(function["instructions"][0]["opaque_operations"], ["arm64_pacia"])
+        self.assertEqual(function["instruction_summary"]["opaque_instructions"], 1)
+        self.assertEqual(function["instruction_summary"]["unknown_instructions"], 0)
+
+    def test_legacy_unclassified_intrinsic_is_not_assumed_concrete(self):
+        result = self.run_tool("legacy_intrinsic", max_functions=1)
+        function = result["functions"]["0x1000"]
+        self.assertEqual(function["instructions"][0]["opaque_operations"], ["unclassified_intrinsic"])
+        self.assertEqual(function["instruction_summary"]["opaque_instructions"], 1)
 
     def ghidra_tool(self, *, complete=True, finish=True, duplicate=False):
         path = self.root / "fake-analyzeHeadless"

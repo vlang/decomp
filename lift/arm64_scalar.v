@@ -24,6 +24,8 @@ fn lift_arm64_instruction(mut f ir.Function, block int, ins &x86.Instruction) bo
 	name := &ins.mnemonic
 	address := ins.address
 	if *name in ['nop', 'bti'] { return true }
+	if lift_arm64_pauth(mut f, block, ins) { return true }
+	if lift_arm64_atomics(mut f, block, ins) { return true }
 	if *name in ['dmb', 'dsb', 'isb', 'yield'] {
 		mut args := []int{}
 		for op in ins.operands {

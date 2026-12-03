@@ -3,6 +3,9 @@
 The normal build enables V's ownership checker with `-ownership`. This is part of
 the implementation contract, not an optional lint. The tested compiler source
 revision is [`bcc7f9b287e07a8f2dbaaeed4b01c659445840a4`](https://github.com/vlang/v/commit/bcc7f9b287e07a8f2dbaaeed4b01c659445840a4).
+Use the reviewed [bootstrap and map allocation correction](COMPILER_BUILD.md)
+for reproducible large ownership builds. That correction changes the compiler's
+metadata allocation, not the ownership contract or diagnostics.
 Use a compiler with the aggregate ownership, borrowing, and default `IClone`
 support documented in [V's ownership guide](https://github.com/vlang/v/blob/master/doc/ownership.md).
 

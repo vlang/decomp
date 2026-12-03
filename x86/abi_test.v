@@ -53,3 +53,18 @@ fn test_abi_shadow_space_red_zone_and_argument_order() {
 	assert Abi.sysv.call_reads().len == 15
 	assert Abi.win64.return_reads().len == 21
 }
+
+fn test_possible_x87_call_results_include_both_physical_register_fragments() {
+	for abi in [Abi.sysv, .win64] {
+		writes, clobbers := abi.call_sets()
+		for index in 0 .. 8 {
+			assert writes.contains(root_fpr0 + index)
+			assert writes.contains(root_fpr0h + index)
+			assert !clobbers.contains(root_fpr0 + index)
+			assert !clobbers.contains(root_fpr0h + index)
+		}
+		assert clobbers.contains(root_k0 + 7)
+		assert writes.intersection(clobbers).is_empty()
+		assert writes.union(clobbers) == abi.call_clobbers()
+	}
+}

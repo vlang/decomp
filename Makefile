@@ -6,7 +6,7 @@ UIVFLAGS ?= -prod -cc $(CC)
 .PHONY: all ui test check fmt clean quality-test quality-corpus quality
 all: bin/decomp
 
-bin/decomp: $(shell find analysis arm64 cmd/decomp dataindex debuginfo discover image ir libdata libid lift metadata pipeline project x86 -name '*.v') $(shell find libdata/data libid/data -type f) v.mod docs/usage.txt ir/prelude.h thirdparty/zydis/Zydis.c thirdparty/zydis/Zydis.h thirdparty/zydis/decomp_adapter.h
+bin/decomp: $(shell find analysis arm64 cmd/decomp dataindex debuginfo discover image ir libdata libid lift metadata pipeline project x86 -name '*.v') $(shell find libdata/data libid/data -type f) $(wildcard ir/*.h) v.mod docs/usage.txt thirdparty/zydis/Zydis.c thirdparty/zydis/Zydis.h thirdparty/zydis/decomp_adapter.h
 	mkdir -p bin
 	$(V) $(VFLAGS) -o $@ cmd/decomp
 

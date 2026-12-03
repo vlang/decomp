@@ -31,7 +31,7 @@ pub fn decode(bytes &[]u8, address u64) !x86.Instruction {
 pub fn decode_word(word u32, address u64) !x86.Instruction {
 	if address & 3 != 0 { return error('unaligned AArch64 instruction at 0x${address:x}') }
 	mut d := Decoded{ word: word, address: address }
-	if !d.branch() && !d.integer() && !d.memory() && !d.floating() && !d.vector() {
+	if !d.pauth() && !d.atomics() && !d.branch() && !d.integer() && !d.memory() && !d.floating() && !d.vector() {
 		d.mnemonic = 'unknown'
 		d.unknown = true
 		// Unsupported branch-register and exception-return encodings cannot fall
@@ -90,7 +90,9 @@ fn (d &Decoded) finish() x86.Instruction {
 	mut writes := x86.RegSet{}
 	mut reads_memory := false
 	mut writes_memory := false
+	mut visible := 0
 	for op in d.operands {
+		if op.visible { visible++ }
 		if op.kind == .reg {
 			if op.read { reads.add_register(op.reg) }
 			if op.write {
@@ -117,7 +119,7 @@ fn (d &Decoded) finish() x86.Instruction {
 	}
 	if d.flow in [.call, .indirect_call] { writes.insert(x86.arm_x0 + 30) }
 	if d.unknown {
-		for root in x86.arm_x0 .. x86.num_roots {
+		for root in x86.arm_x0 .. x86.arm_fpsr + 1 {
 			reads.insert(root)
 			writes.insert(root)
 		}
@@ -144,7 +146,7 @@ fn (d &Decoded) finish() x86.Instruction {
 		mnemonic:      d.mnemonic.clone()
 		text:          text
 		operands:      d.operands.clone()
-		visible_count: d.operands.len
+		visible_count: visible
 		flow:          d.flow
 		target:        d.target
 		has_target:    d.has_target

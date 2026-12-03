@@ -3,8 +3,21 @@ module pipeline
 
 import discover
 import image
+import ir
 import metadata
 import project
+import x86
+
+fn test_register_names_are_reserved_only_for_their_architecture() {
+	arm := c_name_rules_for_arch(.aarch64)
+	x64 := c_name_rules_for_arch(.x86_64)
+	for reg in 0 .. ir.register_count {
+		name := ir.register_name(reg)
+		is_arm := reg >= x86.arm_x0 && reg <= x86.arm_fpsr
+		assert (name in arm.exact) == is_arm, name
+		assert (name in x64.exact) == !is_arm, name
+	}
+}
 
 fn identifier_fixture(raw &[]string) map[string]string {
 	mut parsed := []metadata.Name{}

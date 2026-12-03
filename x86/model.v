@@ -76,6 +76,7 @@ pub struct Operand {
 pub:
 	kind              OperandKind
 	width             int
+	element_width     int
 	reg               Register
 	immediate         u64
 	is_signed         bool
@@ -123,6 +124,14 @@ pub:
 	repne           bool
 	locked          bool
 	encoding        Encoding
+	// Zydis AVX metadata: opmask zero/merge mode, broadcasts and embedded
+	// rounding must survive decoding; they are semantic operands, not text.
+	vector_length int
+	mask_register Register
+	mask_mode     int
+	broadcast     int
+	rounding      int
+	sae           bool
 	// Offsets and encoded sizes in bytes; used to mask link-dependent fields.
 	displacement_offset int
 	displacement_size   int

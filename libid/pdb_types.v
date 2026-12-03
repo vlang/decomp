@@ -43,8 +43,12 @@ fn (t &PdbTypes) record(index u32) ?PdbRecord {
 }
 
 struct PdbTypeName {
-	text  string
-	class ParamClass
+	text            string
+	class           ParamClass
+	scalar          DebugType
+	record          string
+	callable        DebugFunctionType
+	callable_target bool
 }
 
 fn simple_type(index u32) PdbTypeName {
@@ -80,7 +84,9 @@ fn simple_type(index u32) PdbTypeName {
 		0x42 { 'long double' }
 		else { '?' }
 	}
-	if (index >> 8) & 15 != 0 { return PdbTypeName{ text: name + '*', class: .integer } }
+	if (index >> 8) & 15 != 0 {
+		return PdbTypeName{ text: name + '*', class: .integer, scalar: pdb_simple_pointer(index) }
+	}
 	class := if index & 0xff in [u32(0x40), 0x41] {
 		ParamClass.floating
 	} else if index & 0xff in [u32(0x03), 0x14, 0x24, 0x42] || name == '?' {
@@ -88,7 +94,7 @@ fn simple_type(index u32) PdbTypeName {
 	} else {
 		ParamClass.integer
 	}
-	return PdbTypeName{ text: name, class: class }
+	return PdbTypeName{ text: name, class: class, scalar: pdb_simple_scalar(index) }
 }
 
 fn type_name(types &PdbTypes, index u32, depth int) PdbTypeName {
@@ -102,12 +108,23 @@ fn type_name(types &PdbTypes, index u32, depth int) PdbTypeName {
 			mods := r.integer(2) or { 0 }
 			name := type_name(types, inner, depth + 1)
 			return PdbTypeName{
-				text:  name.text + if mods & 1 != 0 { ' const' } else { '' } + if mods & 2 != 0 {
+				text:            name.text + if mods & 1 != 0 { ' const' } else { '' } + if mods & 2 != 0 {
 					' volatile'
 				} else {
 					''
 				}
-				class: name.class
+				class:           name.class
+				scalar:          DebugType{
+					...name.scalar
+					spelling: name.scalar.spelling + if mods & 1 != 0 {
+						' const'
+					} else {
+						''
+					} + if mods & 2 != 0 { ' volatile' } else { '' }
+				}
+				record:          name.record.clone()
+				callable:        name.callable.clone()
+				callable_target: name.callable_target
 			}
 		}
 		0x1002 {
@@ -120,7 +137,7 @@ fn type_name(types &PdbTypes, index u32, depth int) PdbTypeName {
 				4 { '&&' }
 				else { '*' }
 			}
-			return PdbTypeName{ text: name.text + suffix, class: .integer }
+			return PdbTypeName{ text: name.text + suffix, class: .integer, scalar: pdb_pointer_scalar(&name, attrs), callable: pdb_indirect_callable(&name, attrs) }
 		}
 		0x1504, 0x1505, 0x1519, 0x1506, 0x1507 {
 			prefix := if record.kind == 0x1507 {
@@ -130,20 +147,29 @@ fn type_name(types &PdbTypes, index u32, depth int) PdbTypeName {
 			} else {
 				'struct '
 			}
+			mut underlying := u32(0)
 			if record.kind == 0x1507 {
-				r.skip(12) or { return PdbTypeName{ text: prefix + '?', class: .integer } }
+				r.skip(4) or { return PdbTypeName{ text: prefix + '?', class: .integer } }
+				underlying = u32(r.integer(4) or { 0 })
+				r.skip(4) or { return PdbTypeName{ text: prefix + '?', class: .integer } }
 			} else {
 				r.skip(if record.kind == 0x1506 { 8 } else { 16 }) or { return PdbTypeName{ text: prefix + '?', class: .other } }
 				_ = r.numeric() or { return PdbTypeName{ text: prefix + '?', class: .other } }
 			}
 			name := r.text() or { '?' }
 			return PdbTypeName{
-				text:  prefix + if name.len > 200 {
+				text:   prefix + if name.len > 200 {
 					name[..200].clone()
 				} else {
 					name.clone()
 				}
-				class: if record.kind == 0x1507 { .integer } else { .other }
+				class:  if record.kind == 0x1507 { .integer } else { .other }
+				scalar: if record.kind == 0x1507 {
+					type_name(types, underlying, depth + 1).scalar.clone()
+				} else {
+					DebugType{}
+				}
+				record: pdb_record_spelling(record.kind, &prefix, &name)
 			}
 		}
 		0x1503 {
@@ -151,16 +177,22 @@ fn type_name(types &PdbTypes, index u32, depth int) PdbTypeName {
 			name := type_name(types, inner, depth + 1)
 			return PdbTypeName{ text: name.text + '[]', class: .other }
 		}
-		0x1008, 0x1009 { return PdbTypeName{ text: 'fn', class: .other } }
+		0x1008 {
+			return PdbTypeName{ text: 'fn', class: .other, callable: pdb_callable(types, index, depth + 1), callable_target: true }
+		}
+		0x1009 { return PdbTypeName{ text: 'fn', class: .other } }
 		else { return PdbTypeName{ text: '?', class: .other } }
 	}
 }
 
 struct PdbProcedure {
 mut:
-	return_type string
-	params      []DebugParam
-	variadic    bool
+	return_type               string
+	result_type               DebugType
+	normal_calling_convention bool
+	calling_convention        u8
+	params                    []DebugParam
+	variadic                  bool
 }
 
 fn procedure_type(types &PdbTypes, index u32) ?PdbProcedure {
@@ -173,16 +205,19 @@ fn procedure_type_into(types &PdbTypes, index u32, mut out PdbProcedure) ! {
 	record := types.record(index) or { return error('missing procedure type') }
 	mut r := PdbReader{ data: &types.data, pos: record.start, end: record.end }
 	ret := u32(r.integer(4)!)
-	if record.kind == 0x1008 {
-		r.skip(4)!
-	} else if record.kind == 0x1009 {
-		r.skip(12)!
-	} else {
+	if record.kind == 0x1009 {
+		r.skip(8)!
+	} else if record.kind != 0x1008 {
 		return error('not a procedure type')
 	}
+	convention := r.integer(1)!
+	r.skip(3)!
+	out.normal_calling_convention = convention == 0
+	out.calling_convention = u8(convention)
 	arglist := u32(r.integer(4)!)
 	return_type := type_name(types, ret, 0)
 	out.return_type = return_type.text.clone()
+	out.result_type = return_type.scalar.clone()
 	arg_record := types.record(arglist) or { return error('missing procedure argument list') }
 	if arg_record.kind != 0x1201 { return error('not an argument list') }
 	mut ar := PdbReader{ data: &types.data, pos: arg_record.start, end: arg_record.end }
@@ -195,7 +230,7 @@ fn procedure_type_into(types &PdbTypes, index u32, mut out PdbProcedure) ! {
 			break
 		}
 		name := type_name(types, index_, 0)
-		out.params << DebugParam{ typ: name.text.clone(), class: name.class }
+		out.params << DebugParam{ typ: name.text.clone(), class: name.class, scalar: name.scalar.clone(), callable: name.callable.clone() }
 	}
 }
 
@@ -207,11 +242,15 @@ fn function_type(ipi &PdbTypes, item u32) ?u32 {
 	return u32(r.integer(4) or { return none })
 }
 
-fn read_module_symbols(data &[]u8, end int, base u64, rvas &[]u64, tpi &PdbTypes, ipi &PdbTypes, mut procedures []DebugName, mut globals []DebugData) {
+fn read_module_symbols(data &[]u8, end int, base u64, rvas &[]u64, tpi &PdbTypes, ipi &PdbTypes, machine u16, mut procedures []DebugName, mut globals []DebugData) {
 	mut depth := 0
 	mut current := DebugName{}
 	mut active := false
 	mut locals := []DebugParam{}
+	mut last_local := -1
+	mut last_parameter := false
+	mut local_frame := ''
+	mut parameter_frame := ''
 	for record in pdb_records(data, 4, end) {
 		mut r := PdbReader{ data: data, pos: record.start, end: record.end }
 		match record.kind {
@@ -232,17 +271,26 @@ fn read_module_symbols(data &[]u8, end int, base u64, rvas &[]u64, tpi &PdbTypes
 					if proc := procedure_type(tpi, ty) {
 						current.params = proc.params.clone()
 						current.return_type = proc.return_type.clone()
+						current.result_type = proc.result_type.clone()
+						current.normal_calling_convention = proc.normal_calling_convention || (machine == 0xaa64 && proc.calling_convention == 0x11)
 						current.variadic = proc.variadic
 						current.params_known = true
 					}
 					locals = []DebugParam{}
+					last_local = -1
+					local_frame = ''
+					parameter_frame = ''
 					active = true
 				} else {
 					depth++
 				}
 			}
-			0x1103, 0x1102, 0x1132, 0x114d, 0x115d { depth++ }
+			0x1103, 0x1102, 0x1132, 0x114d, 0x115d {
+				depth++
+				last_local = -1
+			}
 			0x0006, 0x114f, 0x114e {
+				last_local = -1
 				if depth > 0 { depth-- }
 				if depth == 0 && active {
 					merge_parameters(mut current, &locals)
@@ -250,14 +298,39 @@ fn read_module_symbols(data &[]u8, end int, base u64, rvas &[]u64, tpi &PdbTypes
 					active = false
 				}
 			}
+			0x1012 {
+				if !active { continue }
+				r.skip(22) or { continue }
+				flags := r.integer(4) or { continue }
+				local_frame = pdb_frame_register(machine, (flags >> 14) & 3)
+				parameter_frame = pdb_frame_register(machine, (flags >> 16) & 3)
+			}
 			0x113e {
-				if depth != 1 || !active { continue }
+				last_local = -1
+				if depth == 0 || !active { continue }
 				ty := u32(r.integer(4) or { continue })
 				flags := r.integer(2) or { continue }
 				name := r.text() or { continue }
+				typ := type_name(tpi, ty, 0)
 				if flags & 1 != 0 {
-					typ := type_name(tpi, ty, 0)
-					locals << DebugParam{ name: name, typ: typ.text.clone(), class: typ.class }
+					if depth != 1 { continue }
+					last_local = locals.len
+					last_parameter = true
+					locals << DebugParam{ name: name, typ: typ.text.clone(), class: typ.class, scalar: typ.scalar.clone(), callable: typ.callable.clone() }
+				} else {
+					last_local = current.locals.len
+					last_parameter = false
+					current.locals << DebugVariable{ name: name, typ: typ.text.clone(), scalar: typ.scalar.clone() }
+				}
+			}
+			0x113f, 0x1140, 0x1141, 0x1142, 0x1143, 0x1144, 0x1145 {
+				if last_local < 0 || !active { continue }
+				frame := if last_parameter { parameter_frame.clone() } else { local_frame.clone() }
+				locations := pdb_location(data, record, machine, &frame, base, rvas, &current)
+				if last_parameter {
+					locals[last_local].locations << locations.clone()
+				} else {
+					current.locals[last_local].locations << locations.clone()
 				}
 			}
 			0x110c, 0x110d {
@@ -279,7 +352,10 @@ fn merge_parameters(mut function DebugName, locals &[]DebugParam) {
 		function.params.insert(0, (*locals)[0].clone())
 	}
 	if function.params_known && function.params.len == locals.len {
-		for i in 0 .. locals.len { function.params[i].name = (*locals)[i].name.clone() }
+		for i in 0 .. locals.len {
+			function.params[i].name = (*locals)[i].name.clone()
+			function.params[i].locations = (*locals)[i].locations.clone()
+		}
 	} else if !function.params_known && locals.len > 0 {
 		function.params = (*locals).clone()
 		function.params_known = true

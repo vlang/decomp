@@ -412,7 +412,7 @@ fn (s &Session) decompile_prepared(index int, prepared &Prepared, headers bool) 
 	if analyzed.facts.interface.check.len > 0 {
 		out.writeln(' * contract diagnostic: ${analyzed.facts.interface.check.replace('*/', '* /')}')
 	}
-	s.debug_presentation(graph.address, f.abi, mut names, mut out)
+	s.debug_presentation(graph.address, f.abi, prepared.inputs.own[graph.address].asserted, mut names, mut out)
 	s.name_evidence(index, mut out)
 	s.data_header(index, prepared, mut out)
 	out.write_string(s.class_header_lines(graph.address))

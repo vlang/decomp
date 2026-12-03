@@ -9,16 +9,19 @@ import x86
 
 fn vector_number(reg x86.Register) int {
 	r := int(reg)
-	if r >= int(x86.Register.xmm0) && r <= int(x86.Register.xmm15) {
+	if r >= int(x86.Register.xmm0) && r <= int(x86.Register.xmm31) {
 		return r - int(x86.Register.xmm0)
 	}
-	if r >= int(x86.Register.ymm0) && r <= int(x86.Register.ymm15) {
+	if r >= int(x86.Register.ymm0) && r <= int(x86.Register.ymm31) {
 		return r - int(x86.Register.ymm0)
+	}
+	if r >= int(x86.Register.zmm0) && r <= int(x86.Register.zmm31) {
+		return r - int(x86.Register.zmm0)
 	}
 	return -1
 }
 
-fn lane_root(number int, lane int) int { return 70 + number * 4 + lane }
+fn lane_root(number int, lane int) int { return x86.vector_lane_root(number, lane) }
 
 // Unknown effects must invalidate the same lanes that known vector operations use.
 fn expand_vector_roots(roots []int) []int {
@@ -31,9 +34,17 @@ fn expand_vector_roots(roots []int) []int {
 		} else if root >= 39 && root < 55 {
 			out << lane_root(root - 39, 2)
 			out << lane_root(root - 39, 3)
+		} else if root == x86.root_avx512 {
+			for extended in x86.root_zmm0h .. x86.root_fpr0h {
+				if extended !in out { out << extended }
+			}
+		} else if root >= x86.root_fpr0 && root < x86.root_fpcw {
+			out << x86.root_fpr0h + root - x86.root_fpr0
 		}
 	}
-	return out
+	mut unique := []int{}
+	for root in out { if root !in unique { unique << root } }
+	return unique
 }
 
 // This is presentation evidence only: the ABI's vector result when no instruction
@@ -91,10 +102,11 @@ fn write_vector(mut f ir.Function, block int, op &x86.Operand, lanes &[]int, bit
 		for lane, value in *lanes {
 			set_root(mut f, block, lane_root(number, lane), value, 64, address)
 		}
-		if vex && bits == 128 {
+		if vex && bits < 512 {
 			zero := constant(mut f, block, 0, 64, address)
-			set_root(mut f, block, lane_root(number, 2), zero, 64, address)
-			set_root(mut f, block, lane_root(number, 3), zero, 64, address)
+			for lane in bits / 64 .. 8 {
+				set_root(mut f, block, lane_root(number, lane), zero, 64, address)
+			}
 		}
 	} else {
 		base := memory_address(mut f, block, op, address)
@@ -145,7 +157,7 @@ fn lift_vector(mut f ir.Function, block int, ins &x86.Instruction) bool {
 	if name in ['zeroupper', 'zeroall'] {
 		zero := constant(mut f, block, 0, 64, ins.address)
 		for number in 0 .. 16 {
-			for lane in (if name == 'zeroall' { 0 } else { 2 }) .. 4 {
+			for lane in (if name == 'zeroall' { 0 } else { 2 }) .. 8 {
 				set_root(mut f, block, lane_root(number, lane), zero, 64, ins.address)
 			}
 		}

@@ -1,7 +1,7 @@
 // Register roots and calling-convention state are ported from fast-decomp fd-x86.
 module x86
 
-pub const num_roots = 236
+pub const num_roots = 444
 // AArch64 has a separate bank from x86 roots and the scalarized x86 SIMD lanes.
 pub const arm_x0 = 134
 pub const arm_sp = 165
@@ -37,6 +37,20 @@ pub const root_fpcw = 66
 pub const root_fpsw = 67
 pub const root_fptw = 68
 pub const root_avx512 = 69
+// Scalar limbs for ZMM0-15[511:256], ZMM16-31, opmasks, and the high
+// sign/exponent words of the physical x87 registers. Existing roots stay stable.
+pub const root_zmm0h = 236
+pub const root_zmm16 = 300
+pub const root_k0 = 428
+pub const root_fpr0h = 436
+
+pub fn vector_lane_root(number int, lane int) int {
+	return if number < 16 {
+		if lane < 4 { 70 + number * 4 + lane } else { root_zmm0h + number * 4 + lane - 4 }
+	} else {
+		root_zmm16 + (number - 16) * 8 + lane
+	}
+}
 
 pub const flag_cf = u32(1)
 pub const flag_pf = u32(1 << 2)
@@ -53,6 +67,10 @@ pub mut:
 	hi       u64
 	upper_lo u64
 	upper_hi u64
+	ext0     u64
+	ext1     u64
+	ext2     u64
+	ext3     u64
 }
 
 pub fn (s RegSet) contains(root int) bool {
@@ -61,7 +79,11 @@ pub fn (s RegSet) contains(root int) bool {
 		0 { s.lo }
 		1 { s.hi }
 		2 { s.upper_lo }
-		else { s.upper_hi }
+		3 { s.upper_hi }
+		4 { s.ext0 }
+		5 { s.ext1 }
+		6 { s.ext2 }
+		else { s.ext3 }
 	}
 	return word & (u64(1) << (root % 64)) != 0
 }
@@ -73,24 +95,29 @@ pub fn (mut s RegSet) insert(root int) {
 		0 { s.lo |= mask }
 		1 { s.hi |= mask }
 		2 { s.upper_lo |= mask }
-		else { s.upper_hi |= mask }
+		3 { s.upper_hi |= mask }
+		4 { s.ext0 |= mask }
+		5 { s.ext1 |= mask }
+		6 { s.ext2 |= mask }
+		else { s.ext3 |= mask }
 	}
 }
 
 pub fn (s RegSet) union(other RegSet) RegSet {
-	return RegSet{ lo: s.lo | other.lo, hi: s.hi | other.hi, upper_lo: s.upper_lo | other.upper_lo, upper_hi: s.upper_hi | other.upper_hi }
+	return RegSet{ lo: s.lo | other.lo, hi: s.hi | other.hi, upper_lo: s.upper_lo | other.upper_lo, upper_hi: s.upper_hi | other.upper_hi, ext0: s.ext0 | other.ext0, ext1: s.ext1 | other.ext1, ext2: s.ext2 | other.ext2, ext3: s.ext3 | other.ext3 }
 }
 
 pub fn (s RegSet) intersection(other RegSet) RegSet {
-	return RegSet{ lo: s.lo & other.lo, hi: s.hi & other.hi, upper_lo: s.upper_lo & other.upper_lo, upper_hi: s.upper_hi & other.upper_hi }
+	return RegSet{ lo: s.lo & other.lo, hi: s.hi & other.hi, upper_lo: s.upper_lo & other.upper_lo, upper_hi: s.upper_hi & other.upper_hi, ext0: s.ext0 & other.ext0, ext1: s.ext1 & other.ext1, ext2: s.ext2 & other.ext2, ext3: s.ext3 & other.ext3 }
 }
 
 pub fn (s RegSet) difference(other RegSet) RegSet {
-	return RegSet{ lo: s.lo & ~other.lo, hi: s.hi & ~other.hi, upper_lo: s.upper_lo & ~other.upper_lo, upper_hi: s.upper_hi & ~other.upper_hi }
+	return RegSet{ lo: s.lo & ~other.lo, hi: s.hi & ~other.hi, upper_lo: s.upper_lo & ~other.upper_lo, upper_hi: s.upper_hi & ~other.upper_hi, ext0: s.ext0 & ~other.ext0, ext1: s.ext1 & ~other.ext1, ext2: s.ext2 & ~other.ext2, ext3: s.ext3 & ~other.ext3 }
 }
 
 pub fn (s RegSet) is_empty() bool {
 	return s.lo == 0 && s.hi == 0 && s.upper_lo == 0 && s.upper_hi == 0
+		&& s.ext0 == 0 && s.ext1 == 0 && s.ext2 == 0 && s.ext3 == 0
 }
 
 pub fn (s RegSet) roots() []int {
@@ -161,9 +188,16 @@ pub fn (reg Register) root() int {
 	if r >= int(Register.zmm0) && r <= int(Register.zmm15) {
 		return root_xmm0 + r - int(Register.zmm0)
 	}
-	if (r >= int(Register.xmm16) && r <= int(Register.zmm31)) || (r >= int(Register.k0) && r <= int(Register.k7)) {
-		return root_avx512
+	if r >= int(Register.xmm16) && r <= int(Register.xmm31) {
+		return vector_lane_root(r - int(Register.xmm0), 0)
 	}
+	if r >= int(Register.ymm16) && r <= int(Register.ymm31) {
+		return vector_lane_root(r - int(Register.ymm0), 0)
+	}
+	if r >= int(Register.zmm16) && r <= int(Register.zmm31) {
+		return vector_lane_root(r - int(Register.zmm0), 0)
+	}
+	if r >= int(Register.k0) && r <= int(Register.k7) { return root_k0 + r - int(Register.k0) }
 	if r >= int(Register.mm0) && r <= int(Register.mm7) { return root_fpr0 + r - int(Register.mm0) }
 	if r >= int(Register.st0) && r <= int(Register.st7) { return root_fpr0 }
 	return match reg {
@@ -185,7 +219,21 @@ pub fn (mut s RegSet) add_register(reg Register) {
 		return
 	}
 	if r >= int(Register.st0) && r <= int(Register.st7) {
-		for n in 0 .. 8 { s.insert(root_fpr0 + n) }
+		for n in 0 .. 8 {
+			s.insert(root_fpr0 + n)
+			s.insert(root_fpr0h + n)
+		}
+		return
+	}
+	if r >= int(Register.xmm0) && r <= int(Register.zmm31) {
+		number := (r - int(Register.xmm0)) % 32
+		for lane in 0 .. reg.width() / 64 { s.insert(vector_lane_root(number, lane)) }
+		// Retain the historic whole-register aliases for decoder consumers.
+		if number < 16 {
+			s.insert(root_xmm0 + number)
+			if reg.width() >= 256 { s.insert(root_ymm0h + number) }
+		}
+		if reg.width() == 512 || number >= 16 { s.insert(root_avx512) }
 		return
 	}
 	s.insert(reg.root())
@@ -209,6 +257,14 @@ fn (mut s RegSet) add_flags(mask u32) {
 }
 
 pub fn root_name(root int) string {
+	if root >= root_zmm0h && root < root_zmm16 {
+		return 'zmm${(root - root_zmm0h) / 4}_${4 + (root - root_zmm0h) % 4}'
+	}
+	if root >= root_zmm16 && root < root_k0 {
+		return 'zmm${16 + (root - root_zmm16) / 8}_${(root - root_zmm16) % 8}'
+	}
+	if root >= root_k0 && root < root_fpr0h { return 'k${root - root_k0}' }
+	if root >= root_fpr0h && root < num_roots { return 'fpr${root - root_fpr0h}_hi' }
 	if root >= arm_x0 && root < arm_sp { return 'x${root - arm_x0}' }
 	if root >= arm_v0 && root < arm_fpcr {
 		return 'v${(root - arm_v0) / 2}_${if (root - arm_v0) % 2 == 0 { 'lo' } else { 'hi' }}'
@@ -247,11 +303,12 @@ pub fn root_name(root int) string {
 }
 
 pub fn root_width(root int) int {
+	if root >= root_fpr0h && root < num_roots { return 16 }
 	if root >= arm_n && root <= arm_v { return 1 }
 	if root in [arm_fpcr, arm_fpsr] { return 32 }
 	if root >= root_cf && root <= root_df { return 1 }
 	if root >= root_xmm0 && root < root_mxcsr { return 128 }
-	if root >= root_fpr0 && root < root_fpcw { return 80 }
+	if root >= root_fpr0 && root < root_fpcw { return 64 }
 	if root >= root_fpcw && root <= root_fptw { return 16 }
 	return if root == root_mxcsr { 32 } else { 64 }
 }

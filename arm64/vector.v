@@ -11,6 +11,36 @@ fn (mut d Decoded) vector_three(name string, bits int, old_destination bool) {
 fn (mut d Decoded) vector() bool {
 	w := d.word
 	bits := if w & 0x40000000 != 0 { 128 } else { 64 }
+	// FEAT_SHA3 EOR3 has three independent 128-bit inputs. Bit 15 and all
+	// opcode bits are fixed; adjacent SHA3 encodings are different operations.
+	if w & 0xffe08000 == 0xce000000 {
+		d.vector_three('eor3', 128, false)
+		d.operands << reg_operand(vector_reg((w >> 10) & 31, 128), true, false)
+		return true
+	}
+	// Scalar DUP (MOV Dd, Vn.D[index] is its 64-bit alias). Unlike
+	// vector DUP this writes one element and clears every higher vector bit.
+	if w & 0xffe0fc00 == 0x5e000400 {
+		imm5 := (w >> 16) & 31
+		if imm5 == 0 { return false }
+		mut size := 0
+		for size < 4 && imm5 & (u32(1) << size) == 0 { size++ }
+		if size > 3 { return false }
+		element := 8 << size
+		d.mnemonic = 'dup'
+		d.operands = [reg_operand(vector_reg(w & 31, element), false, true),
+			reg_operand(vector_reg((w >> 5) & 31, 128), true, false),
+			imm_operand(imm5 >> (size + 1), 4)]
+		return true
+	}
+	if w & 0xbf3ffc00 == 0x0e31b800 {
+		size := int((w >> 22) & 3)
+		if size == 3 || (size == 2 && bits == 64) { return false }
+		d.mnemonic = 'addv'
+		d.operands = [reg_operand(vector_reg(w & 31, 8 << size), false, true),
+			reg_operand(vector_reg((w >> 5) & 31, bits), true, false)]
+		return true
+	}
 	if d.vector_immediate(bits) || d.vector_permutation(bits) { return true }
 	if w & 0x9f20fc00 == 0x0e201c00 {
 		opcode := ((w >> 27) & 4) | ((w >> 22) & 3)
@@ -190,6 +220,16 @@ fn (mut d Decoded) vector_immediate(bits int) bool {
 		encoded := int((w >> 16) & 127)
 		opcode := (w >> 11) & 31
 		unsigned := w & 0x20000000 != 0
+		if opcode == 20 {
+			if size == 3 { return false }
+			prefix := if unsigned { 'u' } else { 's' }
+			suffix := if bits == 128 { '2' } else { '' }
+			d.mnemonic = '${prefix}shll${suffix}'
+			d.operands = [reg_operand(vector_reg(w & 31, 128), false, true),
+				reg_operand(vector_reg((w >> 5) & 31, bits), true, false),
+				imm_operand(u64(encoded - element_bits), 6)]
+			return true
+		}
 		name := match opcode {
 			0 {
 				if unsigned { 'ushr' } else { 'sshr' }

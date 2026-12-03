@@ -47,6 +47,21 @@ fn test_arm64_stack_pairs_and_frame_register() {
 	assert !p.functions[0].invalid
 }
 
+fn test_arm64_noreturn_boundary_drops_the_speculative_tail_record() {
+	// A framed caller ends in an unknown call at 0x1004. The next independently
+	// known function begins at 0x1008 with the entry stack depth, so the final
+	// graph treats that call as nonreturning, not a fall-in to the next function.
+	img := arm64_code([u32(0xa9bf7bfd), 0x940007ff, 0xd65f03c0])
+	p := discover(&img, &Options{ gap_scan: false, pointer_scan: false, extra_entries: [u64(0x1008)] })!
+	id := p.find_address(0x1000) or { panic('missing caller') }
+	f := &p.functions[id]
+	assert f.blocks[0].end == .noreturn
+	assert f.calls.len == 1, '${f.calls}'
+	assert f.calls[0].address == 0x1004 && f.calls[0].target == 0x3000
+	assert !f.calls[0].tail && f.calls[0].noreturn && f.calls[0].heuristic
+	assert f.exits.len == 0
+}
+
 fn test_arm64_adrp_import_thunk_references_and_noreturn() {
 	mut img := arm64_code([u32(0xb0000010), 0xf9400211, 0x91000210, 0xd61f0220])
 	img.imports << image.Import{ name: 'puts', slot: 0x2000 }

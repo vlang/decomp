@@ -1,5 +1,10 @@
 # Quality benchmark implementation validation
 
+This is the historical **2 December** validation record. The subsequent
+[continuous canary](../tests/quality/canary/README.md) and its checked-in measured
+baselines supersede its coverage and CI-policy status. The original compiler
+failure and skipped measurements below remain part of the evidence history.
+
 This record describes validation of the new benchmark on **2 December 2026**,
 based on Decomp `f1670e1b8eb076dc1dcfb225a6d9fa6e33caaafa`. It is **not a
 completed Decomp/Ghidra comparison**: the pinned V compiler failed while building

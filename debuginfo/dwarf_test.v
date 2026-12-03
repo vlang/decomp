@@ -142,5 +142,5 @@ fn test_cross_unit_references_and_recursive_types_stay_unknown() {
 	typ := type_name(&file, &sections, &unit, 0, 0)
 	assert typ.text.starts_with('?') && typ.text.len <= 12
 	ret := type_text(&file, &sections, &unit, 1)
-	assert ret.text == 'void'
+	assert ret.text == '?'
 }

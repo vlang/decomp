@@ -98,12 +98,16 @@ fn test_float_nan_minimum_and_unordered_flags() {
 	assert b.registers[18] == 0 && b.registers[20] == 0 && b.registers[21] == 0
 }
 
-fn test_evex_and_unsupported_masked_forms_stay_unknown() {
-	code := [u8(0x62), 0xf1, 0x7c, 0x48, 0x58, 0xc1]
+fn test_unsupported_evex_forms_stay_unknown() {
+	// VPTERNLOGD is outside the supported elementwise AVX-512 subset.
+	code := [u8(0x62), 0xf3, 0x75, 0x49, 0x25, 0xc2, 0x96]
 	ins := x86.decode(&code, 0x1000) or { panic(err) }
 	mut f := ir.new_function('unsupported_evex', 0x1000, .sysv)
 	block := f.add_block(0x1000)
 	assert !lift_vector(mut f, block, &ins)
+	if _ := lift_evex(mut f, block, &ins) {
+		assert false
+	}
 	assert f.insts.len == 0
 }
 

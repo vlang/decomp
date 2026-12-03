@@ -34,6 +34,10 @@ fn floating_immediate(value u64, bits int) string {
 
 fn display_operands(d &Decoded) []string {
 	mut parts := []string{}
+	if d.mnemonic == 'dup' && d.word & 0xffe0fc00 == 0x5e000400 {
+		return [register_text(d.operands[0].reg),
+			indexed_register(d.operands[1].reg, d.operands[0].width, d.operands[2].immediate)]
+	}
 	if d.mnemonic in ['mrs', 'msr'] {
 		for op in d.operands {
 			parts << if op.kind == .imm && op.immediate == 0xda10 {
@@ -57,6 +61,17 @@ fn display_operands(d &Decoded) []string {
 		return parts
 	}
 	bits := if d.word & 0x40000000 != 0 { 128 } else { 64 }
+	if d.mnemonic == 'addv' {
+		return [register_text(d.operands[0].reg),
+			arranged_register(d.operands[1].reg, bits, d.operands[0].width)]
+	}
+	if d.mnemonic in ['sshll', 'sshll2', 'ushll', 'ushll2'] {
+		immh := (d.word >> 19) & 15
+		mut element := 8
+		for bit in 0 .. 3 { if immh & (u32(1) << bit) != 0 { element = 8 << bit } }
+		return [arranged_register(d.operands[0].reg, 128, 2 * element),
+			arranged_register(d.operands[1].reg, bits, element), operand_text(&d.operands[2])]
+	}
 	if d.mnemonic in ['tbl', 'tbx'] {
 		parts << arranged_register(d.operands[0].reg, bits, 8)
 		mut tables := []string{}
@@ -125,7 +140,7 @@ fn display_operands(d &Decoded) []string {
 		return parts
 	}
 	mut element := 8 << int((d.word >> 22) & 3)
-	if d.mnemonic in ['and', 'orr', 'eor', 'bic', 'orn', 'not', 'bsl', 'bit', 'bif', 'ext'] {
+	if d.mnemonic in ['and', 'orr', 'eor', 'eor3', 'bic', 'orn', 'not', 'bsl', 'bit', 'bif', 'ext'] {
 		element = 8
 	}
 	if d.mnemonic.starts_with('f') { element = if d.word & 0x00400000 != 0 { 64 } else { 32 } }

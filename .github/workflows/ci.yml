@@ -7,6 +7,9 @@ on:
 permissions:
   contents: read
 
+env:
+  VJOBS: '2'
+
 jobs:
   test:
     strategy:
@@ -22,17 +25,17 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y gcc-x86-64-linux-gnu g++-x86-64-linux-gnu binutils-x86-64-linux-gnu libc6-dev-amd64-cross
-      - name: Install PCRE2 development files
-        run: sudo apt-get update && sudo apt-get install -y libpcre2-dev pkg-config
+      - name: Install ARM64 guest compiler for cross-host recovery checks
+        if: runner.arch == 'X64'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y gcc-aarch64-linux-gnu g++-aarch64-linux-gnu binutils-aarch64-linux-gnu libc6-dev-arm64-cross
+      - name: Install native build dependencies
+        run: sudo apt-get update && sudo apt-get install -y libpcre2-dev pkg-config gcc g++ binutils
       - name: Build the pinned V compiler
         shell: bash
         run: |
-          git init .tools/v
-          git -C .tools/v remote add origin https://github.com/vlang/v.git
-          git -C .tools/v fetch --depth 1 origin bcc7f9b287e07a8f2dbaaeed4b01c659445840a4
-          git -C .tools/v checkout --detach FETCH_HEAD
-          make -C .tools/v -j2
-          .tools/v/v version
+          sh tools/build_v.sh "$PWD/.tools/v"
       - name: Ownership checker and formatting
         run: make V="$PWD/.tools/v/v" check
       - name: Ownership tests, native oracle, and CLI integration
@@ -42,3 +45,24 @@ jobs:
           make -B V="$PWD/.tools/v/v" all
           ./bin/decomp selfcheck build/integration/fixture --no-project --jobs 2 --seeds 1
           ./bin/decomp selfcheck tests/fixtures/arm64_fixture.elf --no-project --jobs 2 --seeds 1
+      - name: Require complete canary behavior and no quality regressions
+        run: |
+          python3 tests/quality/run.py --decomp "$PWD/bin/decomp" --tool decomp \
+            --manifest tests/quality/canary/corpus.json --repeats 2 --samples 256 \
+            --require-decomp --require-complete-behavior --fail-on-behavior-failure \
+            --baseline tests/quality/canary/decomp-baseline.json --fail-on-regression \
+            --out build/quality-canary
+      - name: Publish canary scorecard
+        if: always()
+        run: |
+          if test -f build/quality-canary/scorecard.md; then
+            cat build/quality-canary/scorecard.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Retain canary execution evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: quality-canary-${{ runner.arch }}
+          path: build/quality-canary
+          if-no-files-found: ignore
+          retention-days: 14

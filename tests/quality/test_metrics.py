@@ -260,6 +260,50 @@ class BaselineTests(unittest.TestCase):
         self.assertEqual(result["compared"], 1)
         self.assertFalse(result["regressions"])
 
+    def test_equal_totals_cannot_hide_a_different_missing_function(self):
+        old = baseline_report()
+        old['results'][0]['metrics']['discovery']['missing_entries'] = ['0x2000']
+        current = copy.deepcopy(old)
+        current['results'][0]['metrics']['discovery']['missing_entries'] = ['0x1000']
+        result = metrics.compare_baseline(current, old)
+        self.assertTrue(any(row['metric'] == 'discovery.function_observed'
+                            and row['address'] == '0x1000' for row in result['regressions']))
+
+    def test_one_output_improvement_cannot_pay_for_another_regression(self):
+        old = baseline_report()
+        old['results'][0]['metrics']['decompilation']['functions'] = [
+            {'address': '0x1000', 'status': 'ok'}, {'address': '0x2000', 'status': 'marked'}]
+        current = copy.deepcopy(old)
+        current['results'][0]['metrics']['decompilation']['functions'] = [
+            {'address': '0x1000', 'status': 'marked'}, {'address': '0x2000', 'status': 'ok'}]
+        result = metrics.compare_baseline(current, old)
+        self.assertTrue(any(row['metric'] == 'decompilation.function_status'
+                            and row['address'] == '0x1000' for row in result['regressions']))
+
+    def test_type_boundary_and_cfg_regressions_remain_function_specific(self):
+        old = baseline_report()
+        score = old['results'][0]['metrics']
+        score['types']['details'] = [{'address': '0x1000', 'types_equal': 3},
+                                     {'address': '0x2000', 'types_equal': 1}]
+        score['discovery']['boundaries']['functions'] = [
+            {'address': '0x1000', 'missing_bytes': 0, 'extra_bytes': 0},
+            {'address': '0x2000', 'missing_bytes': 4, 'extra_bytes': 0}]
+        score['control_flow']['details'] = [
+            {'address': '0x1000', 'missing': [], 'extra': []},
+            {'address': '0x2000', 'missing': [['0x2000', '0x2004']], 'extra': []}]
+        current = copy.deepcopy(old)
+        score = current['results'][0]['metrics']
+        score['types']['details'][0]['types_equal'] = 2
+        score['types']['details'][1]['types_equal'] = 2
+        score['discovery']['boundaries']['functions'][0]['missing_bytes'] = 4
+        score['discovery']['boundaries']['functions'][1]['missing_bytes'] = 0
+        score['control_flow']['details'][0]['missing'] = [['0x1000', '0x1004']]
+        score['control_flow']['details'][1]['missing'] = []
+        result = metrics.compare_baseline(current, old)
+        failed = {row['metric'] for row in result['regressions']}
+        self.assertTrue({'types.function_types_equal', 'discovery.function_boundary_missing_bytes',
+                         'control_flow.function_missing_edges'} <= failed)
+
 
 if __name__ == "__main__":
     unittest.main()

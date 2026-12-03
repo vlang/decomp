@@ -27,10 +27,50 @@ import time
 
 HERE = Path(__file__).resolve().parent
 UNKNOWN_IR = re.compile(r"=\s+unknown\b[^\n]*//\s*(0x[0-9a-fA-F]+)")
+INTRINSIC_IR = re.compile(r"=\s+intrinsic\b([^\n]*?)//\s*(0x[0-9a-fA-F]+)")
 MARKERS = re.compile(
     r"__unknown\s*\(|__indirect_jump\s*\(|\bhlt_baddata\s*\("
     r"|WARNING: (?:Bad instruction|Could not recover jumptable)"
 )
+MEMORY_DIAGNOSTIC = re.compile(
+    r"double\s+(?:[A-Za-z_][A-Za-z_0-9]*\.)?free|double[- ]free|"
+    r"use[- ]after[- ]free|invalid\s+(?:pointer\s+)?free|"
+    r"AddressSanitizer|LeakSanitizer|MemorySanitizer|"
+    r"runtime error:.*(?:out of bounds|misaligned|pointer|overflow)",
+    re.IGNORECASE,
+)
+
+
+def check_runtime_diagnostics(observation, output):
+    """A resident's zero exit status cannot hide ownership/runtime errors."""
+    log = output / "tool.log"
+    if not log.is_file():
+        return
+    with log.open(encoding="utf-8", errors="replace") as stream:
+        diagnostics = []
+        for line in stream:
+            if MEMORY_DIAGNOSTIC.search(line):
+                diagnostics.append(line.rstrip())
+                if len(diagnostics) == 32:
+                    break
+    if diagnostics:
+        observation["runtime_diagnostics"] = diagnostics
+        if observation["status"] == "ok":
+            observation.update(status="failed", reason="runtime memory diagnostic; see tool.log")
+
+
+def external_intrinsics(text):
+    """Keep named operations that require an external execution model visible."""
+    sites = {}
+    for fields, site in INTRINSIC_IR.findall(text):
+        name = re.search(r"\bname=([A-Za-z_][A-Za-z_0-9]*)\b", fields)
+        model = re.search(r"\bmodel=(portable|external)\b", fields)
+        if model and model.group(1) == "portable":
+            continue
+        # Older exporters do not identify the operation/model. Absence of that
+        # evidence cannot be interpreted as a concrete implementation.
+        sites.setdefault(address(site), set()).add(name.group(1) if name else "unclassified_intrinsic")
+    return {site: sorted(names) for site, names in sites.items()}
 
 
 class AdapterError(RuntimeError):
@@ -464,12 +504,15 @@ def _decomp_function(resident, entry, output, function_timeout, discovery_row, r
                                         "seconds": time.perf_counter() - started}
     unknown_addresses = {address(row["address"]) for row in body.get("diagnostics", [])
                          if row.get("code") == "IncompleteSemantics" and row.get("address")}
+    opaque_sites = {}
     try:
         raw = resident.text("ir", entry, timeout=function_timeout, stage="lifted")
         unknown_addresses.update(address(value) for value in UNKNOWN_IR.findall(raw["text"]))
+        opaque_sites = external_intrinsics(raw["text"])
         (output / "functions").mkdir(parents=True, exist_ok=True)
         (output / "functions" / f"{entry[2:]}.lifted.ir").write_text(raw["text"])
-        result["lifted_semantics"] = {"status": "ok", "unknown_sites": sorted(unknown_addresses)}
+        result["lifted_semantics"] = {"status": "ok", "unknown_sites": sorted(unknown_addresses),
+                                      "opaque_sites": opaque_sites}
     except RequestError as error:
         result["lifted_semantics"] = {"status": "failed", "reason": str(error)}
     try:
@@ -496,7 +539,8 @@ def _decomp_function(resident, entry, output, function_timeout, discovery_row, r
                                    bytes=instruction.get("hex"), size=instruction.get("length"))
                 unknown = (True if site in unknown_addresses or instruction.get("unsupported", False)
                            else False if result.get("lifted_semantics", {}).get("status") == "ok" else None)
-                instruction.update(unknown=unknown, unknown_effects=unknown)
+                instruction.update(unknown=unknown, unknown_effects=unknown,
+                                   opaque_operations=opaque_sites.get(site, []))
                 observations.append(instruction)
             except RequestError as error:
                 observations.append({"address": site, "status": "failed", "reason": str(error),
@@ -556,6 +600,7 @@ def run_decomp(tool, binary, output, *, timeout=240, function_timeout=30,
             observation["returncode"] = resident.process.returncode
             if resident.process.returncode and observation["status"] == "ok":
                 observation.update(status="failed", reason=f"resident exited with {resident.process.returncode}")
+            check_runtime_diagnostics(observation, output)
         observation["timing"]["wall_seconds"] = time.perf_counter() - started
         write_json(output / "observation.json", observation)
     return observation
@@ -723,6 +768,7 @@ def run_decomp_edit(tool, binary, output, *, address, timeout=240):
             result["returncode"] = resident.process.returncode
             if resident.process.returncode and result["status"] == "ok":
                 result.update(status="failed", reason=f"resident exited with {resident.process.returncode}")
+            check_runtime_diagnostics(result, output)
         result["wall_seconds"] = time.perf_counter() - started
         write_json(output / "observation.json", result)
     return result

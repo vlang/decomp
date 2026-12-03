@@ -193,15 +193,23 @@ fn (s &Session) fill_presentation(index int, analyzed &Analyzed, prepared &Prepa
 		key := if call.tail { -1 - call.block } else { call.call }
 		call_result, result_reg := call_hint(f, &call, prepared)
 		shown.calls[key] = ir.PresentedCall{ args: args, likely: call.evidence == .likely, open: call.open, result: call_result, result_reg: result_reg }
+		if debug := prepared.inputs.debug_calls[call.address] {
+			if debug.owner == f.address { debug_callable_forwards(&debug.callable, mut shown) }
+		}
 	}
 	s.fill_data_presentation(index, f, prepared, mut shown)
 	s.fill_virtual_presentation(f, facts, prepared, mut shown)
-	s.apply_debug_types(f, mut shown)
+	s.apply_debug_types(f, prepared.inputs.own[f.address].asserted, mut shown)
+	s.apply_debug_locals(index, f, &facts.frame, mut shown)
 	s.apply_project_presentation(f, facts, mut shown)!
 }
 
 fn call_prototype(f &ir.Function, call &analysis.CallArguments, prepared &Prepared) ?analysis.Prototype {
-	if proto := prepared.inputs.site_prototypes[call.address] { return proto.clone() }
+	if proto := prepared.inputs.site_prototypes[call.address] {
+		if call.address !in prepared.inputs.debug_calls || prepared.inputs.debug_calls[call.address].owner == f.address {
+			return proto.clone()
+		}
+	}
 	mut target := call.target
 	if prepared.inputs.prototypes[target].asserted {
 		return prepared.inputs.prototypes[target].clone()
@@ -220,6 +228,12 @@ fn call_prototype(f &ir.Function, call &analysis.CallArguments, prepared &Prepar
 }
 
 fn call_hint(f &ir.Function, call &analysis.CallArguments, prepared &Prepared) (ir.TypeHint, int) {
+	if debug := prepared.inputs.debug_calls[call.address] {
+		if debug.owner == f.address {
+			if debug.callable.result_void { return ir.TypeHint{ kind: .void_ }, -1 }
+			return debug_type_hint(&debug.callable.result_type), debug_return_register(&debug.callable.result_type, f.abi)
+		}
+	}
 	if proto := call_prototype(f, call, prepared) {
 		kind := if proto.result.kind == .void_ {
 			ir.HintKind.void_
@@ -228,9 +242,9 @@ fn call_hint(f &ir.Function, call &analysis.CallArguments, prepared &Prepared) (
 		} else if proto.result_class == .pointer {
 			ir.HintKind.pointer
 		} else {
-			ir.HintKind.bits
+			ir.HintKind.int_
 		}
-		return ir.TypeHint{ kind: kind, bits: proto.result.bits }, proto.result.reg
+		return ir.TypeHint{ kind: kind, bits: proto.result.bits, signed: prepared.inputs.site_prototype_types[call.address].result.signed }, proto.result.reg
 	}
 	if index := prepared.inputs.function_indices[call.target] {
 		contract := prepared.contracts[index]
@@ -259,17 +273,24 @@ fn call_hint(f &ir.Function, call &analysis.CallArguments, prepared &Prepared) (
 
 fn call_argument_hint(f &ir.Function, call &analysis.CallArguments, arg &analysis.Argument, shown &ir.Presentation, prepared &Prepared) ir.TypeHint {
 	if proto := call_prototype(f, call, prepared) {
-		for param in proto.params {
+		for index, param in proto.params {
 			if param.loc != arg.loc { continue }
+			if debug := prepared.inputs.debug_calls[call.address] {
+				if debug.owner == f.address && index < debug.callable.params.len {
+					return debug_type_hint(&debug.callable.params[index])
+				}
+			}
+			types := prepared.inputs.site_prototype_types[call.address].clone()
 			return ir.TypeHint{
-				kind: if param.class == .pointer {
+				kind:   if param.class == .pointer {
 					ir.HintKind.pointer
 				} else if param.class == .float_ {
 					ir.HintKind.float_
 				} else {
-					ir.HintKind.bits
+					ir.HintKind.int_
 				}
-				bits: param.bits
+				bits:   param.bits
+				signed: index < types.params.len && types.params[index].signed
 			}
 		}
 	}

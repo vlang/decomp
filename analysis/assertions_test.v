@@ -78,9 +78,32 @@ fn test_default_caller_saved_effects_allow_opaque_state_but_not_wide_value_stora
 		proto := Prototype{ abi: abi, has_abi: true, asserted: true, lifted: true, result: ResultShape{ kind: .void_ }, clobbers: all }
 		validate_asserted_prototype(&proto, abi)!
 	}
-	wide := Prototype{ asserted: true, lifted: true, result: ResultShape{ kind: .void_ }, reads: asserted_registers([58]) }
+	// x87 now has independently modeled 64-bit significands and 16-bit high
+	// words. They and the extended vector/opmask roots are legal effect reads.
+	fragments := Prototype{
+		asserted: true
+		lifted:   true
+		result:   ResultShape{ kind: .void_ }
+		reads:    asserted_registers([
+			58,
+			436,
+			236,
+			427,
+			435,
+		])
+	}
+	validate_asserted_prototype(&fragments, .sysv)!
+	storage := asserted_prototype(.sysv, 300, 427, 64)
+	validate_asserted_prototype(&storage, .sysv)!
+	assert ir.storage_register('xmm31', .sysv)! == 420
+	assert ir.effect_register('x87_r7_hi', .sysv)! == 443
+	// The legacy 512-bit umbrella remains an opaque clobber, never a scalar read.
+	wide := Prototype{ asserted: true, lifted: true, result: ResultShape{ kind: .void_ }, reads: asserted_registers([69]) }
 	mut rejected := false
-	validate_asserted_prototype(&wide, .sysv) or { rejected = true }
+	validate_asserted_prototype(&wide, .sysv) or {
+		assert err.msg().contains('wide state avx512_state')
+		rejected = true
+	}
 	assert rejected
 }
 

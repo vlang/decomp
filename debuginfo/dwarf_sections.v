@@ -1,6 +1,8 @@
 // Copyright (c) 2026 fast-decomp contributors and V decomp contributors. MIT license.
 module debuginfo
 
+import image
+
 // ELF section headers include nonloaded debug sections, which image mappings omit.
 fn elf_sections(file &[]u8) ![]Section {
 	if file.len < 64 || file[0] != 0x7f || file[1] != `E` || file[2] != `L` || file[3] != `F` || file[4] != 2 || file[5] != 1 {
@@ -42,8 +44,22 @@ fn elf_sections(file &[]u8) ![]Section {
 }
 
 pub fn has_dwarf(file &[]u8) bool {
-	sections := elf_sections(file) or { return false }
-	for s in sections { if s.name == '.debug_info' && s.span.end > s.span.start { return true } }
+	return has_dwarf_for_arch(file, .x86_64) || has_dwarf_for_arch(file, .aarch64)
+}
+
+fn has_dwarf_for_arch(file &[]u8, arch image.Arch) bool {
+	mut sections := []Section{}
+	if file.len >= 4 && file[0] == 0x7f && file[1] == `E` {
+		sections = elf_sections(file) or { return false }
+	} else {
+		found, _ := macho_debug_sections(file, arch) or { return false }
+		sections = found.clone()
+	}
+	for s in sections {
+		if s.name in ['.debug_info', '.zdebug_info', '.debug_info.dwo', '.zdebug_info.dwo'] && s.span.end > s.span.start {
+			return true
+		}
+	}
 	return false
 }
 

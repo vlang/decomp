@@ -103,7 +103,7 @@ def discovery_metrics(reference, observation):
     extras = sorted(found.keys() - known.keys())
     missing = sorted(known.keys() - found.keys())
     boundary = {'compared': 0, 'exact': 0, 'different': 0, 'unmeasured': 0,
-                'undercovered_bytes': 0, 'overcovered_bytes': 0, 'differences': []}
+                'undercovered_bytes': 0, 'overcovered_bytes': 0, 'differences': [], 'functions': []}
     for at in sorted(matched):
         expected, actual = ranges(known[at]), ranges(found[at])
         if expected is None or actual is None:
@@ -115,6 +115,7 @@ def discovery_metrics(reference, observation):
         boundary['undercovered_bytes'] += under
         boundary['overcovered_bytes'] += over
         boundary['exact' if not under and not over else 'different'] += 1
+        boundary['functions'].append({'address': hex(at), 'missing_bytes': under, 'extra_bytes': over})
         if under or over:
             boundary['differences'].append({'address': hex(at), 'name': known[at].get('name'),
                                             'missing_bytes': under, 'extra_bytes': over})
@@ -400,7 +401,7 @@ def score(case, observation, behavior, reviews=()):
     functions = {hex(address(key)): value for key, value in observation.get('functions', {}).items()}
     refs = case.get('reference', {}).get('functions', [])
     selected = {entry(ref): ref for ref in refs if ref.get('selected', True)}
-    statuses, lexical = Counter(), []
+    statuses, lexical, outcomes = Counter(), [], []
     for at, ref in sorted(selected.items()):
         body = functions.get(hex(at), {})
         status = body.get('status', 'missing')
@@ -412,6 +413,7 @@ def score(case, observation, behavior, reviews=()):
         if status == 'ok' and (MARKERS.search(text) or body.get('unknown_effects', 0) or body.get('opaque_effects', 0)):
             status = 'marked'
         statuses[status] += 1
+        outcomes.append({'address': hex(at), 'name': ref.get('name'), 'status': status})
         if text.strip():
             lexical.append({'address': hex(at), 'name': ref.get('name'),
                             'text_sha256': digest_text(text), **readability(text)})
@@ -424,7 +426,8 @@ def score(case, observation, behavior, reviews=()):
         'discovery': discovery_metrics(case.get('reference', {}), observation.get('discovery', {})),
         'decompilation': {'selected': len(selected), 'statuses': dict(sorted(statuses.items())),
                           'responses': statuses['ok'] + statuses['marked'], 'unmarked': statuses['ok'],
-                          'marked': statuses['marked'], 'missing_or_failed': len(selected) - statuses['ok'] - statuses['marked']},
+                          'marked': statuses['marked'], 'missing_or_failed': len(selected) - statuses['ok'] - statuses['marked'],
+                          'functions': outcomes},
         'instruction_semantics': instruction_metrics(functions),
         'behavior': behavior,
         'control_flow': control_flow_metrics(refs, functions),
@@ -489,5 +492,57 @@ def compare_baseline(current, baseline):
             if before is not None and (now is None or (now > before if increases_bad else now < before)):
                 regressions.append({'case_id': row['case_id'], 'tool': row['tool'],
                                     'metric': f'behavior.{key}', 'before': before, 'after': now})
+        # A gain in one function must not conceal a regression in another.
+        # Keep addresses bound to the same independently pinned input/reference.
+        def record(metric, before, after, at=None):
+            item = {'case_id': row['case_id'], 'tool': row['tool'], 'metric': metric,
+                    'before': before, 'after': after}
+            if at is not None:
+                item['address'] = at
+            regressions.append(item)
+
+        new_missing = set(now_score.get('discovery', {}).get('missing_entries', [])) - set(
+            old_score.get('discovery', {}).get('missing_entries', []))
+        for at in sorted(new_missing):
+            record('discovery.function_observed', True, False, at)
+
+        def indexed(group, key):
+            return ({item['address']: item for item in score.get(group, {}).get(key, [])}
+                    for score in (old_score, now_score))
+
+        old_functions, now_functions = indexed('decompilation', 'functions')
+        for at, previous in old_functions.items():
+            before, after = previous['status'], now_functions.get(at, {}).get('status', 'missing')
+            if (before == 'ok' and after != 'ok') or (before == 'marked' and after not in {'ok', 'marked'}):
+                record('decompilation.function_status', before, after, at)
+
+        old_types, now_types = indexed('types', 'details')
+        for at, previous in old_types.items():
+            before, after = previous['types_equal'], now_types.get(at, {}).get('types_equal')
+            if after is None or after < before:
+                record('types.function_types_equal', before, after, at)
+
+        old_cfg, now_cfg = indexed('control_flow', 'details')
+        for at, previous in old_cfg.items():
+            current_graph = now_cfg.get(at)
+            if current_graph is None:
+                record('control_flow.function_measured', True, False, at)
+                continue
+            for kind in ('missing', 'extra'):
+                before = {tuple(edge) for edge in previous[kind]}
+                after = {tuple(edge) for edge in current_graph[kind]}
+                if after - before:
+                    record(f'control_flow.function_{kind}_edges', sorted(before), sorted(after), at)
+
+        old_bounds, now_bounds = ({item['address']: item for item in score.get('discovery', {}).get(
+            'boundaries', {}).get('functions', [])} for score in (old_score, now_score))
+        for at, previous in old_bounds.items():
+            current_bounds = now_bounds.get(at)
+            if current_bounds is None:
+                record('discovery.function_boundary_measured', True, False, at)
+                continue
+            for kind in ('missing_bytes', 'extra_bytes'):
+                if current_bounds[kind] > previous[kind]:
+                    record(f'discovery.function_boundary_{kind}', previous[kind], current_bounds[kind], at)
     return {'status': 'regressed' if regressions else 'incomplete' if incomparable else 'unchanged_or_improved',
             'compared': compared, 'regressions': regressions, 'incomparable': incomparable}

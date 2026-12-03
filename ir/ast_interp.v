@@ -260,7 +260,7 @@ fn evaluate_statement(f &Function, id int, immutable &ConstMemory, mut state Ast
 				}
 				args << state.values[arg]
 			}
-			state.intrinsic_results[id] = intrinsic_values(site, &args, inst.address, state.options, mut state.trace)!
+			state.intrinsic_results[id] = intrinsic_values_with_memory(site, &args, inst.address, state.options, immutable, mut state.memory, mut state.stores, mut state.trace)!
 		}
 		.intrinsic_result {
 			if int(inst.imm) >= state.intrinsic_results[inst.a].len {

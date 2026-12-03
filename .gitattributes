@@ -1,3 +1,12 @@
 # TSV fixtures retain empty final fields as trailing tabs.
 *.tsv whitespace=-blank-at-eol
 *.libsig binary
+
+# Preserve the manifest-verified upstream SoftFloat source bytes. Generated
+# runtime headers and Decomp's wrappers remain subject to normal checks.
+thirdparty/softfloat/source/** whitespace=-blank-at-eol,-blank-at-eof
+thirdparty/softfloat/COPYING.txt whitespace=-blank-at-eof
+thirdparty/softfloat/README.md whitespace=-blank-at-eof
+
+# Unified diff context carries a leading space before the original indentation.
+tools/v-patches/*.patch -whitespace

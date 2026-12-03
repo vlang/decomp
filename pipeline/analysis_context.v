@@ -12,6 +12,7 @@ mut:
 	prototypes           map[u64]analysis.Prototype
 	site_prototypes      map[u64]analysis.Prototype
 	site_prototype_types map[u64]analysis.PrototypeTypes
+	debug_calls          map[u64]DebugCallSignature
 	prototype_types      map[u64]analysis.PrototypeTypes
 	own                  map[u64]analysis.Prototype
 	own_types            map[u64]analysis.PrototypeTypes
@@ -381,6 +382,7 @@ fn (s &Session) fill_analysis_inputs(mut inputs AnalysisInputs) ! {
 		}
 	}
 	s.fill_asserted_inputs(mut inputs)!
+	s.fill_debug_call_inputs(mut inputs)
 }
 
 // Apply only sound machine-effect sets to register-form IR. Presentation guesses
@@ -420,7 +422,21 @@ fn apply_call_contracts(mut f ir.Function, ctx &analysis.InterfaceContext) {
 		mut noreturn := false
 		mut known := false
 		mut callee_abi := f.calls[site].effective_abi(f.abi)
-		if target in ctx.contracts {
+		mut site_prototype := analysis.Prototype{}
+		mut has_site_prototype := false
+		if proto := ctx.site_prototypes[address] {
+			if proto.lifted && !proto.asserted {
+				callee_abi = proto.effective_abi(callee_abi)
+				reads = proto.reads
+				writes = proto.writes
+				clobbers = proto.clobbers
+				noreturn = proto.noreturn
+				known = true
+				site_prototype = proto.clone()
+				has_site_prototype = true
+			}
+		}
+		if !known && target in ctx.contracts {
 			contract := ctx.contracts[target]
 			if contract.known {
 				callee_abi = contract.effective_abi(callee_abi)
@@ -430,7 +446,7 @@ fn apply_call_contracts(mut f ir.Function, ctx &analysis.InterfaceContext) {
 				noreturn = contract.noreturn
 				known = true
 			}
-		} else if target in ctx.prototypes {
+		} else if !known && target in ctx.prototypes {
 			proto := ctx.prototypes[target].clone()
 			if proto.lifted {
 				callee_abi = proto.effective_abi(callee_abi)
@@ -461,6 +477,18 @@ fn apply_call_contracts(mut f ir.Function, ctx &analysis.InterfaceContext) {
 					f.append(call.block, read)
 				}
 			}
+			if has_site_prototype {
+				contract := analysis.prototype_contract(&site_prototype)
+				bits := contract.read_bits(callee_abi, reg)
+				if bits < f.insts[value].bits {
+					truncated := ir.Inst{ op: .trunc, bits: bits, a: value, address: address }
+					value = if call.instruction >= 0 {
+						f.insert_before(call.instruction, truncated)
+					} else {
+						f.append(call.block, truncated)
+					}
+				}
+			}
 			args << value
 		}
 		f.calls[site].arg_regs = roots.filter(ir.register_bits(it) <= 64)
@@ -472,5 +500,26 @@ fn apply_call_contracts(mut f ir.Function, ctx &analysis.InterfaceContext) {
 		f.calls[site].abi = callee_abi
 		f.calls[site].has_abi = true
 		f.calls[site].likely = false
+		if has_site_prototype {
+			f.calls[site].result_reg = if site_prototype.result.kind == .value {
+				site_prototype.result.reg
+			} else {
+				-1
+			}
+			f.calls[site].provenance = site_prototype.provenance.clone()
+			f.calls[site].stack_params.clear()
+			for parameter in site_prototype.params {
+				if parameter.loc.kind == .stack {
+					f.calls[site].stack_params << ir.StackParameter{ offset: parameter.loc.offset, bits: parameter.bits }
+				}
+			}
+			if call.instruction >= 0 && (site_prototype.result.kind != .value || site_prototype.result.reg != ir.result_register(f.abi)) {
+				for id in 0 .. f.insts.len {
+					if f.insts[id].op == .set_reg && f.insts[id].a == call.instruction && f.insts[id].reg == ir.result_register(f.abi) {
+						f.insts[id].op = .nop
+					}
+				}
+			}
+		}
 	}
 }

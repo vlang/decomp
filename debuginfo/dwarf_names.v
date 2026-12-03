@@ -3,6 +3,7 @@
 module debuginfo
 
 import libid
+import image
 
 fn string_attr(file &[]u8, sections &map[string]Span, unit &Unit, index int, name u64) ?string {
 	a := unit.attr(index, name)?
@@ -23,11 +24,13 @@ fn name_of(file &[]u8, sections &map[string]Span, unit &Unit, index int, depth i
 }
 
 struct TypeText {
-	text    string
-	class   libid.ParamClass = .other
-	scalar  libid.DebugType
-	pointee string
-	record  string
+	text            string
+	class           libid.ParamClass = .other
+	scalar          libid.DebugType
+	pointee         string
+	record          string
+	callable        libid.DebugFunctionType
+	callable_target bool
 }
 
 fn dwarf_scalar(encoding u64, size u64) libid.DebugType {
@@ -71,6 +74,9 @@ fn dwarf_indirect(tag u64, pointee &TypeText, missing bool, width u64) libid.Deb
 	inner := &pointee.scalar
 	if tag == 0x0f && width == 8 {
 		if missing { return libid.DebugType{ kind: .pointer, bits: 64, spelling: 'void *' } }
+		if pointee.callable_target {
+			return libid.DebugType{ kind: .pointer, bits: 64, spelling: 'void *' }
+		}
 		if pointee.record.len > 0 {
 			return libid.DebugType{ kind: .pointer, bits: 64, spelling: '${pointee.pointee} *', forward: pointee.record.clone() }
 		}
@@ -97,11 +103,24 @@ fn type_text(file &[]u8, sections &map[string]Span, unit &Unit, index int) TypeT
 		}
 	}
 	if target >= 0 { return type_name(file, sections, unit, target, 0) }
-	return TypeText{ text: if unit.dies[index].tag == 0x2e { 'void' } else { '' } }
+	return TypeText{
+		text: if unit.attr(index, 0x49) != none {
+			'?'
+		} else if unit.dies[index].tag == 0x2e {
+			'void'
+		} else {
+			''
+		}
+	}
 }
 
 fn type_name(file &[]u8, sections &map[string]Span, unit &Unit, index int, depth int) TypeText {
 	if depth > 8 || index < 0 || index >= unit.dies.len { return TypeText{ text: '?' } }
+	// A declaration can carry only DW_AT_signature. Its definition belongs to
+	// a type unit and supplies the record name used by pointer reconstruction.
+	if target := unit.referenced(index, 0x69) {
+		return type_name(file, sections, unit, target, depth + 1)
+	}
 	die := unit.dies[index]
 	name := string_attr(file, sections, unit, index, 0x03) or { '' }
 	inner := unit.referenced(index, 0x49) or { -1 }
@@ -148,15 +167,17 @@ fn type_name(file &[]u8, sections &map[string]Span, unit &Unit, index int, depth
 			size := unit.attr(index, 0x0b) or { Attr{ value: u64(unit.address_size) } }
 			qualifies_record := die.tag in [u64(0x26), 0x35] && pointee.record.len > 0
 			return TypeText{
-				text:    '${pointee.text}${suffix}'
-				class:   class
-				scalar:  dwarf_indirect(die.tag, &pointee, !has_target, size.value)
-				pointee: if qualifies_record {
+				text:            '${pointee.text}${suffix}'
+				class:           class
+				scalar:          dwarf_indirect(die.tag, &pointee, !has_target, size.value)
+				pointee:         if qualifies_record {
 					pointee.pointee + suffix
 				} else {
 					''
 				}
-				record:  if qualifies_record { pointee.record.clone() } else { '' }
+				record:          if qualifies_record { pointee.record.clone() } else { '' }
+				callable:        dwarf_callable_indirect(die.tag, &pointee, size.value)
+				callable_target: die.tag in [u64(0x26), 0x35] && pointee.callable_target
 			}
 		}
 		0x16 {
@@ -165,7 +186,7 @@ fn type_name(file &[]u8, sections &map[string]Span, unit &Unit, index int, depth
 			} else {
 				TypeText{}
 			}
-			return TypeText{ text: if name.len > 0 { name.clone() } else { '?' }, class: pointee.class, scalar: pointee.scalar.clone(), pointee: pointee.pointee.clone(), record: pointee.record.clone() }
+			return TypeText{ text: if name.len > 0 { name.clone() } else { '?' }, class: pointee.class, scalar: pointee.scalar.clone(), pointee: pointee.pointee.clone(), record: pointee.record.clone(), callable: pointee.callable.clone(), callable_target: pointee.callable_target }
 		}
 		0x13, 0x02, 0x17, 0x04 {
 			prefix := if die.tag == 0x17 {
@@ -191,7 +212,9 @@ fn type_name(file &[]u8, sections &map[string]Span, unit &Unit, index int, depth
 				record:  record
 			}
 		}
-		0x15 { return TypeText{ text: 'fn' } }
+		0x15 {
+			return TypeText{ text: 'fn', callable: dwarf_callable(file, sections, unit, index, depth + 1), callable_target: true }
+		}
 		0x3b {
 			return TypeText{ text: if name.len > 0 { name.clone() } else { '?' }, class: .integer }
 		}
@@ -212,13 +235,13 @@ fn debug_function(file &[]u8, sections &map[string]Span, unit &Unit, index int) 
 		}
 	}
 	convention := unit.attr(index, 0x36) or { Attr{ value: 1 } }
-	return libid.DebugName{ address: address, size: size, name: name.clone(), params_known: true, return_type: ret.text.clone(), result_type: ret.scalar.clone(), normal_calling_convention: convention.value == 1 }
+	return libid.DebugName{ address: address, size: size, name: name.clone(), params_known: true, return_type: ret.text.clone(), result_type: ret.scalar.clone(), normal_calling_convention: convention.value == 1, frame_base: debug_locations(file, sections, unit, index, 0x40) }
 }
 
 fn debug_parameter(file &[]u8, sections &map[string]Span, unit &Unit, index int) libid.DebugParam {
 	name := name_of(file, sections, unit, index, 0) or { '' }
 	typ := type_text(file, sections, unit, index)
-	return libid.DebugParam{ name: name.clone(), typ: typ.text.clone(), class: typ.class, scalar: typ.scalar.clone() }
+	return libid.DebugParam{ name: name.clone(), typ: typ.text.clone(), class: typ.class, scalar: typ.scalar.clone(), callable: typ.callable.clone(), locations: debug_locations(file, sections, unit, index, 2) }
 }
 
 fn debug_variable(file &[]u8, sections &map[string]Span, unit &Unit, index int) ?libid.DebugData {
@@ -252,7 +275,14 @@ fn collect_unit(file &[]u8, sections &map[string]Span, unit &Unit, mut info Info
 				info.functions[findex].variadic = true
 			}
 			0x34 {
-				if outer >= 0 { continue }
+				if outer >= 0 {
+					if findex := emitted[outer] {
+						if variable := debug_local(file, sections, unit, index) {
+							info.functions[findex].locals << variable.clone()
+						}
+					}
+					continue
+				}
 				if variable := debug_variable(file, sections, unit, index) {
 					info.data << variable.clone()
 				}
@@ -262,42 +292,13 @@ fn collect_unit(file &[]u8, sections &map[string]Span, unit &Unit, mut info Info
 	}
 }
 
-// read_dwarf reads the same name/type subset as upstream fd-names/dwarf.rs.
-// Unsupported locations, split/type units and cross-unit references remain unknown.
+// Normalize compressed/container sections, then resolve compile/type-unit references.
 pub fn read_dwarf(file &[]u8) !Info {
-	sections := elf_sections(file)!
-	mut compressed := []string{}
-	for section in sections {
-		if section.name.starts_with('.debug_') && section.flags & 0x800 != 0 {
-			compressed << section.name.clone()
-		}
+	arch := if file.len >= 20 && ((file[0] == 0x7f && (uint_at(file, 18, 2, file.len) or { 0 }) == 183) || ((uint_at(file, 0, 4, file.len) or { 0 }) == 0xfeedfacf && (uint_at(file, 4, 4, file.len) or { 0 }) == 0x0100000c)) {
+		image.Arch.aarch64
+	} else {
+		image.Arch.x86_64
 	}
-	if compressed.len > 0 {
-		return error('compressed DWARF sections are not read (${compressed.join(', ')})')
-	}
-	spans := section_map(&sections)
-	span := spans['.debug_info'] or { return error('no .debug_info section') }
-	if span.start >= span.end { return error('no .debug_info section') }
-	mut info := Info{ source: .dwarf }
-	read_units(file, &spans, span, mut info)
-	info.finish()
-	return info
-}
-
-fn read_units(file &[]u8, sections &map[string]Span, span Span, mut info Info) {
-	mut r := DwarfReader{ at: span.start, end: span.end }
-	mut failures := 0
-	for r.at < r.end {
-		mut unit := unit_header(file, mut r) or {
-			info.notes << 'DWARF unit headers: ${err} (the units after it are not read)'
-			break
-		}
-		if unit.unit_type !in [u64(1), u64(3)] { continue }
-		parse_unit(file, sections, mut unit) or {
-			failures++
-			continue
-		}
-		collect_unit(file, sections, &unit, mut info)
-	}
-	if failures > 0 { info.notes << '${failures} DWARF units could not be read to their end' }
+	input := dwarf_input(file, arch)!
+	return read_dwarf_input(&input, &Unit{})
 }

@@ -286,13 +286,21 @@ fn (s &Session) function_context(index int, prepared &Prepared, f &ir.Function, 
 		KindDemand{}
 	}
 	flow := if presentation { prepared.class_flow.of(index) } else { map[int]int{} }
+	mut site_prototypes := prepared.inputs.site_prototypes.clone()
+	mut site_types := prepared.inputs.site_prototype_types.clone()
+	for site, debug in prepared.inputs.debug_calls {
+		if debug.owner != address {
+			site_prototypes.delete(site)
+			site_types.delete(site)
+		}
+	}
 	return analysis.Context{
 		stack:     prepared.inputs.stack.clone()
 		interface: analysis.InterfaceContext{
 			contracts:        contracts
 			presented:        presented
 			prototypes:       prepared.inputs.prototypes.clone()
-			site_prototypes:  prepared.inputs.site_prototypes.clone()
+			site_prototypes:  site_prototypes
 			site_targets:     targets
 			site_abis:        site_abis
 			site_returns:     site_returns
@@ -315,7 +323,7 @@ fn (s &Session) function_context(index int, prepared &Prepared, f &ir.Function, 
 			flow:                 flow.clone()
 			this_class:           prepared.inputs.this_classes[address] or { flow[-2] or { -1 } }
 			prototype_types:      prepared.inputs.prototype_types.clone()
-			site_prototype_types: prepared.inputs.site_prototype_types.clone()
+			site_prototype_types: site_types
 			param_types:          types
 			records:              prepared.inputs.records.clone()
 			own:                  own_types

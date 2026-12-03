@@ -1,0 +1,259 @@
+{
+  "repository": "ucb-bar/berkeley-softfloat-3",
+  "commit": "afdc157e71f0d97508301ac0965defead49c679b",
+  "specialization": "8086",
+  "files": [
+    {
+      "path": "COPYING.txt",
+      "git_blob_sha1": "b5690face082dc71bc7a8c612db03daad9605696"
+    },
+    {
+      "path": "README.md",
+      "git_blob_sha1": "d468020492c596c8a5c1224804ed1e109762cfd7"
+    },
+    {
+      "path": "source/8086/s_commonNaNToExtF80UI.c",
+      "git_blob_sha1": "7325468ff1f95596b943e59800944c814d358b5a"
+    },
+    {
+      "path": "source/8086/s_commonNaNToF32UI.c",
+      "git_blob_sha1": "982c1edf6a4b8eed265df841531e20914e93bebd"
+    },
+    {
+      "path": "source/8086/s_commonNaNToF64UI.c",
+      "git_blob_sha1": "d88c68adeb31370d69952c8bcd2ada1087245e91"
+    },
+    {
+      "path": "source/8086/s_extF80UIToCommonNaN.c",
+      "git_blob_sha1": "8b8c92780fc0ec51f35beffb9821527238e4cdf2"
+    },
+    {
+      "path": "source/8086/s_f32UIToCommonNaN.c",
+      "git_blob_sha1": "f4734db7a8818f51b0942ac86d57e8cddc43837e"
+    },
+    {
+      "path": "source/8086/s_f64UIToCommonNaN.c",
+      "git_blob_sha1": "9a481a74f04264bb0bdd38cea8d97a4d7c80f03a"
+    },
+    {
+      "path": "source/8086/s_propagateNaNExtF80UI.c",
+      "git_blob_sha1": "fa2daae2ef196334bd41f5bbb783f9b1af9f8b48"
+    },
+    {
+      "path": "source/8086/softfloat_raiseFlags.c",
+      "git_blob_sha1": "7a1aee9305573f797a05873103f7ac4c7c5493be"
+    },
+    {
+      "path": "source/8086/specialize.h",
+      "git_blob_sha1": "a9166e170a218c280ca960794af8949bdbcdb6f1"
+    },
+    {
+      "path": "source/extF80_add.c",
+      "git_blob_sha1": "c19d25c1cdd10b8fcbefccf39ff2e447378a6cd1"
+    },
+    {
+      "path": "source/extF80_div.c",
+      "git_blob_sha1": "7d649c5496571a9a6bbb9b946bbdc9706a7cfe5e"
+    },
+    {
+      "path": "source/extF80_eq.c",
+      "git_blob_sha1": "60f29dafa91da3c23766327e1e2a28566d919c5c"
+    },
+    {
+      "path": "source/extF80_lt_quiet.c",
+      "git_blob_sha1": "711652c7db09a99151fbfdf3646c0000fc712bdd"
+    },
+    {
+      "path": "source/extF80_mul.c",
+      "git_blob_sha1": "c0c50a6ca893b19da622078980499b113c2a2231"
+    },
+    {
+      "path": "source/extF80_roundToInt.c",
+      "git_blob_sha1": "8103dae8f43ea5d595182b1e4f8cc0ea2d7106af"
+    },
+    {
+      "path": "source/extF80_sqrt.c",
+      "git_blob_sha1": "5d328a0e4a3fdd62594b7c929c6db2b053e453b9"
+    },
+    {
+      "path": "source/extF80_sub.c",
+      "git_blob_sha1": "494d3162c8ec7a9ee66e27c8a1d4121f616814f6"
+    },
+    {
+      "path": "source/extF80_to_f32.c",
+      "git_blob_sha1": "357f56e9db96c5c549061d418d3ffbdebf5a4427"
+    },
+    {
+      "path": "source/extF80_to_f64.c",
+      "git_blob_sha1": "c38739925b8151950c27543e060508f82e89b97d"
+    },
+    {
+      "path": "source/extF80_to_i32.c",
+      "git_blob_sha1": "549ca76591c670ee91cc9d4af58b8d05e9ddf3f2"
+    },
+    {
+      "path": "source/extF80_to_i64.c",
+      "git_blob_sha1": "35f55de85cf41c105a542038c631077c18b22bf7"
+    },
+    {
+      "path": "source/f32_to_extF80.c",
+      "git_blob_sha1": "8d35457010a7acf5ff278cdcc68486a791f8a1ce"
+    },
+    {
+      "path": "source/f64_to_extF80.c",
+      "git_blob_sha1": "553ebd0c583410ef66cf32e9a661accbd3e59981"
+    },
+    {
+      "path": "source/i64_to_extF80.c",
+      "git_blob_sha1": "7253cf78ca49ea6576eae0b67a199559a7b02915"
+    },
+    {
+      "path": "source/include/internals.h",
+      "git_blob_sha1": "d442645fd9985ac6a1e33e67b7cef3d69a54a4d0"
+    },
+    {
+      "path": "source/include/primitiveTypes.h",
+      "git_blob_sha1": "e3054006866ddeddf91bff054d0197963ae42f1b"
+    },
+    {
+      "path": "source/include/primitives.h",
+      "git_blob_sha1": "10847817a766e1ec0cc033bb11d7fad991f94a36"
+    },
+    {
+      "path": "source/include/softfloat.h",
+      "git_blob_sha1": "ba1b03e1c5711fe7332c6844297bee5b2f797896"
+    },
+    {
+      "path": "source/include/softfloat_types.h",
+      "git_blob_sha1": "25039b54ed250a0adfd2b158ba1d0009a92c1ee1"
+    },
+    {
+      "path": "source/s_add128.c",
+      "git_blob_sha1": "984664360d15caab8b14318e7bff0e5c16cf96b2"
+    },
+    {
+      "path": "source/s_addMagsExtF80.c",
+      "git_blob_sha1": "6e7d1a6ff51958dadd3095c167b7ebd5c87049d4"
+    },
+    {
+      "path": "source/s_approxRecip32_1.c",
+      "git_blob_sha1": "f4fdbfe5b07622ea4baac8b5a46a871b82fe8959"
+    },
+    {
+      "path": "source/s_approxRecipSqrt32_1.c",
+      "git_blob_sha1": "28eca6495dd0e36fe4d65796470c01d1fac5c5d9"
+    },
+    {
+      "path": "source/s_approxRecipSqrt_1Ks.c",
+      "git_blob_sha1": "7a8663b51239c5b94832ecb3927dfd9dd732cee4"
+    },
+    {
+      "path": "source/s_approxRecip_1Ks.c",
+      "git_blob_sha1": "54b1b0fab54643aba9b8d7452c06c18ee139a99e"
+    },
+    {
+      "path": "source/s_countLeadingZeros32.c",
+      "git_blob_sha1": "a7c50cd4546b2cd0c25b4e5444a433378af66c80"
+    },
+    {
+      "path": "source/s_countLeadingZeros64.c",
+      "git_blob_sha1": "34745b12e009d24891cbd86b422b707b6f0574b5"
+    },
+    {
+      "path": "source/s_countLeadingZeros8.c",
+      "git_blob_sha1": "0cc60a1108aafd7f2033b2326519d39921460150"
+    },
+    {
+      "path": "source/s_le128.c",
+      "git_blob_sha1": "da3d624274dc160def68fd393d7667153abf06d5"
+    },
+    {
+      "path": "source/s_lt128.c",
+      "git_blob_sha1": "b7819917443b4e10391aea713de5eb0f8650ae68"
+    },
+    {
+      "path": "source/s_mul64ByShifted32To128.c",
+      "git_blob_sha1": "ea8d486a10728d6dcc72a697a7cae22d3b7dad1b"
+    },
+    {
+      "path": "source/s_mul64To128.c",
+      "git_blob_sha1": "0a3c2b992c3a9d9f3ad93496cd0620ab1c50d973"
+    },
+    {
+      "path": "source/s_normRoundPackToExtF80.c",
+      "git_blob_sha1": "2518bf44a8a0263b19f3a2c83b73b69e6fcf538c"
+    },
+    {
+      "path": "source/s_normSubnormalExtF80Sig.c",
+      "git_blob_sha1": "e6f2e4b62bbe65278ebf23437c1ea1b19dbed34a"
+    },
+    {
+      "path": "source/s_normSubnormalF32Sig.c",
+      "git_blob_sha1": "b48e10d78d89e34dada4b5b6ed05ed24b2040219"
+    },
+    {
+      "path": "source/s_normSubnormalF64Sig.c",
+      "git_blob_sha1": "f78615982a59b0b4abc7fe0dd4d3cd398b25d88e"
+    },
+    {
+      "path": "source/s_roundPackToExtF80.c",
+      "git_blob_sha1": "a5ea38c601bdba7f695a6d6c9af0c6454d375a00"
+    },
+    {
+      "path": "source/s_roundPackToF32.c",
+      "git_blob_sha1": "f1eb0c2abc9753ae65e5d4777fbc0d52ab75322d"
+    },
+    {
+      "path": "source/s_roundPackToF64.c",
+      "git_blob_sha1": "98c1639a4363ed3da0eddb4d0af8bb65683ddb59"
+    },
+    {
+      "path": "source/s_roundToI32.c",
+      "git_blob_sha1": "1999dcf56c78bb8bfe33c9449e79bec9bcc122cd"
+    },
+    {
+      "path": "source/s_roundToI64.c",
+      "git_blob_sha1": "d1e9d27992edf48b9226b086dc3ae017fe70cfba"
+    },
+    {
+      "path": "source/s_shiftRightJam128.c",
+      "git_blob_sha1": "633e1127c28a52738797c75f45b8d1baadcc24f2"
+    },
+    {
+      "path": "source/s_shiftRightJam32.c",
+      "git_blob_sha1": "be4622abe69b27da47ef304240cf4d740d07e780"
+    },
+    {
+      "path": "source/s_shiftRightJam64.c",
+      "git_blob_sha1": "733c1736c48c048bc412f0a9235770d6ec660aa5"
+    },
+    {
+      "path": "source/s_shiftRightJam64Extra.c",
+      "git_blob_sha1": "2c5609b1c8945c1f77eff7acd8fd8b96aee0640c"
+    },
+    {
+      "path": "source/s_shortShiftLeft128.c",
+      "git_blob_sha1": "9e0b8beeeb5c0ef019877fc6d84e6fb6c138de43"
+    },
+    {
+      "path": "source/s_shortShiftRightJam64.c",
+      "git_blob_sha1": "1a7724f985d6269f3a33829cc4386cd10b63984c"
+    },
+    {
+      "path": "source/s_shortShiftRightJam64Extra.c",
+      "git_blob_sha1": "680369c7a6577012f065478e95599dcbd1d6fb95"
+    },
+    {
+      "path": "source/s_sub128.c",
+      "git_blob_sha1": "4691aec1994660f9ccfdd584a7b7961b5dd0a53a"
+    },
+    {
+      "path": "source/s_subMagsExtF80.c",
+      "git_blob_sha1": "86ffd9b89e21e68f5923ef454ccd98d6dadd8c67"
+    },
+    {
+      "path": "source/softfloat_state.c",
+      "git_blob_sha1": "277d76f9589c41c05440a195f5927924098b403b"
+    }
+  ]
+}

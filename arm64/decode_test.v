@@ -227,7 +227,7 @@ fn test_unknown_and_truncated_words_remain_visible() {
 	unknown := instruction(0x04800000) // SVE outside the fixed-width scalar/NEON model
 	assert unknown.arm_unknown
 	assert unknown.reads_memory && unknown.writes_memory
-	for root in x86.arm_x0 .. x86.num_roots {
+	for root in x86.arm_x0 .. x86.arm_fpsr + 1 {
 		assert unknown.read_regs.contains(root) && unknown.write_regs.contains(root)
 	}
 	for count in 0 .. 4 {

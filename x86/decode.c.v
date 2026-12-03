@@ -16,6 +16,7 @@ struct C.fd_x86_operand {
 	base                int
 	index               int
 	scale               int
+	element_width       int
 	read                int
 	write               int
 	conditional_read    int
@@ -42,6 +43,12 @@ struct C.fd_x86_instruction {
 	repne               int
 	locked              int
 	encoding            int
+	vector_length       int
+	mask_reg            int
+	mask_mode           int
+	broadcast           int
+	rounding            int
+	sae                 int
 	displacement_offset int
 	displacement_size   int
 	immediate_offset    int
@@ -100,8 +107,10 @@ fn from_raw(raw &C.fd_x86_instruction, address u64) Instruction {
 			if op.read != 0 { reads.add_register(reg) }
 			if op.write != 0 { writes.add_register(reg) }
 			// VEX/EVEX writes clear upper vector lanes even for a 128-bit destination.
-			if op.write != 0 && raw.encoding != 0 && int(reg) >= int(Register.xmm0) && int(reg) <= int(Register.xmm15) {
-				writes.insert(root_ymm0h + int(reg) - int(Register.xmm0))
+			if op.write != 0 && raw.encoding in [3, 4] && int(reg) >= int(Register.xmm0) && int(reg) <= int(Register.zmm31) {
+				number := (int(reg) - int(Register.xmm0)) % 32
+				for lane in reg.width() / 64 .. 8 { writes.insert(vector_lane_root(number, lane)) }
+				if number < 16 && reg.width() == 128 { writes.insert(root_ymm0h + number) }
 			}
 		}
 		if kind == .memory {
@@ -120,6 +129,7 @@ fn from_raw(raw &C.fd_x86_instruction, address u64) Instruction {
 		operands << Operand{
 			kind:              kind
 			width:             op.width
+			element_width:     op.element_width
 			reg:               reg
 			immediate:         op.immediate
 			is_signed:         op.is_signed != 0
@@ -138,6 +148,9 @@ fn from_raw(raw &C.fd_x86_instruction, address u64) Instruction {
 		for n in 0 .. 16 {
 			writes.insert(root_ymm0h + n)
 			if mnemonic == 'vzeroall' { writes.insert(root_xmm0 + n) }
+			for lane in (if mnemonic == 'vzeroall' { 0 } else { 2 }) .. 8 {
+				writes.insert(vector_lane_root(n, lane))
+			}
 		}
 	}
 	mut flow := match raw.category {
@@ -179,6 +192,12 @@ fn from_raw(raw &C.fd_x86_instruction, address u64) Instruction {
 		rep:                 raw.rep != 0
 		repne:               raw.repne != 0
 		locked:              raw.locked != 0
+		vector_length:       raw.vector_length
+		mask_register:       checked_register(raw.mask_reg)
+		mask_mode:           raw.mask_mode
+		broadcast:           raw.broadcast
+		rounding:            raw.rounding
+		sae:                 raw.sae != 0
 		displacement_offset: raw.displacement_offset
 		displacement_size:   raw.displacement_size
 		immediate_offset:    raw.immediate_offset

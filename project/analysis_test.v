@@ -1,5 +1,32 @@
 module project
 
+import ir
+
+fn test_analysis_clobbers_cover_the_complete_register_bank_and_remain_bounded() {
+	mut names := []string{}
+	mut quoted := []string{}
+	for reg in 0 .. ir.register_count {
+		if !ir.valid_effect_register(reg, false) { continue }
+		name := ir.register_name(reg)
+		assert ir.effect_register(name.clone(), .sysv)! == reg
+		names << name.clone()
+		quoted << '"${name}"'
+	}
+	// A complete x86 declaration exceeds the old 236-root parser limit.
+	assert names.len > 236
+	text := '{"kind":"signature","address":"0x1000","abi":"sysv","params":[],"result":null,"clobbers":[' + quoted.join(',') + ']}'
+	record := parse_analysis_record(&text)!
+	assert record.has_clobbers
+	assert record.clobbers == names
+	too_many := []string{len: ir.register_count + 1, init: '"rax"'}
+	oversized := '{"kind":"signature","address":"0x1000","params":[],"result":null,"clobbers":[' + too_many.join(',') + ']}'
+	if _ := parse_analysis_record(&oversized) {
+		assert false, 'unbounded clobber list was accepted'
+	} else {
+		assert err.msg().contains('clobbers exceeds ${ir.register_count} entries')
+	}
+}
+
 fn test_analysis_records_preserve_addresses_and_explicit_retractions() {
 	text := '[{"kind":"function","address":"0xffffffffffffff00","end":"0xffffffffffffff80","by":"reviewer"},{"kind":"noreturn","address":"0x1000","noreturn":false}]'
 	records := parse_analysis_records(&text) or { panic(err) }

@@ -134,6 +134,26 @@ fn pdb_sample(info_age u32) []u8 {
 	return pdb_msf(&streams)
 }
 
+fn test_pdb_scalar_callback_prototype_keeps_unknown_types_unknown() {
+	args := pdb_words([u32(1), 0x0076])
+	mut records := pdb_record(0x1201, &args)
+	mut procedure := pdb_words([u32(0x0076)])
+	procedure << [u8(0), 0, 1, 0]
+	procedure << pdb_words([u32(0x1000)])
+	records << pdb_record(0x1008, &procedure)
+	pointer := pdb_words([u32(0x1001), 12])
+	records << pdb_record(0x1002, &pointer)
+	mut bytes := pdb_words([u32(20040203), 20, 0x1000, 0x1003, u32(records.len)])
+	bytes << records
+	types := read_pdb_types(bytes)
+	callback := type_name(&types, 0x1002, 0)
+	assert callback.scalar.kind == .pointer && callback.scalar.bits == 64
+	assert callback.callable.known && callback.callable.normal_calling_convention
+	assert callback.callable.params.len == 1 && callback.callable.params[0].bits == 64
+	assert callback.callable.result_type.signed && !callback.callable.result_void
+	assert !type_name(&types, 0x1234, 0).callable.known
+}
+
 fn test_pdb_names_types_parameters_modules_and_identity() {
 	bytes := pdb_sample(7)
 	rvas := []u64{}
@@ -145,9 +165,12 @@ fn test_pdb_names_types_parameters_modules_and_identity() {
 	f := &facts.functions[0]
 	assert f.address == u64(0x140001010) && f.name == 'add' && f.size == 0x20
 	assert f.return_type == 'int' && f.params_known && !f.variadic
+	assert f.result_type.kind == .integer && f.result_type.bits == 32 && f.result_type.signed
+	assert f.normal_calling_convention
+	assert f.locals.len == 1 && f.locals[0].name == 'temporary'
 	assert f.params.len == 2
-	assert f.params[0] == DebugParam{ name: 'a', typ: 'int', class: .integer }
-	assert f.params[1] == DebugParam{ name: 's', typ: 'char*', class: .integer }
+	assert f.params[0] == DebugParam{ name: 'a', typ: 'int', class: .integer, scalar: DebugType{ kind: .integer, bits: 32, signed: true, spelling: 'int32_t' } }
+	assert f.params[1] == DebugParam{ name: 's', typ: 'char*', class: .integer, scalar: DebugType{ kind: .pointer, bits: 64, spelling: 'int8_t *' } }
 	assert facts.data.len == 2 && facts.data[0].name == 'counter' && facts.data[1].name == 'table'
 	assert facts.modules.modules.len == 1
 	assert facts.modules.modules[0].compiler == [u16(19), 38, 33030, 0]!

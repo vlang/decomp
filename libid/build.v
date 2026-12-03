@@ -64,6 +64,8 @@ pub mut:
 	size                      u64
 	name                      string
 	params                    []DebugParam
+	locals                    []DebugVariable
+	frame_base                []DebugLocation
 	params_known              bool
 	return_type               string
 	result_type               DebugType
@@ -79,10 +81,65 @@ pub enum ParamClass {
 
 pub struct DebugParam implements IClone {
 pub mut:
-	name   string
-	typ    string
-	class  ParamClass
-	scalar DebugType
+	name      string
+	typ       string
+	class     ParamClass
+	scalar    DebugType
+	callable  DebugFunctionType
+	locations []DebugLocation
+}
+
+// A nonrecursive prototype for a pointer to a scalar/void function. Unknown
+// aggregates, nested callables, and missing metadata never become a prototype.
+pub struct DebugFunctionType implements IClone {
+pub:
+	params                    []DebugType
+	result_type               DebugType
+	result_void               bool
+	known                     bool
+	normal_calling_convention bool
+	variadic                  bool
+}
+
+// Locations are image-PC intervals with an exclusive end. A zero/zero range
+// applies throughout the containing scope. Register names use the image's
+// machine convention (rax/rbp/xmm0 or x0/sp/v0), not host register numbers.
+pub enum DebugStorageKind {
+	unknown
+	register
+	register_offset
+	frame_offset
+	cfa_offset
+	address
+	constant
+}
+
+pub struct DebugPiece implements IClone {
+pub:
+	kind       DebugStorageKind
+	register   string
+	offset     i64
+	value      u64
+	bits       int
+	bit_offset int
+}
+
+pub struct DebugLocation implements IClone {
+pub:
+	start     u64
+	end       u64
+	pieces    []DebugPiece
+	supported bool
+	// Preserve unsupported expressions for inspection; never invent storage.
+	expression []u8
+}
+
+pub struct DebugVariable implements IClone {
+pub mut:
+	name      string
+	typ       string
+	scalar    DebugType
+	locations []DebugLocation
 }
 
 pub enum DebugTypeKind {

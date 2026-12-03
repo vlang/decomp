@@ -76,9 +76,19 @@ fn fill_source_call_index(img &image.Image, program &discover.Program, mut resul
 		}
 		if import_index >= 0 && !ambiguous { result.thunks[f.address] = import_index }
 	}
+	// A real call and its possible fall-in to the next function can share one
+	// instruction address. Source arguments belong to the real call. Index it
+	// first so an inferred tail edge cannot replace its callee or denominator.
+	mut actual_calls := map[u64]bool{}
+	for f in program.functions {
+		for call in f.calls {
+			if !call.tail { actual_calls[call.address] = true }
+		}
+	}
 	mut counted := map[u64]bool{}
 	for f in program.functions {
 		for call in f.calls {
+			if call.tail && call.address in actual_calls { continue }
 			callee := source_resolve_call(&result, &call) or { continue }
 			result.callees[call.address] = callee
 			if call.address in counted { continue }

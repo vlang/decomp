@@ -36,9 +36,10 @@ fn c_name_rules_for_arch(arch image.Arch) CNameRules {
 		'__unknown_target', '__unset_stack', '__urem', '__urem_wide', '__width_mask'] {
 		exact[word] = true
 	}
-	first := if arch == .aarch64 { x86.arm_x0 } else { 0 }
-	last := if arch == .aarch64 { ir.register_count } else { x86.arm_x0 }
-	for reg in first .. last { exact[ir.register_name(reg)] = true }
+	for reg in 0 .. ir.register_count {
+		arm_register := reg >= x86.arm_x0 && reg <= x86.arm_fpsr
+		if (arch == .aarch64) == arm_register { exact[ir.register_name(reg)] = true }
+	}
 	for stem in ['__entry_register', '__unknown_register', '__clobbered_register', '__call_result'] {
 		exact[stem] = true
 		for bits in [80, 128, 512] { exact['${stem}${bits}'] = true }

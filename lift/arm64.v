@@ -70,6 +70,7 @@ fn arm64_function(img &image.Image, program &discover.Program, graph &discover.F
 		match block.end {
 			.ret {
 				// RET reads the link register; it does not pop or adjust SP.
+				arm64_authenticated_return(mut f, bi, last)
 				value := read_root(mut f, bi, result_root, 64, last.address)
 				f.set_term(bi, ir.Term{ kind: .ret, value: value, address: last.address })
 			}
@@ -99,7 +100,7 @@ fn arm64_function(img &image.Image, program &discover.Program, graph &discover.F
 			}
 			.indirect_jump {
 				value := if last.visible_count > 0 {
-					arm64_read_operand(mut f, bi, &last.operands[0], 64, last.address)
+					arm64_branch_target(mut f, bi, last)
 				} else {
 					-1
 				}
@@ -156,22 +157,24 @@ fn arm64_external_tail(mut f ir.Function, block int, img &image.Image, program &
 }
 
 fn arm64_call(mut f ir.Function, block int, img &image.Image, program &discover.Program, ins &x86.Instruction, target u64, recovered_slot u64, tail bool, asserted_target bool) {
-	slot := if asserted_target {
+	authenticated := arm64_authenticated_branch(ins)
+	call_target := if authenticated && !asserted_target { u64(0) } else { target }
+	slot := if asserted_target || authenticated {
 		u64(0)
 	} else {
 		ins.constant_memory_address() or { recovered_slot }
 	}
-	name := callee_name(program, img, target, slot)
-	indirect := if !ins.has_target && target == 0 && name.len == 0 && ins.visible_count > 0 {
-		arm64_read_operand(mut f, block, &ins.operands[0], 64, ins.address)
+	name := callee_name(program, img, call_target, slot)
+	indirect := if authenticated || (!ins.has_target && call_target == 0 && name.len == 0 && ins.visible_count > 0) {
+		arm64_branch_target(mut f, block, ins)
 	} else {
 		-1
 	}
 	abi := image_call_abi(img)
 	args := arm64_call_arguments(mut f, block, ins.address, abi)
-	site := f.add_call(ir.CallSite{ name: name, target: target, slot: slot, indirect: indirect, args: args, arg_regs: ir.call_input_registers(abi), writes: ir.caller_saved_registers(abi), likely: true, abi: abi, has_abi: true })
+	site := f.add_call(ir.CallSite{ name: name, target: call_target, slot: slot, indirect: indirect, args: args, arg_regs: ir.call_input_registers(abi), writes: ir.caller_saved_registers(abi), likely: true, abi: abi, has_abi: true })
 	if tail {
-		f.set_term(block, ir.Term{ kind: .tail_call, value: indirect, target_address: target, site: site, address: ins.address })
+		f.set_term(block, ir.Term{ kind: .tail_call, value: indirect, target_address: call_target, site: site, address: ins.address })
 		return
 	}
 	// BL/BLR supplies the return link before entering the callee. The ABI then

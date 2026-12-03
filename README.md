@@ -24,6 +24,11 @@ Python 3, a C++ compiler, and `strip`. CI covers
 Linux x86-64 and ARM64 hosts. Both hosts can decompile either target architecture.
 The pinned compiler revision is
 [`bcc7f9b287e07a8f2dbaaeed4b01c659445840a4`](https://github.com/vlang/v/commit/bcc7f9b287e07a8f2dbaaeed4b01c659445840a4).
+CI applies the narrow map-metadata allocation fix documented in
+[the compiler build notes](docs/COMPILER_BUILD.md). `sh tools/build_v.sh`
+builds those reviewed V and bootstrap sources in a fresh `.tools/v` directory,
+including the GC runtime from pinned source. It requires GCC and Binutils.
+Use `make V="$PWD/.tools/v/v"` with that compiler.
 
 On ARM64 Linux, tests additionally need the `gcc-x86-64-linux-gnu`,
 `g++-x86-64-linux-gnu`, `binutils-x86-64-linux-gnu`, and `libc6-dev-amd64-cross`
@@ -600,9 +605,12 @@ The text describes recovered machine operations. It is pseudocode, not the
 original source or a promise that a translation unit recompiles. Integer values
 retain their machine widths. Floating operations use bit patterns and helpers,
 so a scalar floating result can appear as `uint64_t` rather than a guessed C
-return type. For ELF binaries with DWARF, supported scalar result and
-register parameter types can appear in the emitted signature. The JSON
-signature reports `dwarf` when Decomp uses those types. Function signatures,
+return type. Validated DWARF and PDB metadata can provide supported scalar
+results and register or stack parameters, scalar/void callback prototypes, and
+local names at proven storage locations. ELF separate debug files, compressed
+sections, split/type units and Mach-O/dSYM data are supported within the
+[documented debug recovery subset](docs/DEBUG_RECOVERY.md). Explicit analyst
+interfaces and frame names take precedence. Function signatures,
 incomplete argument lists, and uncertain
 metadata remain marked as likely or asserted.
 
@@ -1053,9 +1061,12 @@ The [completed x86 parity validation report](docs/VALIDATION.md) and
 tested revision before ARM64 integration, 83 passing native V suites, all four
 then-existing CLI suites under normal and production builds, and results for
 four small and eight medium corpus inputs.
-The report preserves Lua's shared unsupported x87 effects, skipped execution
-samples and the original Rust tests blocked by `ptrace`. The complete upstream
-29-entry corpus has not been run, and no full output or performance parity is claimed.
+That historical report preserves Lua's then-unsupported x87 effects, skipped
+execution samples and the original Rust tests blocked by `ptrace`. The later
+[instruction coverage](SUPPORTED_INSTRUCTIONS.md#x87-extended-precision-and-mmx)
+and [x87 runtime validation](docs/X87_RUNTIME.md) document the concrete subset
+now implemented and its remaining limits. The complete upstream 29-entry corpus
+has not been run, and no full output or performance parity is claimed.
 The [quality benchmark](docs/QUALITY_BENCHMARK.md) measures unassisted discovery,
 unknown instruction forms, independent source/emitted-C behavior, control flow,
 type recovery, readability indicators, and cold/warm/edit latency. It includes

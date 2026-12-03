@@ -434,16 +434,22 @@ def _compile_command(spec, source, binary, chain, work):
 
 
 def _strip_tool(spec):
-    candidates = ["llvm-strip"]
+    candidates = []
     arch, fmt = spec["architecture"], spec["format"]
     if fmt == "elf":
+        # Prefer the target's binutils for ELF. LLVM 19 rejects GNU ld's
+        # zero-sized trailing LOAD segment in the ARM64 C++ fixtures, even
+        # though that segment does not reference any file bytes.
         candidates += [f"{arch}-linux-gnu-strip"]
         if arch == host_architecture() and platform.system() != "Darwin":
             candidates.append("strip")
+        candidates.append("llvm-strip")
     elif fmt == "pe":
-        candidates.append(f"{arch}-w64-mingw32-strip")
-    elif platform.system() == "Darwin":
-        candidates.append("strip")
+        candidates += ["llvm-strip", f"{arch}-w64-mingw32-strip"]
+    else:
+        candidates.append("llvm-strip")
+        if platform.system() == "Darwin":
+            candidates.append("strip")
     return next((shutil.which(value) for value in candidates if shutil.which(value)), None)
 
 

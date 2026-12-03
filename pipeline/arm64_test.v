@@ -7,6 +7,7 @@ import ir
 import math.bits as fbits
 import os
 import project
+import x86
 
 fn arm64_placed(header string, prototype string, abi ir.Abi) PlacedSig {
 	types := project.parse_types_for_target(&header, project_target_abi(abi)) or { panic(err) }
@@ -123,7 +124,7 @@ fn arm64_run_fixture(s &Session, name string, regs &[]u64, memory &map[u64]u8) !
 	optimized := ir.evaluate_with_memory(&after, regs, memory, 100000, ir.EvalOptions{}, &s.img)!
 	assert original.return_value == optimized.return_value
 	assert original.memory == optimized.memory
-	for reg in 134 .. ir.register_count {
+	for reg in x86.arm_x0 .. x86.arm_fpsr + 1 {
 		if !ir.is_arithmetic_flag(reg) {
 			assert original.registers[reg] == optimized.registers[reg]
 		}

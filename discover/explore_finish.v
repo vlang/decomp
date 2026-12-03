@@ -108,6 +108,10 @@ fn finish_exploration(img &image.Image, ctx &DiscoveryContext, mut f Function, w
 		for bi < f.blocks.len && f.blocks[bi].end_address <= call.address { bi++ }
 		if bi == f.blocks.len { break }
 		if f.blocks[bi].address <= call.address {
+			// A speculative fall-in can become a nonreturning call after frame
+			// analysis. Its synthetic tail record no longer describes an edge in
+			// the final graph, even when it shares the surviving call's address.
+			if call.tail && f.blocks[bi].end !in [.tail_call, .branch] { continue }
 			live_calls << call.clone()
 		}
 	}

@@ -353,7 +353,7 @@ fn read_pdb_into(data &[]u8, base u64, fallback_rvas &[]u64, mut out PdbFacts) !
 						has_compiler = true
 						break
 					}
-					read_module_symbols(&symbols, end, base, &rvas, &tpi, &ipi, mut procs, mut out.data)
+					read_module_symbols(&symbols, end, base, &rvas, &tpi, &ipi, (u16(dbi[58]) | (u16(dbi[59]) << 8)), mut procs, mut out.data)
 				}
 			} else {
 				out.notes << 'module symbol stream ${stream} could not be read'
@@ -430,6 +430,10 @@ fn merge_pdb_functions(procedures &[]DebugName, mut functions []DebugName) {
 				functions[i].params = proc.params.clone()
 				functions[i].params_known = proc.params_known
 				functions[i].return_type = proc.return_type.clone()
+				functions[i].result_type = proc.result_type.clone()
+				functions[i].normal_calling_convention = proc.normal_calling_convention
+				functions[i].locals = proc.locals.clone()
+				functions[i].frame_base = proc.frame_base.clone()
 				functions[i].variadic = proc.variadic
 			}
 		} else {

@@ -4,48 +4,58 @@ module pipeline
 import ir
 import libid
 import strings
+import analysis
 
-fn debug_argument_registers(info &libid.DebugName, abi ir.Abi) []int {
-	if !info.params_known { return []int{} }
-	args := ir.argument_registers(abi)
-	mut registers := []int{cap: info.params.len}
-	mut integers := 0
-	mut floats := 0
-	for i, param in info.params {
-		if param.class == .other { break }
-		mut reg := -1
-		if abi == .win64 {
-			if i < 4 {
-				reg = if param.class == .floating { ir.vector_register(abi, i) } else { args[i] }
-			}
-		} else if param.class == .floating && !(abi == .windows_arm64 && info.variadic) {
-			if floats < 8 { reg = ir.vector_register(abi, floats) }
-			floats++
-		} else {
-			if integers < args.len { reg = args[integers] }
-			integers++
+fn debug_parameters(info &libid.DebugName, abi ir.Abi) []analysis.ProtoParam {
+	if !info.params_known || !info.normal_calling_convention { return []analysis.ProtoParam{} }
+	mut params := []ScalarParameter{}
+	for param in info.params {
+		// An aggregate or an unknown type can consume several ABI slots. Do not
+		// guess the locations of the parameters following it.
+		if param.class == .other || param.scalar.kind == .unknown || param.scalar.bits !in [
+			8,
+			16,
+			32,
+			64,
+		] {
+			break
 		}
-		registers << reg
+		params << ScalarParameter{
+			name:  param.name.clone()
+			class: if param.scalar.kind == .floating {
+				analysis.ValueClass.float_
+			} else if param.scalar.kind == .pointer {
+				analysis.ValueClass.pointer
+			} else {
+				analysis.ValueClass.int_
+			}
+			bits:  param.scalar.bits
+		}
 	}
-	return registers
+	placed := place_prototype(abi, &info.name, &params, analysis.ResultShape{ kind: .void_ }, .int_, analysis.CType{}, info.variadic, .none_, 0, false, false)
+	return placed.prototype.params.clone()
 }
 
-fn (s &Session) debug_presentation(address u64, abi ir.Abi, mut names map[int]string, mut out strings.Builder) {
+fn (s &Session) debug_presentation(address u64, abi ir.Abi, asserted bool, mut names map[int]string, mut out strings.Builder) {
 	info := s.debug.function_at(address) or { return }
 	mut params := []string{}
 	for param in info.params { params << '${param.typ} ${param.name}'.trim_space() }
 	if info.variadic { params << '...' }
 	prototype := '${info.return_type} ${info.name}(${params.join(', ')})'
 	out.writeln(' * ${s.debug.source} signature: ${prototype.replace('*/', '* /')}')
-	for index, reg in debug_argument_registers(&info, abi) {
-		if reg >= 0 && info.params[index].name.len > 0 {
-			names[reg] = info.params[index].name.clone()
+	// Metadata remains useful evidence, but an analyst's explicit interface owns
+	// its names and storage. Register-based debug names can describe a different
+	// ABI (or stale metadata), including on inherited import signatures.
+	if asserted { return }
+	for index, param in debug_parameters(&info, abi) {
+		if param.loc.kind == .register && info.params[index].name.len > 0 {
+			names[param.loc.reg] = info.params[index].name.clone()
 		}
 	}
 }
 
 fn (s &Session) typed_debug_signature(address u64) ?libid.DebugName {
-	if s.debug.source != .dwarf || s.annotations['func:0x${address:x}'].sig.len > 0 { return none }
+	if s.debug.source == .none_ || s.annotations['func:0x${address:x}'].sig.len > 0 { return none }
 	info := s.debug.function_at(address)?
 	if !info.normal_calling_convention { return none }
 	return info
@@ -75,20 +85,31 @@ fn debug_type_hint(typ &libid.DebugType) ir.TypeHint {
 	return ir.TypeHint{ kind: kind, bits: typ.bits, signed: typ.signed, spelling: typ.spelling.clone() }
 }
 
-fn (s &Session) apply_debug_types(f &ir.Function, mut shown ir.Presentation) {
+fn (s &Session) apply_debug_types(f &ir.Function, asserted bool, mut shown ir.Presentation) {
+	// Preserve the same explicit interface selected by lifting and analysis.
+	// A debug result register is an output-selection decision, not just a cast.
+	if asserted { return }
 	info := s.typed_debug_signature(f.address) or { return }
-	for index, reg in debug_argument_registers(&info, f.abi) {
+	for index, placed in debug_parameters(&info, f.abi) {
 		typ := &info.params[index].scalar
 		// A source type outside the scalar subset can occupy several ABI slots.
 		if typ.kind == .unknown { break }
-		if reg < 0 { continue }
 		for i in 0 .. shown.params.len {
 			param := shown.params[i].clone()
-			if param.stack || param.reg != reg || param.typ.bits > typ.bits { continue }
-			shown.params[i] = ir.PresentedParameter{ ...param, typ: debug_type_hint(typ) }
-			if typ.forward.len > 0 && typ.forward !in shown.type_forwards {
-				shown.type_forwards << typ.forward.clone()
+			stack := placed.loc.kind == .stack
+			if param.stack != stack || (stack && param.offset != placed.loc.offset) || (!stack && param.reg != placed.loc.reg) || param.typ.bits > typ.bits {
+				continue
 			}
+			shown.params[i] = ir.PresentedParameter{
+				...param
+				name: if info.params[index].name.len > 0 {
+					info.params[index].name.clone()
+				} else {
+					param.name.clone()
+				}
+				typ:  debug_parameter_hint(&info.params[index])
+			}
+			debug_parameter_forwards(&info.params[index], mut shown)
 			shown.debug_signature = true
 			break
 		}

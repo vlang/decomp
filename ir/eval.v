@@ -415,7 +415,7 @@ fn evaluate_recorded(f &Function, registers &[]u64, memory &map[u64]u8, max_step
 						}
 						args << values[arg]
 					}
-					intrinsic_results[id] = intrinsic_values(site, &args, inst.address, options, mut trace)!
+					intrinsic_results[id] = intrinsic_values_with_memory(site, &args, inst.address, options, immutable, mut mem, mut stores, mut trace)!
 				}
 				.intrinsic_result {
 					if int(inst.imm) >= intrinsic_results[inst.a].len {

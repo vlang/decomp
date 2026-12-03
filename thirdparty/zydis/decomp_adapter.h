@@ -7,7 +7,7 @@
 #include <string.h>
 
 typedef struct fd_x86_operand {
-    int kind, width, reg, segment, base, index, scale;
+    int kind, width, reg, segment, base, index, scale, element_width;
     int read, write, conditional_read, conditional_write, visible;
     int is_signed, is_relative, has_absolute, has_constant_offset, address_only;
     uint64_t immediate, absolute;
@@ -17,6 +17,7 @@ typedef struct fd_x86_operand {
 typedef struct fd_x86_instruction {
     int length, count, visible_count, category, operand_width, address_width;
     int rep, repne, locked, encoding;
+    int vector_length, mask_reg, mask_mode, broadcast, rounding, sae;
     int displacement_offset, displacement_size, immediate_offset, immediate_size;
     uint32_t flags_read, flags_written, flags_undefined;
     char mnemonic[32];
@@ -41,6 +42,12 @@ static int fd_x86_decode(const uint8_t *bytes, size_t count, uint64_t address,
     out->operand_width = instruction.operand_width;
     out->address_width = instruction.address_width;
     out->encoding = instruction.encoding;
+    out->vector_length = instruction.avx.vector_length;
+    out->mask_reg = instruction.avx.mask.reg;
+    out->mask_mode = instruction.avx.mask.mode;
+    out->broadcast = instruction.avx.broadcast.mode;
+    out->rounding = instruction.avx.rounding.mode;
+    out->sae = instruction.avx.has_sae;
     out->displacement_offset = instruction.raw.disp.offset;
     out->displacement_size = instruction.raw.disp.size / 8;
     out->immediate_offset = instruction.raw.imm[0].offset;
@@ -81,6 +88,7 @@ static int fd_x86_decode(const uint8_t *bytes, size_t count, uint64_t address,
         const ZydisDecodedOperand *op = &operands[i];
         fd_x86_operand *dst = &out->operands[i];
         dst->width = op->size;
+        dst->element_width = op->element_size;
         dst->read = !!(op->actions & ZYDIS_OPERAND_ACTION_MASK_READ);
         dst->write = !!(op->actions & ZYDIS_OPERAND_ACTION_MASK_WRITE);
         dst->conditional_read = !!(op->actions & ZYDIS_OPERAND_ACTION_CONDREAD);

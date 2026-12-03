@@ -17,8 +17,9 @@ flags = ['--no-debug', '--no-libsig', '--no-strnames', '--no-gap-scan']
 mem_error = re.compile(r'double\s+(?:[A-Za-z_][A-Za-z_0-9]*\.)?free|use[- ]after[- ]free|AddressSanitizer', re.I)
 
 
-def run(*args, expect=0):
-    result = subprocess.run([str(exe), *map(str, args), *flags], capture_output=True,
+def run(*args, expect=0, debug=False):
+    active_flags = [flag for flag in flags if not (debug and flag == '--no-debug')]
+    result = subprocess.run([str(exe), *map(str, args), *active_flags], capture_output=True,
                             text=True, timeout=120)
     assert result.returncode == expect, (args, result.returncode, result.stdout, result.stderr)
     assert not mem_error.search(result.stdout + result.stderr), (result.stdout, result.stderr)
@@ -614,5 +615,95 @@ local_target:
     edit(binary, record('call', 'normal', delete=True))
     assert query('analysis', binary)['records'] == []
     assert functions(binary) == functions(fixture)
+
+    # A stale record must also be repairable when another function already
+    # fails analysis. A second, newly introduced failure in the same repair
+    # batch still rejects the transaction and leaves the log unchanged.
+    binary = new_project('unbound-with-existing-failure')
+    path = Path(str(binary) + '.fdproj') / 'analysis.jsonl'
+    path.write_text(json.dumps(narrow) + '\n' + json.dumps(unbound) + '\n')
+    before = log_bytes(binary)
+    retract = record('call', 'normal', delete=True)
+    new_failure = record('signature', 'sysv_read',
+                         params=[{'register': 'rdi', 'bits': 8}],
+                         result={'register': 'rax', 'bits': 64})
+    run('analysis', binary, '--record', json.dumps([retract, new_failure]), expect=2)
+    assert log_bytes(binary) == before
+    dry = edit(binary, retract, '--dry-run')
+    assert dry['dry_run'] and dry['records'] == [narrow]
+    assert log_bytes(binary) == before
+    edit(binary, retract)
+    assert query('analysis', binary)['records'] == [narrow]
+    remaining_error = run('decompile', binary, '--function', 'custom_storage', expect=2)
+    assert 'interface contract' in remaining_error, remaining_error
+    assert query('decompile', binary, '--function', 'sysv_read')['structurally_valid']
+
+    # Real DWARF deliberately describes the standard ABI while the analyst
+    # corrects this assembly routine's parameter name/type and R11 result. Keep
+    # debug loading enabled, then compare emitted C with the native R11 output.
+    debug_source = directory / 'debug_storage.c'
+    debug_source.write_text(r'''
+#include <stdint.h>
+__attribute__((naked, noinline, used))
+uint64_t debug_storage(uint64_t metadata_name) {
+    __asm__("lea 8(%rdi), %r11\n\tmov $17, %eax\n\tret");
+}
+void entry(void) {}
+''')
+    debug_object = directory / 'debug_storage.o'
+    binary = directory / 'debug_storage'
+    compiler = os.environ.get('CC', 'cc')
+    subprocess.run([compiler, '-g', '-gdwarf-4', '-O1', '-fno-stack-protector', '-c',
+                    str(debug_source), '-o', str(debug_object)],
+                   check=True, capture_output=True, text=True)
+    subprocess.run([compiler, '-nostdlib', '-no-pie', '-Wl,-e,entry',
+                    str(debug_object), '-o', str(binary)],
+                   check=True, capture_output=True, text=True)
+    run('project', 'init', binary, debug=True)
+    debug_address = symbols_of(binary)['debug_storage']
+    initial_debug = json.loads(run('decompile', binary, '--function', 'debug_storage',
+                                  '--json', debug=True))
+    assert 'dwarf signature:' in initial_debug['text'], initial_debug['text']
+    explicit_debug = {'kind': 'signature', 'address': debug_address,
+                      'params': [{'register': 'rdi', 'class': 'pointer',
+                                  'name': 'analyst_pointer'}],
+                      'result': {'register': 'r11', 'class': 'pointer'},
+                      'note': 'Correct stale ABI metadata'}
+    run('analysis', binary, '--record', json.dumps(explicit_debug), debug=True)
+    corrected = json.loads(run('decompile', binary, '--function', 'debug_storage',
+                               '--verify', '--json', debug=True))
+    signature = corrected['signature']
+    assert signature['source'] == 'analysis override', signature
+    assert signature['params'][0]['name'] == 'analyst_pointer', signature
+    assert '*' in signature['params'][0]['type'], signature
+    assert signature['result']['location'] == 'r11', signature
+    assert '*' in signature['result']['type'], signature
+    assert 'dwarf signature:' in corrected['text'], corrected['text']
+    emitted = directory / 'debug_storage_emitted.c'
+    emitted.write_text('#include "' + str(root / 'ir' / 'prelude.h') + '"\n'
+                       '#define debug_storage emitted_debug_storage\n' + corrected['text'] +
+                       '\n#undef debug_storage\n' + r'''
+uint64_t __entry_register(const char *name) { (void)name; return 0; }
+int main(void) {
+    unsigned char buffer[64] = {0};
+    for (unsigned i = 0; i < 16; ++i) {
+        register uintptr_t argument __asm__("rdi") = (uintptr_t)(buffer + i);
+        register uintptr_t native_result __asm__("r11");
+        __asm__ volatile("call debug_storage"
+                         : "=r"(native_result), "+r"(argument)
+                         : : "rax", "cc", "memory");
+        uintptr_t expected = (uintptr_t)(buffer + i + 8);
+        if (native_result != expected ||
+            (uintptr_t)emitted_debug_storage(buffer + i) != native_result) return 1;
+    }
+    return 0;
+}
+''')
+    for level in ['-O0', '-O2']:
+        oracle = directory / ('debug_storage_oracle_' + level[1:])
+        compiled = subprocess.run([compiler, level, str(emitted), str(debug_object), '-lm',
+                                   '-o', str(oracle)], capture_output=True, text=True)
+        assert compiled.returncode == 0, (compiled.stdout, compiled.stderr, corrected['text'])
+        subprocess.run([str(oracle)], check=True, capture_output=True, text=True)
 
 print('PASS persisted analysis edits, reanalysis, custom storage and resident transactions')

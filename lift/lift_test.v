@@ -5,6 +5,7 @@ import discover
 import encoding.hex
 import image
 import ir
+import x86
 
 fn machine_function(code []u8) !ir.Function {
 	size := u64(code.len)
@@ -94,11 +95,10 @@ fn test_unsupported_instruction_is_an_observable_effect() {
 	}
 }
 
-// fd-x86/tests/lift.rs::unlifted_instructions_are_bounded, extended with the
-// exact x87 encodings in the upstream Lua corpus. Arithmetic stays unsupported.
+// Remaining transcendental/packed-BCD operations must keep conservative state
+// effects after the ordinary x87 arithmetic and load/store forms are lifted.
 fn test_unlifted_x87_preserves_upstream_state_and_memory_bounds() {
-	for encoded in ['dd442408', 'dd442410', 'd9f8', 'dfe0', 'ddd9', 'dd5c2418', 'dd5c2410', 'dd07',
-		'd9fa', 'dd1e'] {
+	for encoded in ['d9fe', 'd9ff', 'd9f2', 'd9f1', 'd9f0', 'd9f3', 'df27', 'df37'] {
 		mut code := hex.decode(encoded.clone())!
 		code << 0xc3
 		f := machine_function(code)!
@@ -106,36 +106,29 @@ fn test_unlifted_x87_preserves_upstream_state_and_memory_bounds() {
 		effect := &f.effects[0]
 		mut expected_reads := []int{}
 		mut expected_writes := []int{}
-		if encoded == 'dfe0' {
-			// FNSTSW AX preserves the other 48 bits of RAX.
-			expected_reads << 0
-			expected_writes << 0
-		} else if encoded in ['dd442408', 'dd442410', 'dd5c2418', 'dd5c2410'] {
-			expected_reads << 4
-		} else if encoded == 'dd07' {
+		if encoded in ['df27', 'df37'] {
 			expected_reads << 7
-		} else if encoded == 'dd1e' {
-			expected_reads << 6
 		}
 		for root in 58 .. 69 {
 			expected_reads << root
 			expected_writes << root
 		}
-		assert effect.reads == expected_reads, encoded
-		assert effect.writes == expected_writes, encoded
-		assert effect.reads_memory == (encoded in ['dd442408', 'dd442410', 'dd5c2418', 'dd5c2410',
-			'dd07', 'dd1e']), encoded
-		assert effect.writes_memory == (encoded in ['dd5c2418', 'dd5c2410', 'dd1e']), encoded
+		for root in x86.root_fpr0h .. x86.num_roots {
+			expected_reads << root
+			expected_writes << root
+		}
+		mut reads := effect.reads.clone()
+		mut writes := effect.writes.clone()
+		reads.sort()
+		writes.sort()
+		assert reads == expected_reads, encoded
+		assert writes == expected_writes, encoded
+		assert effect.reads_memory == (encoded in ['df27', 'df37']), encoded
+		assert effect.writes_memory == (encoded == 'df37'), encoded
 		mut optimized := f.clone()
 		ir.optimize(mut optimized)!
 		assert optimized.effects.len == 1
 		assert optimized.insts.any(it.op == .unknown)
-		if encoded == 'dfe0' {
-			old_rax := optimized.effects[0].state[0]
-			assert old_rax >= 0
-			assert optimized.insts[old_rax].op == .entry_reg
-			assert optimized.insts[old_rax].reg == 0
-		}
 	}
 }
 
@@ -182,6 +175,7 @@ fn test_unlifted_state_save_and_restore_preserve_upstream_bounds() {
 	mut state := []int{}
 	for root in 23 .. 56 { state << root }
 	for root in 58 .. 134 { state << root }
+	for root in x86.root_zmm0h .. x86.num_roots { state << root }
 	for encoded in ['0fae07', '480fae07', '0fae27', '480fae27', '0fc727', '480fc727', '0fae37',
 		'480fae37', '0fc72f', '480fc72f'] {
 		mut reads := if encoded.ends_with('0fae07') { [7] } else { [0, 2, 7] }
@@ -203,13 +197,14 @@ fn test_unlifted_state_save_and_restore_preserve_upstream_bounds() {
 	}
 }
 
-fn test_unlifted_mmx_bounds_include_status_and_tag_words() {
+fn test_unlifted_3dnow_bounds_include_status_and_tag_words() {
 	for case in [
-		UnknownBoundsCase{ encoded: '0f77', writes: [67, 68] }, // EMMS
 		UnknownBoundsCase{ encoded: '0f0e', writes: [67, 68] }, // FEMMS
-		UnknownBoundsCase{ encoded: '0f6fc1', reads: [59], writes: [58, 67, 68] }, // MOVQ MM0,MM1
-		UnknownBoundsCase{ encoded: '0f6ec0', reads: [0], writes: [58, 67, 68] }, // MOVD MM0,EAX
-		UnknownBoundsCase{ encoded: '0f7f07', reads: [7, 58], writes: [67, 68], reads_memory: true, writes_memory: true }, // MOVQ [RDI],MM0
+		UnknownBoundsCase{
+			encoded: '0f0fc1bf'
+			reads:   [58, 59, 436, 437]
+			writes:  [58, 67, 68, 436]
+		}, // PAVGUSB MM0,MM1
 	] {
 		check_unknown_bounds(&case)!
 	}
@@ -230,14 +225,17 @@ fn test_unlifted_partial_roots_and_memory_preserve_upstream_dependencies() {
 		UnknownBoundsCase{
 			encoded:      'c4e2758c07'
 			reads:        [7, 24, 40, 74, 75, 76, 77]
-			writes:       [23, 39, 70, 71, 72, 73]
+			writes:       [23, 39, 70, 71, 72, 73, 236, 237, 238, 239]
 			reads_memory: true
 		},
-		// Unsupported EVEX VMOVDQA32 [RDI],XMM16 has a conservative opaque memory write.
-		UnknownBoundsCase{ encoded: '62e17d087f07', reads: [7, 69], reads_memory: true, writes_memory: true },
 	] {
 		check_unknown_bounds(&case)!
 	}
+	// Unsupported VCOMPRESSPS [RDI],ZMM16 keeps the full conservative AVX-512
+	// state bound, including the independently represented high registers.
+	mut reads := [7, 69]
+	for root in x86.root_zmm0h .. x86.root_fpr0h { reads << root }
+	check_unknown_bounds(&UnknownBoundsCase{ encoded: '62e27d488a07', reads: reads, reads_memory: true, writes_memory: true })!
 }
 
 fn test_unlifted_system_calls_preserve_upstream_kernel_abi_bounds() {

@@ -17,6 +17,9 @@ on:
 permissions:
   contents: read
 
+env:
+  VJOBS: '2'
+
 jobs:
   harness:
     name: Harness and corpus (${{ matrix.runner }})
@@ -79,17 +82,15 @@ jobs:
           retention-days: 14
 
   comparison:
-    name: Decomp and pinned Ghidra comparison
-    if: github.event_name == 'workflow_dispatch'
+    name: Continuous Decomp and pinned Ghidra comparison
     needs: harness
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
-      QUALITY_PROFILE: ${{ inputs.profile }}
+      QUALITY_PROFILE: ${{ inputs.profile || 'quick' }}
       GHIDRA_RELEASE: Ghidra_12.2_build
       GHIDRA_ARCHIVE: ghidra_12.2_PUBLIC_20261016.zip
       GHIDRA_SHA256: 2c2cd776db3c1f6a097ba418922378ac3649cadd5e844a6f5f088ae628a7be67
-      V_REVISION: bcc7f9b287e07a8f2dbaaeed4b01c659445840a4
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - name: Prepare evidence directory
@@ -121,16 +122,23 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          git init .tools/v
-          git -C .tools/v remote add origin https://github.com/vlang/v.git
-          git -C .tools/v fetch --depth 1 origin "$V_REVISION"
-          git -C .tools/v checkout --detach FETCH_HEAD
-          make -C .tools/v -j2 2>&1 | tee build/quality-ci/v-build.log
-          .tools/v/v version 2>&1 | tee -a build/quality-ci/v-build.log
+          sh tools/build_v.sh "$PWD/.tools/v" 2>&1 | tee build/quality-ci/v-build.log
           git -C .tools/v/vc rev-parse HEAD | tee build/quality-ci/v-bootstrap-revision.txt
           make -B V="$PWD/.tools/v/v" CC=gcc all 2>&1 | tee build/quality-ci/decomp-build.log
-      - name: Measure comparison and fail on observed behavioral failures
+      - name: Require complete canary comparison and no quality regressions
         id: comparison
+        shell: bash
+        run: |
+          set -o pipefail
+          python3 tests/quality/run.py \
+            --decomp "$PWD/bin/decomp" \
+            --ghidra "$PWD/.tools/ghidra/ghidra_12.2_PUBLIC/support/analyzeHeadless" \
+            --manifest tests/quality/canary/corpus.json --repeats 2 --samples 256 \
+            --require-comparison --require-complete-behavior --fail-on-behavior-failure \
+            --baseline tests/quality/canary/comparison-baseline.json --fail-on-regression \
+            --out build/quality-ci/comparison-run 2>&1 | tee build/quality-ci/comparison.log
+      - name: Record broader exploratory comparison
+        if: github.event_name == 'workflow_dispatch'
         shell: bash
         run: |
           set -o pipefail
@@ -139,7 +147,7 @@ jobs:
             --ghidra "$PWD/.tools/ghidra/ghidra_12.2_PUBLIC/support/analyzeHeadless" \
             --profile "$QUALITY_PROFILE" --repeats 2 --samples 256 --measure-edits \
             --require-comparison --fail-on-behavior-failure \
-            --out build/quality-ci/comparison-run 2>&1 | tee build/quality-ci/comparison.log
+            --out build/quality-ci/exploratory-run 2>&1 | tee build/quality-ci/exploratory.log
       - name: Publish measurement status and scorecard
         if: always()
         env:
@@ -167,7 +175,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: quality-comparison-${{ inputs.profile }}
+          name: quality-comparison-${{ inputs.profile || 'canary' }}
           path: build/quality-ci
           if-no-files-found: warn
           retention-days: 30

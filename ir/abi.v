@@ -12,7 +12,7 @@ pub fn valid_storage_register(reg int, arm64 bool) bool {
 	if arm64 {
 		return (reg >= 134 && reg < 165) || (reg >= 170 && reg < 234)
 	}
-	return (reg >= 0 && reg < 16 && reg != 4) || (reg >= 70 && reg < 134)
+	return (reg >= 0 && reg < 16 && reg != 4) || (reg >= 70 && reg < 134) || (reg >= 236 && reg < 428)
 }
 
 pub fn valid_effect_register(reg int, arm64 bool) bool {
@@ -20,9 +20,9 @@ pub fn valid_effect_register(reg int, arm64 bool) bool {
 	// be a scalar argument. Legacy whole-vector aliases are not independent roots.
 	return reg >= 0 && reg < register_count
 		&& if arm64 {
-			reg >= 134 && reg != 165
+			reg >= 134 && reg < 236 && reg != 165
 		} else {
-			reg < 134 && reg != 4 && (reg < 23 || reg >= 55)
+			(reg < 134 || reg >= 236) && reg != 4 && (reg < 23 || reg >= 55)
 		}
 }
 
@@ -39,7 +39,7 @@ pub fn storage_register(name string, abi Abi) !int {
 	for reg in 0 .. register_count {
 		if valid_storage_register(reg, abi.is_arm64()) && register_name(reg) == value { return reg }
 	}
-	for index in 0 .. if abi.is_arm64() { 32 } else { 16 } {
+	for index in 0 .. 32 {
 		if value == if abi.is_arm64() { 'v${index}' } else { 'xmm${index}' } {
 			return vector_register(abi, index)
 		}
@@ -68,7 +68,13 @@ pub fn result_register(abi Abi) int { return if abi.is_arm64() { 134 } else { 0 
 pub fn vector_result_register(abi Abi) int { return vector_register(abi, 0) }
 
 pub fn vector_register(abi Abi, index int) int {
-	return if abi.is_arm64() { 170 + 2 * index } else { 70 + 4 * index }
+	return if abi.is_arm64() {
+		170 + 2 * index
+	} else if index < 16 {
+		70 + 4 * index
+	} else {
+		300 + 8 * (index - 16)
+	}
 }
 
 pub fn vector_argument_count(abi Abi) int { return if abi == .win64 { 4 } else { 8 } }
@@ -92,7 +98,7 @@ pub fn is_integer_register(reg int) bool {
 }
 
 pub fn is_vector_register(reg int) bool {
-	return (reg >= 70 && reg < 134) || (reg >= 170 && reg < 234)
+	return (reg >= 70 && reg < 134) || (reg >= 170 && reg < 234) || (reg >= 236 && reg < 428)
 }
 
 pub fn is_flag_register(reg int) bool {

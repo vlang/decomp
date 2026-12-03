@@ -1,0 +1,2204 @@
+{
+  "schema_version": 1,
+  "profile": "frozen-canary",
+  "cases": [
+    {
+      "family": "core",
+      "language": "c",
+      "compiler": "gcc",
+      "architecture": "x86_64",
+      "format": "elf",
+      "opt": "O2",
+      "symbols": "debug",
+      "id": "canary-x86_64-gcc-O2",
+      "status": "built",
+      "binary": "x86_64-gcc-O2.elf",
+      "source": "../corpus/core.c",
+      "sources": [
+        "../corpus/core.c"
+      ],
+      "sha256": "eb977fa23b9dd122f05000048e49b2a6f2ab8a2e1238f035098e709636b94816",
+      "reference": {
+        "source": "elf-symtab-STT_FUNC",
+        "complete": false,
+        "limitation": "Linker metadata identifies these functions; unlabelled code, thunks and padding are not an exhaustive negative reference.",
+        "functions": [
+          {
+            "name": "bench_switch.cold",
+            "entry": 4198400,
+            "size": 4,
+            "ranges": [
+              [
+                4198400,
+                4198404
+              ]
+            ],
+            "selected": false,
+            "address_taken": false,
+            "tags": [],
+            "oracle": null
+          },
+          {
+            "name": "bench_increment",
+            "entry": 4198464,
+            "size": 4,
+            "ranges": [
+              [
+                4198464,
+                4198468
+              ]
+            ],
+            "selected": true,
+            "address_taken": true,
+            "tags": [
+              "address-taken"
+            ],
+            "oracle": null,
+            "expected_signature": {
+              "return_type": "uint32_t",
+              "parameters": [
+                "uint32_t"
+              ]
+            }
+          },
+          {
+            "name": "bench_mix",
+            "entry": 4198480,
+            "size": 59,
+            "ranges": [
+              [
+                4198480,
+                4198539
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "unsigned",
+              "bitwise"
+            ],
+            "oracle": "bench_mix",
+            "expected_signature": {
+              "return_type": "uint64_t",
+              "parameters": [
+                "uint64_t"
+              ]
+            }
+          },
+          {
+            "name": "bench_divide",
+            "entry": 4198544,
+            "size": 46,
+            "ranges": [
+              [
+                4198544,
+                4198590
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "signed",
+              "division"
+            ],
+            "oracle": "bench_divide",
+            "expected_signature": {
+              "return_type": "int64_t",
+              "parameters": [
+                "int64_t"
+              ]
+            }
+          },
+          {
+            "name": "bench_compare",
+            "entry": 4198592,
+            "size": 16,
+            "ranges": [
+              [
+                4198592,
+                4198608
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "signed",
+              "comparison"
+            ],
+            "oracle": "bench_compare",
+            "expected_signature": {
+              "return_type": "int",
+              "parameters": [
+                "int",
+                "int"
+              ]
+            }
+          },
+          {
+            "name": "bench_fill",
+            "entry": 4198608,
+            "size": 99,
+            "ranges": [
+              [
+                4198608,
+                4198707
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "loop",
+              "memory-write",
+              "array"
+            ],
+            "oracle": "bench_fill",
+            "expected_signature": {
+              "return_type": "uint32_t",
+              "parameters": [
+                "uint8_t *",
+                "uint32_t",
+                "uint32_t"
+              ]
+            }
+          },
+          {
+            "name": "bench_callback",
+            "entry": 4198720,
+            "size": 31,
+            "ranges": [
+              [
+                4198720,
+                4198751
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "indirect-call",
+              "call-effects"
+            ],
+            "oracle": "bench_callback",
+            "expected_signature": {
+              "return_type": "uint32_t",
+              "parameters": [
+                "uint32_t (*)(uint32_t)",
+                "uint32_t"
+              ]
+            }
+          },
+          {
+            "name": "bench_dot",
+            "entry": 4198752,
+            "size": 73,
+            "ranges": [
+              [
+                4198752,
+                4198825
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "loop",
+              "floating-point",
+              "array"
+            ],
+            "oracle": "bench_dot",
+            "expected_signature": {
+              "return_type": "double",
+              "parameters": [
+                "const double *",
+                "const double *",
+                "unsigned"
+              ]
+            }
+          },
+          {
+            "name": "bench_tail",
+            "entry": 4198832,
+            "size": 9,
+            "ranges": [
+              [
+                4198832,
+                4198841
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "tail-call"
+            ],
+            "oracle": null,
+            "expected_signature": {
+              "return_type": "uint64_t",
+              "parameters": [
+                "uint64_t"
+              ]
+            }
+          },
+          {
+            "name": "bench_list",
+            "entry": 4198848,
+            "size": 57,
+            "ranges": [
+              [
+                4198848,
+                4198905
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "loop",
+              "structure",
+              "pointer"
+            ],
+            "oracle": null,
+            "expected_signature": {
+              "return_type": "uint32_t",
+              "parameters": [
+                "const struct bench_node *"
+              ]
+            }
+          },
+          {
+            "name": "bench_count",
+            "entry": 4198912,
+            "size": 59,
+            "ranges": [
+              [
+                4198912,
+                4198971
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "loop",
+              "vectorization",
+              "array"
+            ],
+            "oracle": null,
+            "expected_signature": {
+              "return_type": "uint32_t",
+              "parameters": [
+                "const uint8_t *",
+                "unsigned",
+                "uint8_t"
+              ]
+            }
+          },
+          {
+            "name": "bench_switch",
+            "entry": 4198976,
+            "size": 103,
+            "ranges": [
+              [
+                4198976,
+                4199079
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "switch",
+              "tail-call"
+            ],
+            "oracle": null,
+            "expected_signature": {
+              "return_type": "uint64_t",
+              "parameters": [
+                "unsigned",
+                "uint64_t",
+                "uint64_t"
+              ]
+            }
+          },
+          {
+            "name": "bench_sparse_switch",
+            "entry": 4199088,
+            "size": 84,
+            "ranges": [
+              [
+                4199088,
+                4199172
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "switch",
+              "signed"
+            ],
+            "oracle": null,
+            "expected_signature": {
+              "return_type": "uint32_t",
+              "parameters": [
+                "int",
+                "uint32_t"
+              ]
+            }
+          },
+          {
+            "name": "bench_nested",
+            "entry": 4199184,
+            "size": 145,
+            "ranges": [
+              [
+                4199184,
+                4199329
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "nested-loop",
+              "break",
+              "continue"
+            ],
+            "oracle": null,
+            "expected_signature": {
+              "return_type": "uint32_t",
+              "parameters": [
+                "const uint32_t *",
+                "uint32_t",
+                "uint32_t"
+              ]
+            }
+          },
+          {
+            "name": "bench_switch_continue",
+            "entry": 4199344,
+            "size": 83,
+            "ranges": [
+              [
+                4199344,
+                4199427
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "switch",
+              "continue"
+            ],
+            "oracle": null,
+            "expected_signature": {
+              "return_type": "uint32_t",
+              "parameters": [
+                "const uint32_t *",
+                "uint32_t"
+              ]
+            }
+          },
+          {
+            "name": "bench_irreducible",
+            "entry": 4199440,
+            "size": 31,
+            "ranges": [
+              [
+                4199440,
+                4199471
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "irreducible-flow"
+            ],
+            "oracle": null,
+            "expected_signature": {
+              "return_type": "uint32_t",
+              "parameters": [
+                "uint32_t",
+                "uint32_t"
+              ]
+            }
+          },
+          {
+            "name": "bench_stack",
+            "entry": 4199472,
+            "size": 83,
+            "ranges": [
+              [
+                4199472,
+                4199555
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "stack-variable",
+              "array",
+              "volatile"
+            ],
+            "oracle": null,
+            "expected_signature": {
+              "return_type": "uint64_t",
+              "parameters": [
+                "uint64_t"
+              ]
+            }
+          },
+          {
+            "name": "bench_aggregate",
+            "entry": 4199568,
+            "size": 13,
+            "ranges": [
+              [
+                4199568,
+                4199581
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "aggregate-return",
+              "structure"
+            ],
+            "oracle": null,
+            "expected_signature": {
+              "return_type": "struct bench_pair",
+              "parameters": [
+                "uint64_t",
+                "uint64_t"
+              ]
+            }
+          },
+          {
+            "name": "bench_aggregate_use",
+            "entry": 4199584,
+            "size": 14,
+            "ranges": [
+              [
+                4199584,
+                4199598
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "aggregate-argument",
+              "structure"
+            ],
+            "oracle": null,
+            "expected_signature": {
+              "return_type": "uint64_t",
+              "parameters": [
+                "struct bench_pair"
+              ]
+            }
+          },
+          {
+            "name": "bench_parse",
+            "entry": 4199600,
+            "size": 62,
+            "ranges": [
+              [
+                4199600,
+                4199662
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "loop",
+              "memory-write",
+              "early-return"
+            ],
+            "oracle": null,
+            "expected_signature": {
+              "return_type": "uint32_t",
+              "parameters": [
+                "const uint8_t *",
+                "uint32_t",
+                "uint32_t *"
+              ]
+            }
+          },
+          {
+            "name": "bench_copy_overlap",
+            "entry": 4199664,
+            "size": 73,
+            "ranges": [
+              [
+                4199664,
+                4199737
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "memory-write",
+              "aliasing"
+            ],
+            "oracle": null,
+            "expected_signature": {
+              "return_type": "void",
+              "parameters": [
+                "uint8_t *",
+                "const uint8_t *",
+                "uint32_t"
+              ]
+            }
+          },
+          {
+            "name": "bench_recursive",
+            "entry": 4199744,
+            "size": 50,
+            "ranges": [
+              [
+                4199744,
+                4199794
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "recursion",
+              "direct-call"
+            ],
+            "oracle": null,
+            "expected_signature": {
+              "return_type": "uint32_t",
+              "parameters": [
+                "uint32_t"
+              ]
+            }
+          },
+          {
+            "name": "entry",
+            "entry": 4199808,
+            "size": 607,
+            "ranges": [
+              [
+                4199808,
+                4200415
+              ]
+            ],
+            "selected": false,
+            "address_taken": false,
+            "tags": [],
+            "oracle": null
+          }
+        ]
+      },
+      "build": {
+        "command": [
+          "gcc",
+          "-O2",
+          "-g",
+          "-ffp-contract=off",
+          "-fno-lto",
+          "-fno-stack-protector",
+          "-ffile-prefix-map=<repository>=.",
+          "-ffile-prefix-map=<repository>/build/quality-canary-build=.",
+          "-std=c11",
+          "-nostdlib",
+          "-ffreestanding",
+          "-fno-builtin",
+          "-fno-pie",
+          "-no-pie",
+          "-Wl,--build-id=none",
+          "-static",
+          "-Wl,-e,entry",
+          "<repository>/tests/quality/corpus/core.c",
+          "-o",
+          "<repository>/build/quality-canary-build/core-gcc-x86_64-elf-O2/debug.bin"
+        ],
+        "cwd": "<repository>/build/quality-canary-build/core-gcc-x86_64-elf-O2",
+        "compiler_version": "gcc (Debian 14.2.0-19) 14.2.0\nCopyright (C) 2024 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.",
+        "source_sha256": {
+          "../corpus/core.c": "12e58dd16c151edb31bdb54a80e8144c28a79d5aa9d9342f9f1396294d232650"
+        },
+        "unstripped_sha256": "eb977fa23b9dd122f05000048e49b2a6f2ab8a2e1238f035098e709636b94816",
+        "environment": {
+          "LC_ALL": "C",
+          "SOURCE_DATE_EPOCH": "0"
+        }
+      }
+    },
+    {
+      "family": "core",
+      "language": "c",
+      "compiler": "gcc",
+      "architecture": "aarch64",
+      "format": "elf",
+      "opt": "O2",
+      "symbols": "debug",
+      "id": "canary-aarch64-gcc-O2",
+      "status": "built",
+      "binary": "aarch64-gcc-O2.elf",
+      "source": "../corpus/core.c",
+      "sources": [
+        "../corpus/core.c"
+      ],
+      "sha256": "4d36f38b6e12a8401888e9bbef654d998e549f1b6aea4d32b7011217eb50059f",
+      "reference": {
+        "source": "elf-symtab-STT_FUNC",
+        "complete": false,
+        "limitation": "Linker metadata identifies these functions; unlabelled code, thunks and padding are not an exhaustive negative reference.",
+        "functions": [
+          {
+            "name": "bench_increment",
+            "entry": 4194592,
+            "size": 8,
+            "ranges": [
+              [
+                4194592,
+                4194600
+              ]
+            ],
+            "selected": true,
+            "address_taken": true,
+            "tags": [
+              "address-taken"
+            ],
+            "oracle": null,
+            "expected_signature": {
+              "return_type": "uint32_t",
+              "parameters": [
+                "uint32_t"
+              ]
+            }
+          },
+          {
+            "name": "bench_mix",
+            "entry": 4194600,
+            "size": 56,
+            "ranges": [
+              [
+                4194600,
+                4194656
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "unsigned",
+              "bitwise"
+            ],
+            "oracle": "bench_mix",
+            "expected_signature": {
+              "return_type": "uint64_t",
+              "parameters": [
+                "uint64_t"
+              ]
+            }
+          },
+          {
+            "name": "bench_divide",
+            "entry": 4194656,
+            "size": 40,
+            "ranges": [
+              [
+                4194656,
+                4194696
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "signed",
+              "division"
+            ],
+            "oracle": "bench_divide",
+            "expected_signature": {
+              "return_type": "int64_t",
+              "parameters": [
+                "int64_t"
+              ]
+            }
+          },
+          {
+            "name": "bench_compare",
+            "entry": 4194696,
+            "size": 20,
+            "ranges": [
+              [
+                4194696,
+                4194716
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "signed",
+              "comparison"
+            ],
+            "oracle": "bench_compare",
+            "expected_signature": {
+              "return_type": "int",
+              "parameters": [
+                "int",
+                "int"
+              ]
+            }
+          },
+          {
+            "name": "bench_fill",
+            "entry": 4194720,
+            "size": 72,
+            "ranges": [
+              [
+                4194720,
+                4194792
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "loop",
+              "memory-write",
+              "array"
+            ],
+            "oracle": "bench_fill",
+            "expected_signature": {
+              "return_type": "uint32_t",
+              "parameters": [
+                "uint8_t *",
+                "uint32_t",
+                "uint32_t"
+              ]
+            }
+          },
+          {
+            "name": "bench_callback",
+            "entry": 4194792,
+            "size": 56,
+            "ranges": [
+              [
+                4194792,
+                4194848
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "indirect-call",
+              "call-effects"
+            ],
+            "oracle": "bench_callback",
+            "expected_signature": {
+              "return_type": "uint32_t",
+              "parameters": [
+                "uint32_t (*)(uint32_t)",
+                "uint32_t"
+              ]
+            }
+          },
+          {
+            "name": "bench_dot",
+            "entry": 4194848,
+            "size": 56,
+            "ranges": [
+              [
+                4194848,
+                4194904
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "loop",
+              "floating-point",
+              "array"
+            ],
+            "oracle": "bench_dot",
+            "expected_signature": {
+              "return_type": "double",
+              "parameters": [
+                "const double *",
+                "const double *",
+                "unsigned"
+              ]
+            }
+          },
+          {
+            "name": "bench_tail",
+            "entry": 4194912,
+            "size": 12,
+            "ranges": [
+              [
+                4194912,
+                4194924
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "tail-call"
+            ],
+            "oracle": null,
+            "expected_signature": {
+              "return_type": "uint64_t",
+              "parameters": [
+                "uint64_t"
+              ]
+            }
+          },
+          {
+            "name": "bench_list",
+            "entry": 4194924,
+            "size": 48,
+            "ranges": [
+              [
+                4194924,
+                4194972
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "loop",
+              "structure",
+              "pointer"
+            ],
+            "oracle": null,
+            "expected_signature": {
+              "return_type": "uint32_t",
+              "parameters": [
+                "const struct bench_node *"
+              ]
+            }
+          },
+          {
+            "name": "bench_count",
+            "entry": 4194976,
+            "size": 64,
+            "ranges": [
+              [
+                4194976,
+                4195040
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "loop",
+              "vectorization",
+              "array"
+            ],
+            "oracle": null,
+            "expected_signature": {
+              "return_type": "uint32_t",
+              "parameters": [
+                "const uint8_t *",
+                "unsigned",
+                "uint8_t"
+              ]
+            }
+          },
+          {
+            "name": "bench_switch",
+            "entry": 4195040,
+            "size": 104,
+            "ranges": [
+              [
+                4195040,
+                4195144
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "switch",
+              "tail-call"
+            ],
+            "oracle": null,
+            "expected_signature": {
+              "return_type": "uint64_t",
+              "parameters": [
+                "unsigned",
+                "uint64_t",
+                "uint64_t"
+              ]
+            }
+          },
+          {
+            "name": "bench_sparse_switch",
+            "entry": 4195144,
+            "size": 88,
+            "ranges": [
+              [
+                4195144,
+                4195232
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "switch",
+              "signed"
+            ],
+            "oracle": null,
+            "expected_signature": {
+              "return_type": "uint32_t",
+              "parameters": [
+                "int",
+                "uint32_t"
+              ]
+            }
+          },
+          {
+            "name": "bench_nested",
+            "entry": 4195232,
+            "size": 140,
+            "ranges": [
+              [
+                4195232,
+                4195372
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "nested-loop",
+              "break",
+              "continue"
+            ],
+            "oracle": null,
+            "expected_signature": {
+              "return_type": "uint32_t",
+              "parameters": [
+                "const uint32_t *",
+                "uint32_t",
+                "uint32_t"
+              ]
+            }
+          },
+          {
+            "name": "bench_switch_continue",
+            "entry": 4195372,
+            "size": 108,
+            "ranges": [
+              [
+                4195372,
+                4195480
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "switch",
+              "continue"
+            ],
+            "oracle": null,
+            "expected_signature": {
+              "return_type": "uint32_t",
+              "parameters": [
+                "const uint32_t *",
+                "uint32_t"
+              ]
+            }
+          },
+          {
+            "name": "bench_irreducible",
+            "entry": 4195488,
+            "size": 48,
+            "ranges": [
+              [
+                4195488,
+                4195536
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "irreducible-flow"
+            ],
+            "oracle": null,
+            "expected_signature": {
+              "return_type": "uint32_t",
+              "parameters": [
+                "uint32_t",
+                "uint32_t"
+              ]
+            }
+          },
+          {
+            "name": "bench_stack",
+            "entry": 4195536,
+            "size": 84,
+            "ranges": [
+              [
+                4195536,
+                4195620
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "stack-variable",
+              "array",
+              "volatile"
+            ],
+            "oracle": null,
+            "expected_signature": {
+              "return_type": "uint64_t",
+              "parameters": [
+                "uint64_t"
+              ]
+            }
+          },
+          {
+            "name": "bench_aggregate",
+            "entry": 4195620,
+            "size": 16,
+            "ranges": [
+              [
+                4195620,
+                4195636
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "aggregate-return",
+              "structure"
+            ],
+            "oracle": null,
+            "expected_signature": {
+              "return_type": "struct bench_pair",
+              "parameters": [
+                "uint64_t",
+                "uint64_t"
+              ]
+            }
+          },
+          {
+            "name": "bench_aggregate_use",
+            "entry": 4195648,
+            "size": 12,
+            "ranges": [
+              [
+                4195648,
+                4195660
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "aggregate-argument",
+              "structure"
+            ],
+            "oracle": null,
+            "expected_signature": {
+              "return_type": "uint64_t",
+              "parameters": [
+                "struct bench_pair"
+              ]
+            }
+          },
+          {
+            "name": "bench_parse",
+            "entry": 4195660,
+            "size": 84,
+            "ranges": [
+              [
+                4195660,
+                4195744
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "loop",
+              "memory-write",
+              "early-return"
+            ],
+            "oracle": null,
+            "expected_signature": {
+              "return_type": "uint32_t",
+              "parameters": [
+                "const uint8_t *",
+                "uint32_t",
+                "uint32_t *"
+              ]
+            }
+          },
+          {
+            "name": "bench_copy_overlap",
+            "entry": 4195744,
+            "size": 88,
+            "ranges": [
+              [
+                4195744,
+                4195832
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "memory-write",
+              "aliasing"
+            ],
+            "oracle": null,
+            "expected_signature": {
+              "return_type": "void",
+              "parameters": [
+                "uint8_t *",
+                "const uint8_t *",
+                "uint32_t"
+              ]
+            }
+          },
+          {
+            "name": "bench_recursive",
+            "entry": 4195840,
+            "size": 84,
+            "ranges": [
+              [
+                4195840,
+                4195924
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "recursion",
+              "direct-call"
+            ],
+            "oracle": null,
+            "expected_signature": {
+              "return_type": "uint32_t",
+              "parameters": [
+                "uint32_t"
+              ]
+            }
+          },
+          {
+            "name": "entry",
+            "entry": 4195936,
+            "size": 572,
+            "ranges": [
+              [
+                4195936,
+                4196508
+              ]
+            ],
+            "selected": false,
+            "address_taken": false,
+            "tags": [],
+            "oracle": null
+          }
+        ]
+      },
+      "build": {
+        "command": [
+          "aarch64-linux-gnu-gcc",
+          "-O2",
+          "-g",
+          "-ffp-contract=off",
+          "-fno-lto",
+          "-fno-stack-protector",
+          "-ffile-prefix-map=<repository>=.",
+          "-ffile-prefix-map=<repository>/build/quality-canary-build=.",
+          "-std=c11",
+          "-nostdlib",
+          "-ffreestanding",
+          "-fno-builtin",
+          "-fno-pie",
+          "-no-pie",
+          "-Wl,--build-id=none",
+          "-static",
+          "-Wl,-e,entry",
+          "<repository>/tests/quality/corpus/core.c",
+          "-o",
+          "<repository>/build/quality-canary-build/core-gcc-aarch64-elf-O2/debug.bin"
+        ],
+        "cwd": "<repository>/build/quality-canary-build/core-gcc-aarch64-elf-O2",
+        "compiler_version": "aarch64-linux-gnu-gcc-14 (Debian 14.2.0-19) 14.2.0\nCopyright (C) 2024 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.",
+        "source_sha256": {
+          "../corpus/core.c": "12e58dd16c151edb31bdb54a80e8144c28a79d5aa9d9342f9f1396294d232650"
+        },
+        "unstripped_sha256": "4d36f38b6e12a8401888e9bbef654d998e549f1b6aea4d32b7011217eb50059f",
+        "environment": {
+          "LC_ALL": "C",
+          "SOURCE_DATE_EPOCH": "0"
+        }
+      }
+    },
+    {
+      "id": "flow-x86_64-elf-symbols",
+      "binary": "flow-x86_64-elf-symbols.elf",
+      "sha256": "a17b8c252733e0053bbd970fecf4a3275af8f05329c5fb7430113148bd3f1788",
+      "architecture": "x86_64",
+      "format": "elf",
+      "language": "assembly",
+      "compiler": "hand-authored",
+      "opt": "none",
+      "symbols": "symbols",
+      "family": "flow",
+      "reference": {
+        "source": "hand-authored complete function inventory; unused bytes are padding",
+        "complete": true,
+        "functions": [
+          {
+            "name": "flow_entry",
+            "entry": 4198400,
+            "size": 40,
+            "ranges": [
+              [
+                4198400,
+                4198440
+              ]
+            ],
+            "selected": false,
+            "address_taken": false,
+            "tags": [
+              "entry"
+            ]
+          },
+          {
+            "name": "flow_branch",
+            "entry": 4198656,
+            "size": 14,
+            "ranges": [
+              [
+                4198656,
+                4198670
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "branch"
+            ],
+            "cfg": {
+              "source": "hand-authored instruction encodings and block labels",
+              "complete": true,
+              "edges": [
+                {
+                  "from": "0x401100",
+                  "to": "0x401105"
+                },
+                {
+                  "from": "0x401100",
+                  "to": "0x40110b"
+                }
+              ]
+            }
+          },
+          {
+            "name": "flow_loop",
+            "entry": 4198912,
+            "size": 14,
+            "ranges": [
+              [
+                4198912,
+                4198926
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "loop"
+            ],
+            "cfg": {
+              "source": "hand-authored instruction encodings and block labels",
+              "complete": true,
+              "edges": [
+                {
+                  "from": "0x401200",
+                  "to": "0x401206"
+                },
+                {
+                  "from": "0x401200",
+                  "to": "0x40120d"
+                },
+                {
+                  "from": "0x401206",
+                  "to": "0x401206"
+                },
+                {
+                  "from": "0x401206",
+                  "to": "0x40120d"
+                }
+              ]
+            }
+          },
+          {
+            "name": "flow_switch",
+            "entry": 4199168,
+            "size": 44,
+            "ranges": [
+              [
+                4199168,
+                4199212
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "switch"
+            ],
+            "cfg": {
+              "source": "hand-authored instruction encodings and block labels",
+              "complete": true,
+              "edges": [
+                {
+                  "from": "0x401300",
+                  "to": "0x401329"
+                },
+                {
+                  "from": "0x401300",
+                  "to": "0x401307"
+                },
+                {
+                  "from": "0x401307",
+                  "to": "0x401317"
+                },
+                {
+                  "from": "0x401307",
+                  "to": "0x40131d"
+                },
+                {
+                  "from": "0x401307",
+                  "to": "0x401323"
+                }
+              ]
+            }
+          },
+          {
+            "name": "flow_tail",
+            "entry": 4199424,
+            "size": 5,
+            "ranges": [
+              [
+                4199424,
+                4199429
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "tail"
+            ],
+            "cfg": {
+              "source": "hand-authored instruction encodings and block labels",
+              "complete": true,
+              "edges": [
+                {
+                  "from": "0x401400",
+                  "to": "0x401100"
+                }
+              ]
+            }
+          },
+          {
+            "name": "flow_irreducible",
+            "entry": 4199680,
+            "size": 23,
+            "ranges": [
+              [
+                4199680,
+                4199703
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "irreducible"
+            ],
+            "cfg": {
+              "source": "hand-authored instruction encodings and block labels",
+              "complete": true,
+              "edges": [
+                {
+                  "from": "0x401500",
+                  "to": "0x401508"
+                },
+                {
+                  "from": "0x401500",
+                  "to": "0x401506"
+                },
+                {
+                  "from": "0x401506",
+                  "to": "0x40150f"
+                },
+                {
+                  "from": "0x401508",
+                  "to": "0x401516"
+                },
+                {
+                  "from": "0x401508",
+                  "to": "0x40150f"
+                },
+                {
+                  "from": "0x40150f",
+                  "to": "0x401508"
+                },
+                {
+                  "from": "0x40150f",
+                  "to": "0x401516"
+                }
+              ]
+            }
+          },
+          {
+            "name": "flow_address_taken",
+            "entry": 4199936,
+            "size": 4,
+            "ranges": [
+              [
+                4199936,
+                4199940
+              ]
+            ],
+            "selected": true,
+            "address_taken": true,
+            "tags": [
+              "address_taken"
+            ]
+          },
+          {
+            "name": "flow_unknown",
+            "entry": 4200192,
+            "size": 5,
+            "ranges": [
+              [
+                4200192,
+                4200197
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "unknown"
+            ]
+          }
+        ]
+      },
+      "build": {
+        "command": [
+          "python3",
+          "tests/quality/flow.py"
+        ],
+        "source_sha256": {
+          "../flow.py": "fda3cdd6c352d0194bfe229641cf2ee2d80e7132c526933b5aa209d58557764d"
+        }
+      },
+      "limitations": [
+        "Static CFG/discovery ground truth; original instruction behavior is not independently executed."
+      ]
+    },
+    {
+      "id": "flow-x86_64-elf-stripped",
+      "binary": "flow-x86_64-elf-stripped.elf",
+      "sha256": "19b3176b178c27db02114da50f033af76c60a5c5079cf30ef72e17ba6be3f0ce",
+      "architecture": "x86_64",
+      "format": "elf",
+      "language": "assembly",
+      "compiler": "hand-authored",
+      "opt": "none",
+      "symbols": "stripped",
+      "family": "flow",
+      "reference": {
+        "source": "hand-authored complete function inventory; unused bytes are padding",
+        "complete": true,
+        "functions": [
+          {
+            "name": "flow_entry",
+            "entry": 4198400,
+            "size": 40,
+            "ranges": [
+              [
+                4198400,
+                4198440
+              ]
+            ],
+            "selected": false,
+            "address_taken": false,
+            "tags": [
+              "entry"
+            ]
+          },
+          {
+            "name": "flow_branch",
+            "entry": 4198656,
+            "size": 14,
+            "ranges": [
+              [
+                4198656,
+                4198670
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "branch"
+            ],
+            "cfg": {
+              "source": "hand-authored instruction encodings and block labels",
+              "complete": true,
+              "edges": [
+                {
+                  "from": "0x401100",
+                  "to": "0x401105"
+                },
+                {
+                  "from": "0x401100",
+                  "to": "0x40110b"
+                }
+              ]
+            }
+          },
+          {
+            "name": "flow_loop",
+            "entry": 4198912,
+            "size": 14,
+            "ranges": [
+              [
+                4198912,
+                4198926
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "loop"
+            ],
+            "cfg": {
+              "source": "hand-authored instruction encodings and block labels",
+              "complete": true,
+              "edges": [
+                {
+                  "from": "0x401200",
+                  "to": "0x401206"
+                },
+                {
+                  "from": "0x401200",
+                  "to": "0x40120d"
+                },
+                {
+                  "from": "0x401206",
+                  "to": "0x401206"
+                },
+                {
+                  "from": "0x401206",
+                  "to": "0x40120d"
+                }
+              ]
+            }
+          },
+          {
+            "name": "flow_switch",
+            "entry": 4199168,
+            "size": 44,
+            "ranges": [
+              [
+                4199168,
+                4199212
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "switch"
+            ],
+            "cfg": {
+              "source": "hand-authored instruction encodings and block labels",
+              "complete": true,
+              "edges": [
+                {
+                  "from": "0x401300",
+                  "to": "0x401329"
+                },
+                {
+                  "from": "0x401300",
+                  "to": "0x401307"
+                },
+                {
+                  "from": "0x401307",
+                  "to": "0x401317"
+                },
+                {
+                  "from": "0x401307",
+                  "to": "0x40131d"
+                },
+                {
+                  "from": "0x401307",
+                  "to": "0x401323"
+                }
+              ]
+            }
+          },
+          {
+            "name": "flow_tail",
+            "entry": 4199424,
+            "size": 5,
+            "ranges": [
+              [
+                4199424,
+                4199429
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "tail"
+            ],
+            "cfg": {
+              "source": "hand-authored instruction encodings and block labels",
+              "complete": true,
+              "edges": [
+                {
+                  "from": "0x401400",
+                  "to": "0x401100"
+                }
+              ]
+            }
+          },
+          {
+            "name": "flow_irreducible",
+            "entry": 4199680,
+            "size": 23,
+            "ranges": [
+              [
+                4199680,
+                4199703
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "irreducible"
+            ],
+            "cfg": {
+              "source": "hand-authored instruction encodings and block labels",
+              "complete": true,
+              "edges": [
+                {
+                  "from": "0x401500",
+                  "to": "0x401508"
+                },
+                {
+                  "from": "0x401500",
+                  "to": "0x401506"
+                },
+                {
+                  "from": "0x401506",
+                  "to": "0x40150f"
+                },
+                {
+                  "from": "0x401508",
+                  "to": "0x401516"
+                },
+                {
+                  "from": "0x401508",
+                  "to": "0x40150f"
+                },
+                {
+                  "from": "0x40150f",
+                  "to": "0x401508"
+                },
+                {
+                  "from": "0x40150f",
+                  "to": "0x401516"
+                }
+              ]
+            }
+          },
+          {
+            "name": "flow_address_taken",
+            "entry": 4199936,
+            "size": 4,
+            "ranges": [
+              [
+                4199936,
+                4199940
+              ]
+            ],
+            "selected": true,
+            "address_taken": true,
+            "tags": [
+              "address_taken"
+            ]
+          },
+          {
+            "name": "flow_unknown",
+            "entry": 4200192,
+            "size": 5,
+            "ranges": [
+              [
+                4200192,
+                4200197
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "unknown"
+            ]
+          }
+        ]
+      },
+      "build": {
+        "command": [
+          "python3",
+          "tests/quality/flow.py"
+        ],
+        "source_sha256": {
+          "../flow.py": "fda3cdd6c352d0194bfe229641cf2ee2d80e7132c526933b5aa209d58557764d"
+        }
+      },
+      "limitations": [
+        "Static CFG/discovery ground truth; original instruction behavior is not independently executed."
+      ]
+    },
+    {
+      "id": "flow-aarch64-elf-symbols",
+      "binary": "flow-aarch64-elf-symbols.elf",
+      "sha256": "9ed8b3554a2a6de9c4b12ce06e7a74ede71a20e1f99a1b0931a672a046e410f5",
+      "architecture": "aarch64",
+      "format": "elf",
+      "language": "assembly",
+      "compiler": "hand-authored",
+      "opt": "none",
+      "symbols": "symbols",
+      "family": "flow",
+      "reference": {
+        "source": "hand-authored complete function inventory; unused bytes are padding",
+        "complete": true,
+        "functions": [
+          {
+            "name": "flow_entry",
+            "entry": 4198400,
+            "size": 40,
+            "ranges": [
+              [
+                4198400,
+                4198440
+              ]
+            ],
+            "selected": false,
+            "address_taken": false,
+            "tags": [
+              "entry"
+            ]
+          },
+          {
+            "name": "flow_branch",
+            "entry": 4198656,
+            "size": 24,
+            "ranges": [
+              [
+                4198656,
+                4198680
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "branch"
+            ],
+            "cfg": {
+              "source": "hand-authored instruction encodings and block labels",
+              "complete": true,
+              "edges": [
+                {
+                  "from": "0x401100",
+                  "to": "0x401108"
+                },
+                {
+                  "from": "0x401100",
+                  "to": "0x401110"
+                }
+              ]
+            }
+          },
+          {
+            "name": "flow_loop",
+            "entry": 4198912,
+            "size": 28,
+            "ranges": [
+              [
+                4198912,
+                4198940
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "loop"
+            ],
+            "cfg": {
+              "source": "hand-authored instruction encodings and block labels",
+              "complete": true,
+              "edges": [
+                {
+                  "from": "0x401200",
+                  "to": "0x401208"
+                },
+                {
+                  "from": "0x401200",
+                  "to": "0x401214"
+                },
+                {
+                  "from": "0x401208",
+                  "to": "0x401208"
+                },
+                {
+                  "from": "0x401208",
+                  "to": "0x401214"
+                }
+              ]
+            }
+          },
+          {
+            "name": "flow_tail",
+            "entry": 4199168,
+            "size": 4,
+            "ranges": [
+              [
+                4199168,
+                4199172
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "tail"
+            ],
+            "cfg": {
+              "source": "hand-authored instruction encodings and block labels",
+              "complete": true,
+              "edges": [
+                {
+                  "from": "0x401300",
+                  "to": "0x401100"
+                }
+              ]
+            }
+          },
+          {
+            "name": "flow_irreducible",
+            "entry": 4199424,
+            "size": 36,
+            "ranges": [
+              [
+                4199424,
+                4199460
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "irreducible"
+            ],
+            "cfg": {
+              "source": "hand-authored instruction encodings and block labels",
+              "complete": true,
+              "edges": [
+                {
+                  "from": "0x401400",
+                  "to": "0x40140c"
+                },
+                {
+                  "from": "0x401400",
+                  "to": "0x401408"
+                },
+                {
+                  "from": "0x401408",
+                  "to": "0x401414"
+                },
+                {
+                  "from": "0x40140c",
+                  "to": "0x40141c"
+                },
+                {
+                  "from": "0x40140c",
+                  "to": "0x401414"
+                },
+                {
+                  "from": "0x401414",
+                  "to": "0x40140c"
+                },
+                {
+                  "from": "0x401414",
+                  "to": "0x40141c"
+                }
+              ]
+            }
+          },
+          {
+            "name": "flow_address_taken",
+            "entry": 4199680,
+            "size": 8,
+            "ranges": [
+              [
+                4199680,
+                4199688
+              ]
+            ],
+            "selected": true,
+            "address_taken": true,
+            "tags": [
+              "address_taken"
+            ]
+          },
+          {
+            "name": "flow_unknown",
+            "entry": 4199936,
+            "size": 8,
+            "ranges": [
+              [
+                4199936,
+                4199944
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "unknown"
+            ]
+          }
+        ]
+      },
+      "build": {
+        "command": [
+          "python3",
+          "tests/quality/flow.py"
+        ],
+        "source_sha256": {
+          "../flow.py": "fda3cdd6c352d0194bfe229641cf2ee2d80e7132c526933b5aa209d58557764d"
+        }
+      },
+      "limitations": [
+        "Static CFG/discovery ground truth; original instruction behavior is not independently executed."
+      ]
+    },
+    {
+      "id": "flow-aarch64-elf-stripped",
+      "binary": "flow-aarch64-elf-stripped.elf",
+      "sha256": "9afd1322e3f484e2fd090347dea46e59b2fc7086ab45e933ee960f4f86abd3c6",
+      "architecture": "aarch64",
+      "format": "elf",
+      "language": "assembly",
+      "compiler": "hand-authored",
+      "opt": "none",
+      "symbols": "stripped",
+      "family": "flow",
+      "reference": {
+        "source": "hand-authored complete function inventory; unused bytes are padding",
+        "complete": true,
+        "functions": [
+          {
+            "name": "flow_entry",
+            "entry": 4198400,
+            "size": 40,
+            "ranges": [
+              [
+                4198400,
+                4198440
+              ]
+            ],
+            "selected": false,
+            "address_taken": false,
+            "tags": [
+              "entry"
+            ]
+          },
+          {
+            "name": "flow_branch",
+            "entry": 4198656,
+            "size": 24,
+            "ranges": [
+              [
+                4198656,
+                4198680
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "branch"
+            ],
+            "cfg": {
+              "source": "hand-authored instruction encodings and block labels",
+              "complete": true,
+              "edges": [
+                {
+                  "from": "0x401100",
+                  "to": "0x401108"
+                },
+                {
+                  "from": "0x401100",
+                  "to": "0x401110"
+                }
+              ]
+            }
+          },
+          {
+            "name": "flow_loop",
+            "entry": 4198912,
+            "size": 28,
+            "ranges": [
+              [
+                4198912,
+                4198940
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "loop"
+            ],
+            "cfg": {
+              "source": "hand-authored instruction encodings and block labels",
+              "complete": true,
+              "edges": [
+                {
+                  "from": "0x401200",
+                  "to": "0x401208"
+                },
+                {
+                  "from": "0x401200",
+                  "to": "0x401214"
+                },
+                {
+                  "from": "0x401208",
+                  "to": "0x401208"
+                },
+                {
+                  "from": "0x401208",
+                  "to": "0x401214"
+                }
+              ]
+            }
+          },
+          {
+            "name": "flow_tail",
+            "entry": 4199168,
+            "size": 4,
+            "ranges": [
+              [
+                4199168,
+                4199172
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "tail"
+            ],
+            "cfg": {
+              "source": "hand-authored instruction encodings and block labels",
+              "complete": true,
+              "edges": [
+                {
+                  "from": "0x401300",
+                  "to": "0x401100"
+                }
+              ]
+            }
+          },
+          {
+            "name": "flow_irreducible",
+            "entry": 4199424,
+            "size": 36,
+            "ranges": [
+              [
+                4199424,
+                4199460
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "irreducible"
+            ],
+            "cfg": {
+              "source": "hand-authored instruction encodings and block labels",
+              "complete": true,
+              "edges": [
+                {
+                  "from": "0x401400",
+                  "to": "0x40140c"
+                },
+                {
+                  "from": "0x401400",
+                  "to": "0x401408"
+                },
+                {
+                  "from": "0x401408",
+                  "to": "0x401414"
+                },
+                {
+                  "from": "0x40140c",
+                  "to": "0x40141c"
+                },
+                {
+                  "from": "0x40140c",
+                  "to": "0x401414"
+                },
+                {
+                  "from": "0x401414",
+                  "to": "0x40140c"
+                },
+                {
+                  "from": "0x401414",
+                  "to": "0x40141c"
+                }
+              ]
+            }
+          },
+          {
+            "name": "flow_address_taken",
+            "entry": 4199680,
+            "size": 8,
+            "ranges": [
+              [
+                4199680,
+                4199688
+              ]
+            ],
+            "selected": true,
+            "address_taken": true,
+            "tags": [
+              "address_taken"
+            ]
+          },
+          {
+            "name": "flow_unknown",
+            "entry": 4199936,
+            "size": 8,
+            "ranges": [
+              [
+                4199936,
+                4199944
+              ]
+            ],
+            "selected": true,
+            "address_taken": false,
+            "tags": [
+              "unknown"
+            ]
+          }
+        ]
+      },
+      "build": {
+        "command": [
+          "python3",
+          "tests/quality/flow.py"
+        ],
+        "source_sha256": {
+          "../flow.py": "fda3cdd6c352d0194bfe229641cf2ee2d80e7132c526933b5aa209d58557764d"
+        }
+      },
+      "limitations": [
+        "Static CFG/discovery ground truth; original instruction behavior is not independently executed."
+      ]
+    }
+  ],
+  "skipped": [],
+  "failures": [],
+  "environment": {
+    "host_architecture": "x86_64",
+    "system": "Linux",
+    "python": "3.12.16",
+    "source_date_epoch": "0"
+  },
+  "purpose": "Fixed input bytes and original-source hashes for continuous behavioral and quality regression gates; rebuilds require an explicitly reviewed new baseline."
+}

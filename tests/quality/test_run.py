@@ -129,6 +129,39 @@ class RunnerTests(unittest.TestCase):
         code, _ = self.invoke("incomplete-build", "--build-only", "--require-full-matrix")
         self.assertEqual(code, 1)
 
+    def test_decomp_canary_requires_executed_behavior_without_ghidra(self):
+        self.available_tools = {'fake-decomp'}
+        code, output = self.invoke('canary', '--tool', 'decomp', '--require-decomp',
+                                   '--require-complete-behavior', '--fail-on-behavior-failure')
+        self.assertEqual(code, 0)
+        report = self.report(output)
+        self.assertEqual([row['tool'] for row in report['results']], ['decomp'])
+        self.assertEqual(report['results'][0]['metrics']['behavior']['totals']['matched_samples'], 16)
+        self.ghidra.assert_not_called()
+
+    def test_comparison_cannot_omit_one_tool(self):
+        with self.assertRaises(SystemExit) as error:
+            self.invoke('omitted', '--tool', 'decomp', '--require-comparison')
+        self.assertEqual(error.exception.code, 2)
+
+    def test_complete_behavior_cannot_pass_a_skipped_canary(self):
+        code, output = self.invoke('skipped-canary', '--tool', 'decomp', '--require-decomp',
+                                   '--require-complete-behavior')
+        self.assertEqual(code, 1)
+        gates = {row['name']: row['passed'] for row in self.report(output)['gates']}
+        self.assertFalse(gates['complete planned behavior'])
+        self.assertFalse(gates['required tool workflows'])
+
+    def test_required_tool_gate_rejects_a_missing_result_row(self):
+        self.enable_tools()
+        _, output = self.invoke('missing-row')
+        report = self.report(output)
+        report['results'] = [row for row in report['results'] if row['tool'] == 'ghidra']
+        args = runner.parser().parse_args(['--require-comparison'])
+        gates = runner.acceptance_gates(args, report)
+        self.assertFalse(gates[0]['passed'])
+        self.assertIn('case-a/decomp (missing)', gates[0]['reason'])
+
     def test_repeat_timings_aggregate_without_multiplying_behavioral_denominator(self):
         self.enable_tools()
         code, output = self.invoke("repeat", "--repeats", "3", "--require-comparison", "--require-complete-behavior")

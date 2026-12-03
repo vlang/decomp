@@ -2,6 +2,16 @@
 // SPDX-License-Identifier: MIT
 module ir
 
+fn test_intrinsic_model_classification_is_explicit() {
+	for name in ['pdep', 'pext', 'crc32_8', 'crc32_16', 'crc32_32', 'crc32_64', 'pshufb', 'pclmulqdq',
+		'x87_add', 'x87_to_f64', 'x87_prem', 'arm64_atomic_rmw'] {
+		assert intrinsic_has_model(&name)
+	}
+	for name in ['unknown', 'crc32_128', 'x87_unknown', 'arm64_pacia', 'aesenc'] {
+		assert !intrinsic_has_model(&name)
+	}
+}
+
 fn append_test_intrinsic(mut f Function, block int, name string, args []int, widths []int, pure bool) []int {
 	site := f.add_intrinsic(IntrinsicSite{ name: name, args: args, result_bits: widths.clone(), pure: pure })
 	token := f.append(block, Inst{ op: .intrinsic, bits: 64, imm: u64(site) })

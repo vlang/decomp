@@ -84,7 +84,7 @@ fn run_arm64_test(words []u32, registers &[]u64, memory &map[u64]u8, result_root
 	ir.verify(&optimized)!
 	after := ir.evaluate(&optimized, registers, memory, 100000)!
 	assert original.return_value == after.return_value
-	for root in x86.arm_x0 .. ir.register_count {
+	for root in x86.arm_x0 .. x86.arm_fpsr + 1 {
 		assert original.undefined_registers[root] == after.undefined_registers[root]
 		if !original.undefined_registers[root] {
 			assert original.registers[root] == after.registers[root]

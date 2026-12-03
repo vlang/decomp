@@ -169,5 +169,6 @@ fn test_register_roots_and_slices() {
 	regs.add_register(.st0)
 	assert regs.contains(root_fpr0 + 7)
 	assert root_name(root_fpsw) == 'fpsw'
-	assert root_width(root_fpr0) == 80
+	assert root_width(root_fpr0) == 64
+	assert root_width(root_fpr0h) == 16
 }

@@ -20,7 +20,39 @@ fn arm64_write_vector(mut f ir.Function, block int, reg x86.Register, lanes &[]i
 }
 
 fn lift_arm64_vector(mut f ir.Function, block int, ins &x86.Instruction) bool {
-	if ins.word & 0x10000000 != 0 || ins.visible_count < 2 { return false }
+	if ins.visible_count < 2 { return false }
+	if ins.mnemonic == 'eor3' {
+		if ins.visible_count != 4 || ins.operands.len != 4 || ins.word & 0xffe08000 != 0xce000000 {
+			return false
+		}
+		for operand in ins.operands {
+			if operand.kind != .reg || operand.width != 128 || int(operand.reg) < int(x86.Register.q0) || int(operand.reg) > int(x86.Register.q31) {
+				return false
+			}
+		}
+		// All six source limbs must be read before either destination write:
+		// the destination can alias any or all of the three source registers.
+		a := arm64_read_vector(mut f, block, ins.operands[1].reg, 128, ins.address)
+		b := arm64_read_vector(mut f, block, ins.operands[2].reg, 128, ins.address)
+		c := arm64_read_vector(mut f, block, ins.operands[3].reg, 128, ins.address)
+		mut lanes := []int{}
+		for lane in 0 .. 2 {
+			pair := binary(mut f, block, .bxor, a[lane], b[lane], 64, ins.address)
+			lanes << binary(mut f, block, .bxor, pair, c[lane], 64, ins.address)
+		}
+		arm64_write_vector(mut f, block, ins.operands[0].reg, &lanes, 128, ins.address)
+		return true
+	}
+	if ins.mnemonic == 'dup' && ins.word & 0xffe0fc00 == 0x5e000400 {
+		if ins.visible_count != 3 { return false }
+		dst := &ins.operands[0]
+		source := arm64_read_vector(mut f, block, ins.operands[1].reg, 128, ins.address)
+		value := vector_element(mut f, block, &source, int(ins.operands[2].immediate), dst.width, ins.address)
+		arm64_write_register(mut f, block, dst.reg, value, ins.address)
+		return true
+	}
+	if ins.word & 0x10000000 != 0 { return false }
+	if arm64_vector_widen_reduce(mut f, block, ins) { return true }
 	if arm64_vector_immediate(mut f, block, ins) { return true }
 	if arm64_vector_permute(mut f, block, ins) { return true }
 	if arm64_vector_table(mut f, block, ins) { return true }
@@ -150,6 +182,47 @@ fn lift_arm64_vector(mut f ir.Function, block int, ins &x86.Instruction) bool {
 	}
 	lanes := join_vector_elements(mut f, block, &values, element_bits, address)
 	arm64_write_vector(mut f, block, dst.reg, &lanes, bits, address)
+	return true
+}
+
+fn arm64_vector_widen_reduce(mut f ir.Function, block int, ins &x86.Instruction) bool {
+	if ins.mnemonic !in ['addv', 'sshll', 'sshll2', 'ushll', 'ushll2'] { return false }
+	if ins.visible_count < 2 { return false }
+	dst := &ins.operands[0]
+	src := &ins.operands[1]
+	if dst.kind != .reg || src.kind != .reg || src.width !in [64, 128] { return false }
+	address := ins.address
+	if ins.mnemonic == 'addv' {
+		bits := dst.width
+		if bits !in [8, 16, 32] || (bits == 32 && src.width != 128) { return false }
+		source := arm64_read_vector(mut f, block, src.reg, src.width, address)
+		mut sum := constant(mut f, block, 0, bits, address)
+		for index in 0 .. src.width / bits {
+			value := vector_element(mut f, block, &source, index, bits, address)
+			sum = binary(mut f, block, .add, sum, value, bits, address)
+		}
+		arm64_write_register(mut f, block, dst.reg, sum, address)
+		return true
+	}
+	if ins.visible_count != 3 || ins.operands[2].kind != .imm || dst.width != 128 { return false }
+	immh := (ins.word >> 19) & 15
+	mut bits := 0
+	for bit in 0 .. 3 { if immh & (u32(1) << bit) != 0 { bits = 8 << bit } }
+	if bits == 0 || immh & 8 != 0 || ins.operands[2].immediate >= u64(bits) { return false }
+	if src.width != if ins.mnemonic.ends_with('2') { 128 } else { 64 } { return false }
+	// Capture the source before any write: widening instructions commonly
+	// overwrite the register containing their low or high source half.
+	source := arm64_read_vector(mut f, block, src.reg, src.width, address)
+	shift := constant(mut f, block, ins.operands[2].immediate, 2 * bits, address)
+	start := if ins.mnemonic.ends_with('2') { 64 / bits } else { 0 }
+	mut values := []int{}
+	for index in 0 .. 64 / bits {
+		value := vector_element(mut f, block, &source, start + index, bits, address)
+		wide := fit(mut f, block, value, 2 * bits, ins.mnemonic.starts_with('s'), address)
+		values << binary(mut f, block, .shl, wide, shift, 2 * bits, address)
+	}
+	lanes := join_vector_elements(mut f, block, &values, 2 * bits, address)
+	arm64_write_vector(mut f, block, dst.reg, &lanes, 128, address)
 	return true
 }
 

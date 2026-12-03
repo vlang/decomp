@@ -153,6 +153,7 @@ fn (s &Session) apply_project_presentation(f &ir.Function, facts &analysis.Facts
 fn (s &Session) apply_frame_names(f &ir.Function, frame &analysis.FrameInfo, mut shown ir.Presentation) {
 	mut used := map[string]bool{}
 	for param in shown.params { used[param.name] = true }
+	for alias in shown.frame_aliases { used[alias.name] = true }
 	for subject in s.project.subjects() {
 		if subject.kind != .frame || subject.address != f.address { continue }
 		local := s.annotations[subject.key()].clone()

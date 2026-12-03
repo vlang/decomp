@@ -1,0 +1,125 @@
+diff --git a/vlib/builtin/map.v b/vlib/builtin/map.v
+index 9db7e320..2acc0c43 100644
+--- a/vlib/builtin/map.v
++++ b/vlib/builtin/map.v
+@@ -635,10 +635,12 @@ fn (mut m map) rehash() {
+ 
+ fn (mut m map) reserve_metas(meta_bytes u32) {
+ 	unsafe {
+-		// TODO: use realloc_data here too
+-		x := v_realloc(byteptr(m.metas), int(meta_bytes))
+-		m.metas = &u32(x)
+-		vmemset(m.metas, 0, int(meta_bytes))
++		// Rehash rebuilds all metadata from dense entries, so no old bytes
++		// need copying. v_realloc cannot know the old allocation size under
++		// -prealloc and would read new-size bytes past the old smaller table.
++		old_metas := m.metas
++		m.metas = &u32(vcalloc_noscan(meta_bytes))
++		free(old_metas)
+ 	}
+ 	for i := 0; i < m.key_values.len; i++ {
+ 		if !m.key_values.has_index(i) {
+diff --git a/vlib/builtin/map_d_v3_backend.v b/vlib/builtin/map_d_v3_backend.v
+index 603cd868..ee58b4c1 100644
+--- a/vlib/builtin/map_d_v3_backend.v
++++ b/vlib/builtin/map_d_v3_backend.v
+@@ -782,10 +782,12 @@ fn (mut m VMapData) rehash() {
+ 
+ fn (mut m VMapData) reserve_metas(meta_bytes u32) {
+ 	unsafe {
+-		// TODO: use realloc_data here too
+-		x := v_realloc(byteptr(m.metas), int(meta_bytes))
+-		m.metas = &u32(x)
+-		vmemset(m.metas, 0, int(meta_bytes))
++		// Rehash rebuilds all metadata from dense entries, so no old bytes
++		// need copying. v_realloc cannot know the old allocation size under
++		// -prealloc and would read new-size bytes past the old smaller table.
++		old_metas := m.metas
++		m.metas = &u32(vcalloc_noscan(meta_bytes))
++		free(old_metas)
+ 	}
+ 	for i := 0; i < m.key_values.len; i++ {
+ 		if !m.key_values.has_index(i) {
+diff --git a/vlib/builtin/map_rehash_prealloc_test.c.v b/vlib/builtin/map_rehash_prealloc_test.c.v
+new file mode 100644
+--- /dev/null
++++ b/vlib/builtin/map_rehash_prealloc_test.c.v
+@@ -0,0 +1,52 @@
++// vtest build: linux || macos || freebsd || openbsd
++// vtest vflags: -prealloc -gc none -d v3_backend
++module builtin
++
++#include "@VEXEROOT/vlib/builtin/map_rehash_prealloc_test.h"
++
++fn C.v_map_rehash_guard_allocate(bytes uint) voidptr
++fn C.v_map_rehash_guard_release(data voidptr, bytes uint)
++
++fn test_rehash_does_not_read_the_old_metadata_beyond_its_allocation() {
++	$if prealloc {
++		mut values := new_map(4, 4, map_hash_int_4, map_eq_int_4, map_clone_int_4, map_free_nop)
++		for i in u32(0) .. 4 {
++			value := i * 17 + 5
++			values.set(&i, &value)
++		}
++		$if v3_backend ? {
++			bytes := uint(sizeof(u32)) * uint(values.data.even_index + 2 + values.data.extra_metas)
++			guarded := C.v_map_rehash_guard_allocate(bytes)
++			assert guarded != unsafe { nil }
++			defer { C.v_map_rehash_guard_release(guarded, bytes) }
++			unsafe { vmemcpy(guarded, values.data.metas, int(bytes)) }
++			values.data.metas = unsafe { &u32(guarded) }
++			// Force a full rehash rather than the cached-hash growth path. The
++			// old metadata ends exactly at an inaccessible guard page.
++			values.data.even_index = ((values.data.even_index + 2) << 1) - 2
++			values.data.cached_hashbits--
++			values.data.rehash()
++		} $else {
++			bytes := uint(sizeof(u32)) * uint(values.even_index + 2 + values.extra_metas)
++			guarded := C.v_map_rehash_guard_allocate(bytes)
++			assert guarded != unsafe { nil }
++			defer { C.v_map_rehash_guard_release(guarded, bytes) }
++			unsafe { vmemcpy(guarded, values.metas, int(bytes)) }
++			values.metas = unsafe { &u32(guarded) }
++			values.even_index = ((values.even_index + 2) << 1) - 2
++			values.cached_hashbits--
++			values.rehash()
++		}
++		zero := u32(0)
++		for i in u32(0) .. 4 {
++			assert unsafe { *&u32(values.get(&i, &zero)) } == i * 17 + 5
++		}
++		for i in u32(4) .. 4096 {
++			value := i * 17 + 5
++			values.set(&i, &value)
++		}
++		for i in u32(0) .. 4096 {
++			assert unsafe { *&u32(values.get(&i, &zero)) } == i * 17 + 5
++		}
++	}
++}
+diff --git a/vlib/builtin/map_rehash_prealloc_test.h b/vlib/builtin/map_rehash_prealloc_test.h
+new file mode 100644
+--- /dev/null
++++ b/vlib/builtin/map_rehash_prealloc_test.h
+@@ -0,0 +1,21 @@
++#include <stddef.h>
++#include <sys/mman.h>
++#include <unistd.h>
++
++static void *v_map_rehash_guard_allocate(size_t bytes) {
++    const size_t page = (size_t)sysconf(_SC_PAGESIZE);
++    if (!bytes || bytes > page) return NULL;
++    unsigned char *memory = mmap(NULL, 2 * page, PROT_READ | PROT_WRITE,
++                                MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
++    if (memory == MAP_FAILED) return NULL;
++    if (mprotect(memory + page, page, PROT_NONE)) {
++        munmap(memory, 2 * page);
++        return NULL;
++    }
++    return memory + page - bytes;
++}
++
++static void v_map_rehash_guard_release(void *data, size_t bytes) {
++    const size_t page = (size_t)sysconf(_SC_PAGESIZE);
++    munmap((unsigned char *)data + bytes - page, 2 * page);
++}
