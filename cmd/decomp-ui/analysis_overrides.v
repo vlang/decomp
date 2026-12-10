@@ -3,7 +3,7 @@ module main
 import json2
 import os
 import rand
-import ui2
+import ui
 
 const analysis_overrides_draft_id = 'analysis-overrides-draft'
 const analysis_overrides_address_id = 'analysis-overrides-address'
@@ -69,11 +69,11 @@ fn run_analysis_overrides(cli string, binary string, action string, revision str
 fn analysis_overrides_worker(cli string, binary string, action string, revision string, draft string, results chan AnalysisOverridesResult) {
 	snapshot := run_analysis_overrides(cli, binary, action, revision, draft) or {
 		results <- AnalysisOverridesResult{ action: action, error: err.msg() }
-		ui2.request_refresh()
+		ui.request_refresh()
 		return
 	}
 	results <- AnalysisOverridesResult{ action: action, snapshot: snapshot }
-	ui2.request_refresh()
+	ui.request_refresh()
 }
 
 fn (mut app Workbench) collect_analysis_overrides() {
@@ -116,21 +116,21 @@ fn (mut app Workbench) handle_analysis_overrides_event(event string) bool {
 		}
 		'analysis-overrides-apply', 'analysis-overrides-validate' {
 			if app.analysis_overrides_available() && app.analysis_overrides.current.has_project {
-				app.analysis_overrides.edit(ui2.text(analysis_overrides_draft_id))
+				app.analysis_overrides.edit(ui.text(analysis_overrides_draft_id))
 				app.run_analysis_overrides_action(event.all_after('analysis-overrides-'))
 			}
 		}
 		analysis_overrides_draft_id {
 			if app.analysis_overrides_available() && app.analysis_overrides.current.has_project {
-				app.analysis_overrides.edit(ui2.text(analysis_overrides_draft_id))
+				app.analysis_overrides.edit(ui.text(analysis_overrides_draft_id))
 			}
 		}
 		analysis_overrides_address_id, analysis_overrides_end_id {
 			if app.analysis_overrides_available() {
 				if event == analysis_overrides_address_id {
-					app.analysis_overrides.address = ui2.text(event)
+					app.analysis_overrides.address = ui.text(event)
 				} else {
-					app.analysis_overrides.end = ui2.text(event)
+					app.analysis_overrides.end = ui.text(event)
 				}
 			}
 		}

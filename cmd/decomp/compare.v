@@ -5,7 +5,7 @@ import pipeline
 
 fn comparison_options(a &Args) !pipeline.Options {
 	return pipeline.Options{
-		load:            load_options(a)!
+		input:           input_options(a)!
 		no_project:      true
 		gap_scan:        !a.has('no-gap-scan')
 		no_debug:        a.has('no-debug')

@@ -1,9 +1,9 @@
 module main
 
 import math
-import ui2
+import ui
 
-fn (app &Workbench) parameter_controls(frame ui2.Rect, y f64) []ui2.Element {
+fn (app &Workbench) parameter_controls(frame ui.Rect, y f64) []ui.Element {
 	width := frame.width - 28
 	param := app.selected_parameter() or {
 		message := if app.requested != '' {
@@ -13,7 +13,7 @@ fn (app &Workbench) parameter_controls(frame ui2.Rect, y f64) []ui2.Element {
 		} else {
 			'No parameters were recovered for this function.'
 		}
-		return [code_panel_note('parameter-status', message, ui2.rect(14, y, width, 80), 13)]
+		return [code_panel_note('parameter-status', message, ui.rect(14, y, width, 80), 13)]
 	}
 	state := &app.annotations
 	stacked := width < 570
@@ -23,13 +23,13 @@ fn (app &Workbench) parameter_controls(frame ui2.Rect, y f64) []ui2.Element {
 	} else {
 		math.max(48, frame.height - y - 14)
 	}
-	mut rows := []ui2.Element{cap: app.displayed_parameters.len}
+	mut rows := []ui.Element{cap: app.displayed_parameters.len}
 	for index, row in app.displayed_parameters {
 		active := state.parameter.index == index
 		title := '${row.position}. ${row.name}'
-		rows << ui2.Element{
-			...ui2.button_view('annotation-parameter-row:${index}', ui2.rect(0, f64(index) * 48,
-				list_width, 48), ui2.BoxStyle{ bg: if active { selected_bg } else { header_bg } }, [
+		rows << ui.Element{
+			...ui.button_view('annotation-parameter-row:${index}', ui.rect(0, f64(index) * 48,
+				list_width, 48), ui.BoxStyle{ bg: if active { selected_bg } else { header_bg } }, [
 				label(title, 10, 3, list_width - 20, 21, 13, text_fg, active),
 				label('${row.typ}  ·  ${row.location}  ·  ${row.status}', 10, 26, list_width - 20,
 					17, 11, muted, false),
@@ -38,7 +38,7 @@ fn (app &Workbench) parameter_controls(frame ui2.Rect, y f64) []ui2.Element {
 			enabled:             !state.busy
 		}
 	}
-	mut children := [ui2.scroll('parameter-list-${app.generation}-${app.selected}', ui2.rect(14,
+	mut children := [ui.scroll('parameter-list-${app.generation}-${app.selected}', ui.rect(14,
 		y, list_width, list_height), header_bg, rows)]
 	x := if stacked { 14.0 } else { 26 + list_width }
 	inspector_y := if stacked { y + list_height + 10 } else { y }
@@ -49,41 +49,41 @@ fn (app &Workbench) parameter_controls(frame ui2.Rect, y f64) []ui2.Element {
 		} else {
 			'Parameter overrides are available for positions 1 through 64.'
 		}
-		children << code_panel_note('parameter-status', message, ui2.rect(x, inspector_y + 6,
+		children << code_panel_note('parameter-status', message, ui.rect(x, inspector_y + 6,
 			inspector_width, 54), 13)
 		return children
 	}
 	ready := app.parameter_ready(param)
 	children << label('Parameter name override', x, inspector_y, inspector_width,
 		22, 13, text_fg, true)
-	children << ui2.Element{
-		...ui2.text_field_with_change(parameter_name_id, 'Use recovered name', state.parameter.name,
-			ui2.rect(x, inspector_y + 24, inspector_width, 32), ui2.BoxStyle{ bg: header_bg, radius: 5 },
-			ui2.TextStyle{ color: text_fg, size: 14 }, ui2.keyboard_default)
+	children << ui.Element{
+		...ui.text_field_with_change(parameter_name_id, 'Use recovered name', state.parameter.name,
+			ui.rect(x, inspector_y + 24, inspector_width, 32), ui.BoxStyle{ bg: header_bg, radius: 5 },
+			ui.TextStyle{ color: text_fg, size: 14 }, ui.keyboard_default)
 		accessibility_label: 'Parameter name override'
 		enabled:             ready
 		autocorrect:         false
 	}
 	children << label('Parameter C type override', x, inspector_y + 65, inspector_width,
 		22, 13, text_fg, true)
-	children << ui2.Element{
-		...ui2.text_area(parameter_type_id, state.parameter.typ, ui2.rect(x, inspector_y + 90,
-			inspector_width, 40), ui2.BoxStyle{ bg: header_bg, radius: 5 },
-			ui2.TextStyle{ color: text_fg, size: 13, font_family: ui2.code_editor_font_family() })
+	children << ui.Element{
+		...ui.text_area(parameter_type_id, state.parameter.typ, ui.rect(x, inspector_y + 90,
+			inspector_width, 40), ui.BoxStyle{ bg: header_bg, radius: 5 },
+			ui.TextStyle{ color: text_fg, size: 13, font_family: ui.code_editor_font_family() })
 		accessibility_label: 'Parameter C type override'
 		enabled:             ready
 		autocorrect:         false
 	}
 	changed := parameter_changes(param, state.parameter.name, state.parameter.typ).len > 0
 	children << workspace_button('annotation-parameter-save', 'Save Parameter',
-		ui2.rect(x, inspector_y + 142, 129, 32), true, ready && changed)
+		ui.rect(x, inspector_y + 142, 129, 32), true, ready && changed)
 	if inspector_width >= 375 {
 		children << label('Empty fields restore recovered values.', x + 140, inspector_y + 142,
 			inspector_width - 140, 32, 12, muted, false)
 	}
 	message := if state.error == '' { state.note } else { state.error }
 	if message != '' {
-		children << code_panel_note('parameter-save-result', message, ui2.rect(x, inspector_y + 181,
+		children << code_panel_note('parameter-save-result', message, ui.rect(x, inspector_y + 181,
 			inspector_width, math.max(24, frame.height - inspector_y - 189)), 13)
 	}
 	return children

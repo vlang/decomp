@@ -3,8 +3,10 @@
 The normal build enables V's ownership checker with `-ownership`. This is part of
 the implementation contract, not an optional lint. The tested compiler source
 revision is [`bcc7f9b287e07a8f2dbaaeed4b01c659445840a4`](https://github.com/vlang/v/commit/bcc7f9b287e07a8f2dbaaeed4b01c659445840a4).
-Use a compiler with the aggregate ownership, borrowing, and default `IClone`
-support documented in [V's ownership guide](https://github.com/vlang/v/blob/master/doc/ownership.md).
+The supported toolchain applies the checked-in map allocation compatibility
+patch to that revision before bootstrapping. Its aggregate ownership, borrowing,
+and default `IClone` support is documented in
+[V's ownership guide at the pinned revision](https://github.com/vlang/v/blob/bcc7f9b287e07a8f2dbaaeed4b01c659445840a4/doc/ownership.md).
 
 ## Owners and borrows
 
@@ -59,8 +61,12 @@ A resident server owns its `Session`, its retained `Prepared` facts, and a map o
 function text hashes and change generations. Read requests borrow those facts.
 A refresh constructs and validates a complete replacement before moving its
 owners into the active server. It retains no full function-text cache. The
-current refresh implementation recomputes all facts and confirms all text
-hashes; unchanged texts keep their prior change generation.
+full refresh path recomputes all facts and confirms all text hashes; unchanged
+texts keep their prior change generation. Dependency-checked comment and local
+name edits instead publish independently owned annotation facts and recompute
+only the affected functions' text hashes. Signature, type, shared-name, and
+analysis changes retain the full path. Both paths preserve unchanged functions'
+change generations.
 
 Project annotations use a bounded native JSON arena so numeric subject indices,
 sizes and offsets retain their exact spelling and integer value. The service
@@ -90,21 +96,97 @@ data; it is not the implementation of the decompiler.
 
 ## Build and verification
 
-From the repository root, with the intended V executable on `PATH`:
+### Prepare the pinned compiler
+
+From the Decomp repository root, these POSIX shell commands reproduce the CI
+compiler preparation and map growth smoke test:
 
 ```sh
-make
-make check
-make test
+git init .tools/v
+git -C .tools/v remote add origin https://github.com/vlang/v.git
+git -C .tools/v fetch --depth 1 origin bcc7f9b287e07a8f2dbaaeed4b01c659445840a4
+git -C .tools/v checkout --detach FETCH_HEAD
+python3 tests/toolchain/prepare_v.py .tools/v
+make -C .tools/v -j2
+.tools/v/v version
+
+mkdir -p build/toolchain
+.tools/v/v -prealloc -cc cc \
+  -o build/toolchain/map_growth tests/toolchain/map_growth.v
+./build/toolchain/map_growth
 ```
 
-To select a checkout explicitly:
+Keep the ordinary `v` driver in the prepared V checkout so it can find the
+corresponding standard library and compiler tools. For an already prepared checkout,
+`python3 tests/toolchain/prepare_v.py .tools/v --verify-only` verifies the patch
+without modifying it. Repeating preparation on the exact patched source is also
+supported. The script rejects a different revision, an unexpected patch checksum,
+modified affected source files, and a partially applied patch. Source fingerprints
+use canonical LF text so the same checks work with Windows CRLF checkouts.
+
+On Windows, the [platform workflow](../.github/workflows/platform.yml) applies the
+same patch, bootstraps with `makev.bat -gcc`, and uses ordinary `v.exe` with
+`-cc gcc` for the map test and subsequent platform builds. The
+[main regression workflow](../.github/workflows/ci.yml) and platform workflow both
+run this preparation before their application checks.
+
+### Compiler compatibility patch
+
+The pinned [`v_realloc` implementation](https://github.com/vlang/v/blob/bcc7f9b287e07a8f2dbaaeed4b01c659445840a4/vlib/builtin/allocation.c.v)
+allocates a new block and copies the requested **new** size in its `prealloc`
+branch. When a map grows its metadata allocation, that copy can read beyond the
+old block. Large ownership AST scans reached this path in `reserve_metas`.
+That function immediately clears the entire metadata table and rebuilds it
+from the map's stored keys, so retaining the old metadata serves no purpose.
+
+The audited [compatibility patch](../tests/toolchain/v-prealloc-map.patch) makes
+`reserve_metas` allocate fresh metadata storage under `prealloc`, in both
+[`map.v`](https://github.com/vlang/v/blob/bcc7f9b287e07a8f2dbaaeed4b01c659445840a4/vlib/builtin/map.v)
+and [`map_d_v3_backend.v`](https://github.com/vlang/v/blob/bcc7f9b287e07a8f2dbaaeed4b01c659445840a4/vlib/builtin/map_d_v3_backend.v).
+The existing zeroing and reconstruction remain in place. The arena path allocates
+the same new block as before and skips the invalid copy; the ordinary allocator
+path retains its existing `v_realloc` call. Ownership analysis and compiler
+diagnostics are unchanged. This is a scoped repair to map metadata growth.
+
+The patch SHA-256 is:
+
+```text
+bee98dfc799e5b2c5cc1571b68b6b03914ff8b949ede681ed9cc021a85dab053
+```
+
+[`prepare_v.py`](../tests/toolchain/prepare_v.py) pins that checksum and the
+before/after fingerprints of both source files. The
+[`map_growth.v` smoke test](../tests/toolchain/map_growth.v) inserts one million
+integer keys, crossing the first uncached rehash at approximately 839,000 keys,
+checks every value, deletes and reinserts a sample at stride 997, and checks all
+values again. Compiling this test with `-prealloc` exercises the affected runtime
+path independently of the compiler's ownership AST traversal.
+
+The ordinary
+[pinned compiler launcher](https://github.com/vlang/v/blob/bcc7f9b287e07a8f2dbaaeed4b01c659445840a4/cmd/v/v.v)
+automatically builds its optional ownership helper when `-ownership` is requested.
+That helper is built from the same prepared checkout with
+`-d ownership -gc none -prealloc`: the define includes the checker and the other
+flags select the helper's arena allocator. Applying the patch before the initial
+`make` covers both the ordinary compiler and this automatically built helper.
+Those allocator flags apply to the compiler executable; Decomp's core application
+build retains its default garbage collector.
+
+### Application checks
+
+Select the patched ordinary driver explicitly for each Make invocation:
 
 ```sh
-make V=/absolute/path/to/v/v
-make V=/absolute/path/to/v/v check
-make V=/absolute/path/to/v/v test
+make V="$PWD/.tools/v/v"
+make V="$PWD/.tools/v/v" check
+make V="$PWD/.tools/v/v" test
 ```
+
+Use this same ordinary driver for platform tests and the desktop UI build. It
+dispatches core `-ownership` compilations to the ownership helper and runs stock
+tools and UI compilation with ordinary V semantics. With the pinned compiler,
+invoking `fmt` through an executable compiled with ownership support tries to
+ownership-check stock `vfmt` and fails with moved-value errors.
 
 `make` supplies `-ownership`; `make check` also runs the ownership type checker
 and formatter verification. `tests/run.py` first builds the CLI once, checks that
@@ -126,14 +208,16 @@ ownership test executables compile and run. A direct focused invocation is:
 
 ```sh
 mkdir -p build/tests
-v -ownership -cc cc -o build/tests/ir ir/ir_test.v
+.tools/v/v -ownership -cc cc -o build/tests/ir ir/ir_test.v
 ./build/tests/ir
 ```
 
-When using a separately built ownership-enabled compiler executable directly,
-the corresponding local development command is
-`v_ownership -d ownership -cc cc -o build/tests/ir ir/ir_test.v`.
-The normal `v -ownership` driver remains the public build entry point.
+A separately built ownership-enabled compiler such as `v-decomp` can also run
+focused core compilations with `-ownership`. Keep the ordinary driver selected
+for the shared Make, platform, formatter, and UI commands. `-d ownership` is the
+feature used to build the helper; the public checking switch for Decomp's core
+builds is `-ownership`. An additional `-d ownership` on those invocations is
+unnecessary.
 
 The checks cover move-aware repeated borrowing, independent aggregate clones,
 deterministic rendering, IR verification and before/after interpretation,

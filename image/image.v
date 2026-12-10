@@ -11,7 +11,7 @@ pub enum Format {
 	raw
 	ihex
 	srec
-	custom
+	extension
 }
 
 pub enum Arch {
@@ -139,20 +139,21 @@ pub:
 pub struct Image {
 pub mut:
 	data []u8
-	// Text loaders retain the input separately from their decoded backing store.
-	// Project identities always use source_bytes(), never the packed byte store.
-	source_data []u8
-	// Canonical loader configuration, bound to projects alongside source hashes.
-	load_spec  string
-	format     Format
-	arch       Arch
-	abi        Abi
-	image_base u64
-	entry      u64
-	mappings   []Mapping
-	sections   []Section
-	symbols    []Symbol
-	imports    []Import
+	// Text containers and extension loaders retain their original file bytes
+	// separately from the decoded, compact backing store used by mappings.
+	source_data     []u8
+	has_source_data bool
+	format          Format
+	loader_name     string
+	arch            Arch
+	abi             Abi
+	image_base      u64
+	entry           u64
+	entry_present   bool
+	mappings        []Mapping
+	sections        []Section
+	symbols         []Symbol
+	imports         []Import
 	// An import may have more than one callable PLT entry. Keys are entry VAs;
 	// values are its loader slot, independent of import table sorting.
 	import_stubs       map[u64]u64
@@ -174,6 +175,7 @@ pub mut:
 	tls                ?Tls
 mut:
 	tables_sorted bool
+	arm64_unwinds map[u64]Arm64UnwindRecord
 }
 
 // CodeView identity binds a PDB's GUID and linker age to this image.
@@ -188,6 +190,17 @@ pub:
 pub fn open(path string) !Image {
 	data := os.read_bytes(path)!
 	return parse(data)
+}
+
+// source_bytes is the binary identity used by projects. Decoded firmware bytes
+// must not be confused with the file the analyst opened.
+pub fn (img &Image) source_bytes() []u8 {
+	if img.has_source_data { return img.source_data.clone() }
+	return img.data.clone()
+}
+
+pub fn (img &Image) source_size() int {
+	return if img.has_source_data { img.source_data.len } else { img.data.len }
 }
 
 // parse takes ownership of data. Invalid required headers are errors; optional
@@ -220,6 +233,7 @@ fn (mut img Image) finish() ! {
 		if mapping.file_size > mapping.size {
 			return error('mapping file size exceeds memory size')
 		}
+		check_range(&img.data, mapping.file_offset, mapping.file_size)!
 		if mapping.va < previous_end { return error('overlapping executable mappings') }
 		previous_end = mapping.va + mapping.size
 	}
@@ -232,23 +246,7 @@ fn (mut img Image) finish() ! {
 }
 
 pub fn (img &Image) mapping_at(va u64) ?Mapping {
-	if img.tables_sorted {
-		mut lo := 0
-		mut hi := img.mappings.len
-		for lo < hi {
-			mid := lo + (hi - lo) / 2
-			mapping := img.mappings[mid]
-			if va < mapping.va {
-				hi = mid
-			} else if va - mapping.va >= mapping.size {
-				lo = mid + 1
-			} else {
-				return mapping
-			}
-		}
-		return none
-	}
-	// Loaders query mappings while still constructing an unsorted table.
+	// Tables are usually sorted, but loaders query them while still being built.
 	for m in img.mappings {
 		if va >= m.va && va - m.va < m.size { return m }
 	}

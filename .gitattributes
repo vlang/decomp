@@ -1,3 +1,2 @@
-# TSV fixtures retain empty final fields as trailing tabs.
-*.tsv whitespace=-blank-at-eol
-*.libsig binary
+# Unified diff context lines intentionally contain leading spaces before tabs.
+tests/toolchain/*.patch -whitespace

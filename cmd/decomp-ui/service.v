@@ -4,7 +4,7 @@ import json2
 import os
 import strings
 import time
-import ui2
+import ui
 
 struct ServiceRequest {
 mut:
@@ -275,7 +275,7 @@ struct Update {
 fn publish(cancel chan bool, updates chan Update, update Update) {
 	if !cancelled(cancel) {
 		updates <- update
-		ui2.request_refresh()
+		ui.request_refresh()
 	}
 }
 

@@ -1,141 +1,135 @@
 // SPDX-License-Identifier: MIT
 module project
 
-import crypto.sha256
 import json2
-import os
-import os.filelock
-import time
 
 pub struct MatchDecision implements IClone {
 pub:
-	before   string
-	after    string
-	decision string
-	by       string
-	note     string
+	before_sha256         string
+	after_sha256          string
+	before_input_identity string
+	after_input_identity  string
+	before                string
+	after                 string
+	action                string
+	by                    string
+	note                  string
 }
 
-// Decisions belong to an ordered pair of immutable binaries. They do not
-// confer any evidence that code, types or instruction offsets are identical.
-pub struct MatchDecisions implements IClone {
-pub:
-	format        int = 1
-	before_sha256 string
-	after_sha256  string
-	before_loader string
-	after_loader  string
-	architecture  string
-	abi           string
-pub mut:
-	entries []MatchDecision
+pub fn (decision &MatchDecision) key() string {
+	return '${decision.before_sha256}:${decision.after_sha256}:${decision.before_input_identity}:${decision.after_input_identity}:${decision.before}:${decision.after}'
 }
 
-pub fn (d &MatchDecisions) revision() string {
-	return sha256.sum(json2.encode(d).bytes()).hex()
-}
-
-pub fn (d &MatchDecisions) validate() ! {
-	if d.format != 1 { return error('unsupported match decision format') }
-	if d.before_loader.len > 65536 || d.after_loader.len > 65536 {
-		return error('match loader configuration is too long')
+pub fn parse_match_decision(text &string) !MatchDecision {
+	_ := project_json(text)!
+	decision := json2.decode[MatchDecision](*text, strict: true)!
+	if !valid_revision(&decision.before_sha256) || !valid_revision(&decision.after_sha256) {
+		return error('match decisions must identify both binaries by SHA-256')
 	}
-	for hash in [d.before_sha256, d.after_sha256] {
-		if hash.len != 64 || !hash.bytes().all(it.is_hex_digit()) {
-			return error('match decisions require binary SHA-256 identities')
+	for identity in [decision.before_input_identity, decision.after_input_identity] {
+		if identity != '' && !valid_revision(&identity) {
+			return error('invalid match input interpretation identity')
 		}
 	}
-	mut pairs := map[string]bool{}
-	mut left := map[u64]bool{}
-	mut right := map[u64]bool{}
-	if d.entries.len > 100000 { return error('too many match decisions') }
-	for entry in d.entries {
-		before := annotation_address(&entry.before)!
-		after := annotation_address(&entry.after)!
-		if entry.before != '0x${before:x}' || entry.after != '0x${after:x}' {
-			return error('match addresses must use canonical hexadecimal strings')
+	before := parse_address(&decision.before)!
+	after := parse_address(&decision.after)!
+	if decision.action !in ['accept', 'reject', 'clear'] {
+		return error('match action must be accept, reject, or clear')
+	}
+	if decision.by.len > 4096 || decision.note.len > 65536 {
+		return error('match provenance is too long')
+	}
+	return MatchDecision{
+		before_sha256:         decision.before_sha256.clone()
+		after_sha256:          decision.after_sha256.clone()
+		before_input_identity: decision.before_input_identity.clone()
+		after_input_identity:  decision.after_input_identity.clone()
+		before:                '0x${before:x}'
+		after:                 '0x${after:x}'
+		action:                decision.action.clone()
+		by:                    decision.by.clone()
+		note:                  decision.note.clone()
+	}
+}
+
+pub fn parse_match_decisions(text string) ![]MatchDecision {
+	if text.len > 16 * 1024 * 1024 { return error('match decisions exceed 16 MiB') }
+	mut decisions := map[string]MatchDecision{}
+	for line in text.split_into_lines() {
+		if line.trim_space() == '' { continue }
+		decision := parse_match_decision(&line)!
+		if decision.action == 'clear' {
+			decisions.delete(decision.key())
+		} else {
+			decisions[decision.key()] = decision
 		}
-		if entry.decision !in ['accept', 'reject'] {
-			return error('match decision must be accept or reject')
-		}
-		key := '${before:x}:${after:x}'
-		if key in pairs { return error('duplicate match decision ${key}') }
-		pairs[key] = true
-		if entry.by.len > 1024 || entry.note.len > 65536 {
-			return error('match provenance is too long')
-		}
-		if entry.decision == 'accept' {
-			if before in left || after in right {
-				return error('accepted matches must be one-to-one')
+	}
+	mut keys := decisions.keys()
+	keys.sort()
+	mut result := []MatchDecision{}
+	mut left := map[string]bool{}
+	mut right := map[string]bool{}
+	for key in keys {
+		decision := decisions[key].clone()
+		if decision.action == 'accept' {
+			pair := '${decision.before_sha256}:${decision.after_sha256}:${decision.before_input_identity}:${decision.after_input_identity}'
+			l := '${pair}:${decision.before}'
+			r := '${pair}:${decision.after}'
+			if l in left || r in right {
+				return error('accepted function matches must be one-to-one')
 			}
-			left[before] = true
-			right[after] = true
+			left[l] = true
+			right[r] = true
 		}
+		result << decision
 	}
-}
-
-pub fn read_match_decisions(path &string) !MatchDecisions {
-	text := read_bounded(*path, 32 * 1024 * 1024, false)!
-	validate_json_keys(&text)!
-	result := json2.decode[MatchDecisions](text)!
-	result.validate()!
 	return result
 }
 
-pub fn (mut d MatchDecisions) decide(entry &MatchDecision) ! {
-	before := annotation_address(&entry.before)!
-	after := annotation_address(&entry.after)!
-	if entry.decision !in ['accept', 'reject', 'clear'] {
-		return error('match decision must be accept, reject, or clear')
-	}
-	mut next := []MatchDecision{}
-	for existing in d.entries {
-		if existing.before == '0x${before:x}' && existing.after == '0x${after:x}' { continue }
-		// Correcting a pair explicitly supersedes either previous accepted pair.
-		if entry.decision == 'accept' && existing.decision == 'accept'
-			&& (existing.before == '0x${before:x}' || existing.after == '0x${after:x}') {
-			continue
-		}
-		next << existing.clone()
-	}
-	if entry.decision != 'clear' {
-		next << MatchDecision{ before: '0x${before:x}', after: '0x${after:x}', decision: entry.decision.clone(), by: entry.by.clone(), note: entry.note.clone() }
-	}
-	next.sort_with_compare(match_decision_order)
-	d.entries = next
-	d.validate()!
+pub fn (p &Project) match_decisions() ![]MatchDecision {
+	if p.path == '' { return []MatchDecision{} }
+	path := regular_project_file(&p.path, 'matches.jsonl')!
+	text := read_bounded(path, 16 * 1024 * 1024, true)!
+	return parse_match_decisions(text)
 }
 
-fn match_decision_order(a &MatchDecision, b &MatchDecision) int {
-	if a.before != b.before { return if a.before < b.before { -1 } else { 1 } }
-	if a.after == b.after { return 0 }
-	return if a.after < b.after { -1 } else { 1 }
+// Accepting a new pair explicitly corrects any accepted match for either end.
+// The superseded pairs remain rejected so automatic matching cannot reintroduce them.
+pub fn (p &Project) set_match_decision(decision &MatchDecision, expected &string, abi TargetAbi) ! {
+	if !p.verified || decision.after_sha256 != p.sha256 || decision.after_input_identity != p.input_identity {
+		return error('match decisions require the verified destination binary')
+	}
+	current := p.snapshot(abi, '', '')!
+	if expected.len == 0 || current.revision != *expected {
+		return error('match decisions changed; supply the current --expect-state revision')
+	}
+	entries := p.match_decisions()!
+	result := update_match_decisions(&entries, decision)!
+	mut lines := []string{}
+	for entry in result { lines << json2.encode(entry) }
+	text := if lines.len == 0 { '' } else { lines.join('\n') + '\n' }
+	_ := parse_match_decisions(text.clone())!
+	replace_state_text(&p.path, 'matches.jsonl', &text)!
 }
 
-// Standalone indexes can be shared in a filesystem or version control. The
-// stable lock and required previous digest prevent silent lost updates.
-pub fn (d &MatchDecisions) write(path &string, expected &string) ! {
-	d.validate()!
-	if os.is_link(*path) { return error('match store must be a regular file') }
-	lock_path := '${*path}.lock'
-	mut lock_file := os.open_append(lock_path.clone())!
-	lock_file.close()
-	mut guard := filelock.new_file(lock_path)
-	if !guard.wait_acquire(10 * time.second) {
-		return error('match store edit lock is unavailable')
-	}
-	defer { guard.release() }
-	if os.exists(*path) {
-		previous := read_match_decisions(path)!
-		if expected.len == 0 || previous.revision() != *expected {
-			return error('match decisions changed; reload and provide the current revision')
+// Preview the same correction rules used by persisted decisions.
+pub fn update_match_decisions(entries &[]MatchDecision, decision &MatchDecision) ![]MatchDecision {
+	line := json2.encode(decision)
+	validated := parse_match_decision(&line)!
+	mut result := []MatchDecision{}
+	for previous in *entries {
+		if previous.key() == validated.key() { continue }
+		if validated.action == 'accept' && previous.action == 'accept'
+			&& previous.before_sha256 == validated.before_sha256
+			&& previous.after_sha256 == validated.after_sha256
+			&& previous.before_input_identity == validated.before_input_identity
+			&& previous.after_input_identity == validated.after_input_identity
+			&& (previous.before == validated.before || previous.after == validated.after) {
+			result << MatchDecision{ ...previous, action: 'reject', by: validated.by.clone(), note: 'Superseded by accepted pair ${validated.before} -> ${validated.after}. ${validated.note}' }
+		} else {
+			result << previous.clone()
 		}
-	} else if expected.len > 0 {
-		return error('match decision store disappeared')
 	}
-	text := json2.encode(d) + '\n'
-	tmp := '${*path}.${os.getpid()}.${time.now().unix_nano()}.tmp'
-	defer { os.rm(tmp) or {} }
-	os.write_file(tmp, text)!
-	replace_project_file(&tmp, path)!
+	if validated.action != 'clear' { result << validated }
+	return result
 }

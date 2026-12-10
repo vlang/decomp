@@ -2,7 +2,7 @@ module main
 
 import encoding.utf8
 import json2
-import ui2
+import ui
 
 const function_pair_list_id = 'function-comparison-pairs'
 const function_pair_row_height = 63.0
@@ -47,8 +47,8 @@ struct ComparedText {
 
 struct FunctionPairText {
 	pair        ComparisonPair
-	pseudocode  ui2.DiffFile
-	disassembly ui2.DiffFile
+	pseudocode  ui.DiffFile
+	disassembly ui.DiffFile
 	code_error  string
 	asm_error   string
 }
@@ -73,12 +73,12 @@ mut:
 	reading      bool
 	assembly     bool
 	collapse     bool
-	diff         ui2.DiffState
+	diff         ui.DiffState
 	list_scroll  f64
 	diff_scroll  f64
 	list_height  f64
-	list_visible ui2.VirtualListRange
-	diff_frame   ui2.Rect
+	list_visible ui.VirtualListRange
+	diff_frame   ui.Rect
 	cancel       chan bool                = chan bool{}
 	reports      chan FunctionMatchResult = chan FunctionMatchResult{cap: 1}
 	texts        chan FunctionPairText    = chan FunctionPairText{cap: 1}
@@ -109,16 +109,16 @@ fn function_match_worker(cli string, before string, after string, results chan F
 	output := run_parity_command_with_cancel(cli, ['compare', before, after, '--json'], cancel) or {
 		if cancelled(cancel) { return }
 		results <- FunctionMatchResult{ err: err.msg() }
-		ui2.request_refresh()
+		ui.request_refresh()
 		return
 	}
 	report := json2.decode[FunctionMatchReport](output) or {
 		results <- FunctionMatchResult{ err: 'Could not read function matches.' }
-		ui2.request_refresh()
+		ui.request_refresh()
 		return
 	}
 	results <- FunctionMatchResult{ report: report }
-	ui2.request_refresh()
+	ui.request_refresh()
 }
 
 fn (row FunctionMatch) pair() ComparisonPair {
@@ -149,7 +149,7 @@ fn (mut app Workbench) filter_function_matches() {
 	}
 	app.function_comparison.matches = matches
 	app.function_comparison.list_scroll = 0
-	ui2.scroll_to_offset(function_pair_list_id, 0)
+	ui.scroll_to_offset(function_pair_list_id, 0)
 }
 
 fn (mut app Workbench) select_function_match(index int) {
@@ -258,14 +258,14 @@ fn function_pair_worker(cli string, before string, after string, pair Comparison
 	new_path := if pair.after == none { '' } else { 'function' }
 	results <- FunctionPairText{
 		pair:        pair
-		pseudocode:  ui2.diff_texts(old_path, new_path, comparison_pseudocode(left_code.text, pair.before),
+		pseudocode:  ui.diff_texts(old_path, new_path, comparison_pseudocode(left_code.text, pair.before),
 			comparison_pseudocode(right_code.text, pair.after))
-		disassembly: ui2.diff_texts(old_path, new_path, comparison_listing(left_asm.text, pair.before),
+		disassembly: ui.diff_texts(old_path, new_path, comparison_listing(left_asm.text, pair.before),
 			comparison_listing(right_asm.text, pair.after))
 		code_error:  comparison_text_error(left_code.err, right_code.err)
 		asm_error:   comparison_text_error(left_asm.err, right_asm.err)
 	}
-	ui2.request_refresh()
+	ui.request_refresh()
 }
 
 fn (mut app Workbench) apply_comparison_text() {
@@ -273,9 +273,9 @@ fn (mut app Workbench) apply_comparison_text() {
 	if !view.text_loaded || view.text.pair != view.pair { return }
 	file := if view.assembly { view.text.disassembly } else { view.text.pseudocode }
 	context := if view.collapse { 3 } else { -1 }
-	app.function_comparison.diff = ui2.diff_state([file], mode: .split, context_lines: context)
+	app.function_comparison.diff = ui.diff_state([file], mode: .split, context_lines: context)
 	app.function_comparison.diff_scroll = 0
-	ui2.scroll_to_offset(ui2.diff_body_id(function_comparison_diff_id), 0)
+	ui.scroll_to_offset(ui.diff_body_id(function_comparison_diff_id), 0)
 }
 
 fn (mut app Workbench) collect_function_comparison() {
@@ -345,23 +345,23 @@ fn manual_comparison_pair(view &FunctionComparisonView) !ComparisonPair {
 	return ComparisonPair{ before: before, after: after }
 }
 
-fn (mut app Workbench) apply_function_diff_event(event ui2.DiffEvent) {
+fn (mut app Workbench) apply_function_diff_event(event ui.DiffEvent) {
 	if event.kind == .copy {
-		ui2.diff_copy_selection(app.function_comparison.diff, event.format)
+		ui.diff_copy_selection(app.function_comparison.diff, event.format)
 		return
 	}
 	app.function_comparison.diff.apply(event)
 	if event.kind in [.scroll, .navigate] {
 		app.function_comparison.diff_scroll = event.offset
-		ui2.scroll_to_offset(ui2.diff_body_id(function_comparison_diff_id), event.offset)
+		ui.scroll_to_offset(ui.diff_body_id(function_comparison_diff_id), event.offset)
 	}
 }
 
-fn (mut app Workbench) handle_function_comparison_key(event ui2.KeyEvent) bool {
+fn (mut app Workbench) handle_function_comparison_key(event ui.KeyEvent) bool {
 	if app.page != .function_comparison { return false }
 	copy_shortcut := event.code == .c && (event.cmd || event.ctrl) && !event.shift && !event.alt
 	if event.code != .f7 && !copy_shortcut { return false }
-	if copy_shortcut && ui2.focused_id() in [function_comparison_query_id, function_comparison_left_id,
+	if copy_shortcut && ui.focused_id() in [function_comparison_query_id, function_comparison_left_id,
 		function_comparison_right_id] {
 		return false
 	}
@@ -370,7 +370,7 @@ fn (mut app Workbench) handle_function_comparison_key(event ui2.KeyEvent) bool {
 	if (view.assembly && view.text.asm_error != '') || (!view.assembly && view.text.code_error != '') {
 		return false
 	}
-	step := ui2.diff_event_from_key(app.function_diff_config(view.diff_frame), event) or {
+	step := ui.diff_event_from_key(app.function_diff_config(view.diff_frame), event) or {
 		return false
 	}
 	app.apply_function_diff_event(step)
@@ -395,7 +395,7 @@ fn (mut app Workbench) handle_function_comparison_event(event string) bool {
 			}
 		}
 		function_comparison_query_id {
-			app.function_comparison.query = ui2.text(function_comparison_query_id)
+			app.function_comparison.query = ui.text(function_comparison_query_id)
 			app.filter_function_matches()
 		}
 		'function-comparison-assembly', 'function-comparison-pseudocode' {
@@ -411,7 +411,7 @@ fn (mut app Workbench) handle_function_comparison_event(event string) bool {
 		}
 		'function-comparison-previous', 'function-comparison-next' {
 			if view.text_loaded && view.text.pair == view.pair {
-				if step := ui2.diff_navigate(app.function_diff_config(view.diff_frame),
+				if step := ui.diff_navigate(app.function_diff_config(view.diff_frame),
 					event == 'function-comparison-next', false) {
 					app.apply_function_diff_event(step)
 				}
@@ -433,11 +433,11 @@ fn (mut app Workbench) handle_function_comparison_event(event string) bool {
 			app.function_comparison.after_query = if f := view.pair.after { f.address } else { '' }
 		}
 		function_comparison_left_id {
-			app.function_comparison.before_query = ui2.text(function_comparison_left_id)
+			app.function_comparison.before_query = ui.text(function_comparison_left_id)
 			app.function_comparison.pair_error = ''
 		}
 		function_comparison_right_id {
-			app.function_comparison.after_query = ui2.text(function_comparison_right_id)
+			app.function_comparison.after_query = ui.text(function_comparison_right_id)
 			app.function_comparison.pair_error = ''
 		}
 		'function-comparison-pair' {
@@ -459,7 +459,7 @@ fn (mut app Workbench) handle_function_comparison_event(event string) bool {
 					app.select_function_match(index)
 				}
 			} else if view.text_loaded && view.text.pair == view.pair {
-				step := ui2.diff_event_from_action(app.function_diff_config(view.diff_frame), event) or {
+				step := ui.diff_event_from_action(app.function_diff_config(view.diff_frame), event) or {
 					return false
 				}
 				app.apply_function_diff_event(step)

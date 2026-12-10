@@ -1,7 +1,7 @@
 module main
 
-import json2
 import image
+import json2
 import pipeline
 import project
 
@@ -31,28 +31,27 @@ fn run_function_tag(a &Args) ! {
 	canonical := if has_address { '0x${address:x}' } else { '' }
 	if action == 'assign' {
 		// Tags attach to entries, never to an interior byte or a data address.
-		session := pipeline.open(&a.file, &pipeline.Options{ load: load_options(a)!, no_project: true })!
+		session := pipeline.open(&a.file, &pipeline.Options{ input: input_options(a)!, no_project: true })!
 		_ := session.program.function_at(address) or {
 			return error('No function starts at ${canonical}.')
 		}
-		image.verify_project_loader(project_path(a), &session.img)!
-		bytes := session.img.source_bytes()
-		function_tag_in_project(a, &bytes, &action, &name, &canonical)!
+		function_tag_in_project(a, &session.img, &action, &name, &canonical)!
 		return
 	}
-	loader_options := load_options(a)!
-	img := image.open_with_options(a.file.clone(), &loader_options)!
-	image.verify_project_loader(project_path(a), &img)!
-	bytes := img.source_bytes()
-	function_tag_in_project(a, &bytes, &action, &name, &canonical)!
+	options := input_options(a)!
+	img := image.open_with_options(a.file.clone(), &options)!
+	function_tag_in_project(a, &img, &action, &name, &canonical)!
 }
 
-fn function_tag_in_project(a &Args, bytes &[]u8, action &string, name &string, address &string) ! {
+fn function_tag_in_project(a &Args, img &image.Image, action &string, name &string, address &string) ! {
 	path := project_path(a)
 	if path == '' { return error('project directory cannot be empty') }
 	mut guard := project.lock_edits(&path, *action == 'list')!
 	defer { guard.release() }
-	p := project.load(&path, bytes, false)!
+	bytes := img.source_bytes()
+	p := project.load(&path, &bytes, false)!
+	identity := img.input_identity()
+	p.validate_input_identity(&identity, img.requires_input_identity())!
 	if *action == 'list' {
 		tags := p.function_tags()!
 		mut rows := []project.FunctionTag{}

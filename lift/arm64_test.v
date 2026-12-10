@@ -503,3 +503,63 @@ fn test_arm64_discovered_loop_and_ret_preserve_stack_pointer() {
 		assert b.registers[x86.arm_sp] == 0x4000
 	}
 }
+
+fn test_arm64_lse_atomic_values_and_access_width() {
+	mut regs := []u64{len: ir.register_count}
+	regs[x86.arm_x0 + 4] = 0x8000
+	regs[x86.arm_x0 + 2] = 0xaaaa0000ff
+	mut mem := {
+		u64(0x8000): u8(0xff)
+		0x8001:      0x43
+		0x8002:      0
+		0x8003:      0
+	}
+	add := run_arm64_test([u32(0xb8e20083)], &regs, &mem, x86.arm_x0 + 3)!
+	assert add.return_value == 0x43ff
+	assert add.memory[0x8000] == 0xfe && add.memory[0x8001] == 0x44
+
+	regs[x86.arm_x0 + 3] = 0x123498
+	for expected in [u64(0xff), 0xfc] {
+		regs[x86.arm_x0 + 2] = 0xface000000 | expected
+		cas := run_arm64_test([u32(0x08e2fc83)], &regs, &mem, x86.arm_x0 + 2)!
+		assert cas.return_value == 0xff
+		assert cas.memory[0x8000] == (if expected == 0xff { u8(0x98) } else { u8(0xff) })
+		assert cas.memory[0x8001] == 0x43 && cas.registers[x86.arm_x0 + 3] == 0x123498
+	}
+	regs[x86.arm_x0 + 2] = 0xffb0
+	minimum := run_arm64_test([u32(0x78e2509f)], &regs, &mem, x86.arm_x0 + 2)!
+	assert minimum.memory[0x8000] == 0xb0 && minimum.memory[0x8001] == 0xff
+	assert minimum.return_value == 0xffb0
+
+	// The old memory value replaces the base register only after the store.
+	regs[x86.arm_x0 + 2] = 9
+	swap := run_arm64_test([u32(0xb8228084)], &regs, &mem, x86.arm_x0 + 4)!
+	assert swap.return_value == 0x43ff && swap.memory[0x8000] == 9
+	regs[x86.arm_x0 + 4] = 0x8001
+	f := arm64_test_function(&[u32(0xb8e20083)], x86.arm_x0 + 3)!
+	if _ := ir.evaluate(&f, &regs, &mem, 1000) {
+		assert false, 'misaligned word atomic must trap'
+	} else {
+		assert err.msg().contains('explicit trap')
+	}
+}
+
+fn test_arm64_neon_reductions_preserve_signedness_and_clear_upper_lanes() {
+	mut regs := []u64{len: ir.register_count}
+	regs[x86.arm_v0] = ~u64(0)
+	regs[x86.arm_v0 + 1] = ~u64(0)
+	regs[x86.arm_v0 + 2] = 0x01ff7f80fe010102
+	regs[x86.arm_v0 + 3] = 0x7f
+	mem := map[u64]u8{}
+	for word, expected in {
+		u32(0x0e31b820): u64(1)
+		0x4e303820:      128
+		0x4e30a820:      127
+		0x2e31a820:      1
+		0x6eb03820:      0x100008101
+	} {
+		result := run_arm64_test([word], &regs, &mem, x86.arm_v0)!
+		assert result.return_value == expected, '0x${word:x}'
+		assert result.registers[x86.arm_v0 + 1] == 0
+	}
+}

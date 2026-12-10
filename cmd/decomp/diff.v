@@ -14,9 +14,9 @@ fn run_diff(a &Args) ! {
 	address := if window { project.parse_address(&address_text)! } else { u64(0) }
 	length := if window { project.parse_address(&length_text)! } else { u64(0) }
 	limit := if a.has('max-ranges') { strconv.atoi(a.option('max-ranges'))! } else { 1000 }
-	loader_options := load_options(a)!
-	before := image.open_with_options(a.positionals[0].clone(), &loader_options)!
-	after := image.open_with_options(a.positionals[1].clone(), &loader_options)!
+	input := input_options(a)!
+	before := image.open_with_options(a.positionals[0].clone(), &input)!
+	after := image.open_with_options(a.positionals[1].clone(), &input)!
 	opts := pipeline.DiffOptions{
 		relative:            a.has('relative')
 		window:              window
@@ -90,14 +90,16 @@ fn attach_diff_projects(a &Args, before &image.Image, after &image.Image, opts p
 	if source.len == 0 || destination.len == 0 {
 		return error('project directories cannot be empty')
 	}
-	before_bytes := before.source_bytes()
-	after_bytes := after.source_bytes()
-	image.verify_project_loader(source.clone(), before)!
-	image.verify_project_loader(destination.clone(), after)!
-	left := project.load(&source, &before_bytes, false) or { return error('${source}: ${err.msg()}') }
-	right := project.load(&destination, &after_bytes, false) or {
+	before_source := before.source_bytes()
+	after_source := after.source_bytes()
+	left := project.load(&source, &before_source, false) or { return error('${source}: ${err.msg()}') }
+	right := project.load(&destination, &after_source, false) or {
 		return error('${destination}: ${err.msg()}')
 	}
+	before_identity := before.input_identity()
+	after_identity := after.input_identity()
+	left.validate_input_identity(&before_identity, before.requires_input_identity())!
+	right.validate_input_identity(&after_identity, after.requires_input_identity())!
 	report.project = pipeline.diff_projects(before, after, &left, &right, opts)!
 	if a.has('data') {
 		report.data = pipeline.diff_project_data(before, after, &left, &right, opts)!

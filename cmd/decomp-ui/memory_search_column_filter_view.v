@@ -1,6 +1,6 @@
 module main
 
-import ui2
+import ui
 
 const memory_column_rule_wide = 730.0
 
@@ -24,20 +24,20 @@ fn (view &MemorySearchView) column_filter_controls_height(width f64) f64 {
 	return header + presets + note
 }
 
-fn (view &MemorySearchView) memory_column_filter_panel(width f64, y f64, enabled bool) ui2.Element {
+fn (view &MemorySearchView) memory_column_filter_panel(width f64, y f64, enabled bool) ui.Element {
 	editor := &view.column_filter
 	body_width := width - 24
 	edited := editor.draft != view.table.rules
 	mut children := [
-		workspace_button('memory-search-rule-add', 'Add Rule', ui2.rect(6, 6, 72, 27), false, enabled),
-		workspace_button('memory-search-rule-apply', 'Apply Rules', ui2.rect(84, 6, 83, 27),
+		workspace_button('memory-search-rule-add', 'Add Rule', ui.rect(6, 6, 72, 27), false, enabled),
+		workspace_button('memory-search-rule-apply', 'Apply Rules', ui.rect(84, 6, 83, 27),
 			false, enabled && edited),
-		workspace_button('memory-search-rule-clear', 'Clear Rules', ui2.rect(173, 6, 79, 27),
+		workspace_button('memory-search-rule-clear', 'Clear Rules', ui.rect(173, 6, 79, 27),
 			false, enabled && (editor.draft.len > 0 || view.table.rules.len > 0)),
 	]
 	stack_presets := body_width < 360
 	children << workspace_button('memory-search-rule-preset-panel', 'Presets…',
-		ui2.rect(if stack_presets { 6.0 } else { 258.0 }, if stack_presets { 38.0 } else { 6.0 },
+		ui.rect(if stack_presets { 6.0 } else { 258.0 }, if stack_presets { 38.0 } else { 6.0 },
 			85, 27), editor.presets.open, enabled)
 	if body_width >= 460 {
 		children << label('${view.table.rules.len} applied', 355, 6, 96, 27, 12, muted, false)
@@ -52,7 +52,7 @@ fn (view &MemorySearchView) memory_column_filter_panel(width f64, y f64, enabled
 	}
 	mut row_y := view.column_filter_controls_height(body_width)
 	if editor.error != '' {
-		children << ui2.Element{
+		children << ui.Element{
 			...label(editor.error, 10, row_y, body_width - 20, 26, 12, text_fg, false)
 			tooltip: editor.error
 		}
@@ -62,11 +62,11 @@ fn (view &MemorySearchView) memory_column_filter_panel(width f64, y f64, enabled
 		children << memory_column_rule_row(rule, index, body_width, row_y, enabled)
 		row_y += memory_column_rule_height(body_width)
 	}
-	return ui2.view('', ui2.rect(12, y, body_width, view.column_filter_height(width) - 6),
-		ui2.BoxStyle{ bg: workspace_bg, radius: 5 }, children)
+	return ui.view('', ui.rect(12, y, body_width, view.column_filter_height(width) - 6),
+		ui.BoxStyle{ bg: workspace_bg, radius: 5 }, children)
 }
 
-fn (view &MemorySearchView) memory_column_preset_controls(width f64, y f64, enabled bool) []ui2.Element {
+fn (view &MemorySearchView) memory_column_preset_controls(width f64, y f64, enabled bool) []ui.Element {
 	presets := &view.column_filter.presets
 	content_width := if width > 620 { 620.0 } else { width }
 	stack := content_width < 430
@@ -77,25 +77,25 @@ fn (view &MemorySearchView) memory_column_preset_controls(width f64, y f64, enab
 	choices := if presets.items.len > 0 { presets.items.map(it.name) } else { ['No saved presets'] }
 	selected := if presets.selected != '' { presets.selected } else { choices[0] }
 	mut children := [
-		ui2.Element{
-			...ui2.text_field_with_change(memory_column_preset_name_id, 'Preset name', presets.name,
-				ui2.rect(6, y, save_x - 12, 27), ui2.BoxStyle{ bg: header_bg, radius: 5 },
-				ui2.TextStyle{ color: text_fg, size: 13 }, ui2.keyboard_default)
+		ui.Element{
+			...ui.text_field_with_change(memory_column_preset_name_id, 'Preset name', presets.name,
+				ui.rect(6, y, save_x - 12, 27), ui.BoxStyle{ bg: header_bg, radius: 5 },
+				ui.TextStyle{ color: text_fg, size: 13 }, ui.keyboard_default)
 			enabled:             enabled
 			autocorrect:         false
 			accessibility_label: 'Preset name'
 		},
-		workspace_button('memory-search-rule-preset-save', 'Save Preset', ui2.rect(save_x, y, 102, 27),
+		workspace_button('memory-search-rule-preset-save', 'Save Preset', ui.rect(save_x, y, 102, 27),
 			false, enabled && presets.name.trim_space() != '' && view.column_filter.draft.len > 0),
 		memory_column_dropdown(memory_column_preset_picker_id, selected, choices, 'Saved presets',
-			ui2.rect(6, y + 32, choose_width, 27), enabled && presets.items.len > 0),
-		workspace_button('memory-search-rule-preset-load', 'Load Preset', ui2.rect(load_x, load_y, 96, 27),
+			ui.rect(6, y + 32, choose_width, 27), enabled && presets.items.len > 0),
+		workspace_button('memory-search-rule-preset-load', 'Load Preset', ui.rect(load_x, load_y, 96, 27),
 			false, enabled && presets.selected != ''),
 		workspace_button('memory-search-rule-preset-remove', 'Remove Preset',
-			ui2.rect(load_x + 102, load_y, 103, 27), false, enabled && presets.selected != ''),
+			ui.rect(load_x + 102, load_y, 103, 27), false, enabled && presets.selected != ''),
 	]
 	if presets.note != '' {
-		children << ui2.Element{
+		children << ui.Element{
 			...label(presets.note, 6, load_y + 30, width - 12, 24, 12, muted, false)
 			tooltip: presets.note
 		}
@@ -103,17 +103,17 @@ fn (view &MemorySearchView) memory_column_preset_controls(width f64, y f64, enab
 	return children
 }
 
-fn memory_column_dropdown(action string, value string, choices []string, title string, frame ui2.Rect, enabled bool) ui2.Element {
-	return ui2.Element{
-		...ui2.dropdown(action, value, choices, frame, ui2.BoxStyle{ bg: header_bg, radius: 5 },
-			ui2.TextStyle{ color: text_fg, size: 12 })
+fn memory_column_dropdown(action string, value string, choices []string, title string, frame ui.Rect, enabled bool) ui.Element {
+	return ui.Element{
+		...ui.dropdown(action, value, choices, frame, ui.BoxStyle{ bg: header_bg, radius: 5 },
+			ui.TextStyle{ color: text_fg, size: 12 })
 		enabled:             enabled
 		accessibility_label: title
 		tooltip:             '${title} · ${value}'
 	}
 }
 
-fn memory_column_rule_row(rule &MemoryColumnRule, index int, width f64, y f64, enabled bool) []ui2.Element {
+fn memory_column_rule_row(rule &MemoryColumnRule, index int, width f64, y f64, enabled bool) []ui.Element {
 	wide := width >= memory_column_rule_wide
 	stack_junction := width < 310
 	rule_title := 'Rule ${index + 1}'
@@ -137,30 +137,30 @@ fn memory_column_rule_row(rule &MemoryColumnRule, index int, width f64, y f64, e
 	mut elements := [
 		memory_column_dropdown('memory-search-rule-column:${rule.id}', rule.column.title(),
 			memory_search_column_order.map(it.title()), '${rule_title} column',
-			ui2.rect(column_x, y, field_width, 26), enabled),
+			ui.rect(column_x, y, field_width, 26), enabled),
 		memory_column_dropdown('memory-search-rule-mode:${rule.id}', rule.options.mode.title(),
 			memory_column_rule_modes.map(it.title()), '${rule_title} condition',
-			ui2.rect(mode_x, y, mode_width, 26), enabled),
-		ui2.Element{
-			...ui2.text_field_with_change('memory-search-rule-text:${rule.id}', 'Value', rule.text,
-				ui2.rect(value_x, value_y, value_width, 26), ui2.BoxStyle{ bg: header_bg, radius: 5 },
-				ui2.TextStyle{ color: text_fg, size: 13 }, ui2.keyboard_default)
+			ui.rect(mode_x, y, mode_width, 26), enabled),
+		ui.Element{
+			...ui.text_field_with_change('memory-search-rule-text:${rule.id}', 'Value', rule.text,
+				ui.rect(value_x, value_y, value_width, 26), ui.BoxStyle{ bg: header_bg, radius: 5 },
+				ui.TextStyle{ color: text_fg, size: 13 }, ui.keyboard_default)
 			enabled:             enabled && rule.options.mode != .empty
 			autocorrect:         false
 			accessibility_label: '${rule_title} value'
 		},
-		ui2.Element{
+		ui.Element{
 			...diff_option('memory-search-rule-case:${rule.id}', 'Case sensitive', rule.options.case_sensitive,
-				ui2.rect(flags_x, flags_y, 112, 26), enabled && rule.options.mode != .empty)
+				ui.rect(flags_x, flags_y, 112, 26), enabled && rule.options.mode != .empty)
 			accessibility_label: '${rule_title} case sensitive'
 		},
-		ui2.Element{
+		ui.Element{
 			...diff_option('memory-search-rule-invert:${rule.id}', 'Invert', rule.options.inverted,
-				ui2.rect(flags_x + 116, flags_y, 61, 26), enabled)
+				ui.rect(flags_x + 116, flags_y, 61, 26), enabled)
 			accessibility_label: 'Invert rule ${index + 1}'
 		},
-		ui2.Element{
-			...workspace_button('memory-search-rule-remove:${rule.id}', 'Remove', ui2.rect(remove_x, flags_y,
+		ui.Element{
+			...workspace_button('memory-search-rule-remove:${rule.id}', 'Remove', ui.rect(remove_x, flags_y,
 				58, 26), false, enabled)
 			accessibility_label: 'Remove rule ${index + 1}'
 		},
@@ -170,7 +170,7 @@ fn memory_column_rule_row(rule &MemoryColumnRule, index int, width f64, y f64, e
 	} else {
 		elements << memory_column_dropdown('memory-search-rule-logic:${rule.id}',
 			if rule.starts_group { 'OR' } else { 'AND' }, ['AND', 'OR'], '${rule_title} junction',
-			ui2.rect(10, junction_y, 68, 26), enabled)
+			ui.rect(10, junction_y, 68, 26), enabled)
 	}
 	return elements
 }

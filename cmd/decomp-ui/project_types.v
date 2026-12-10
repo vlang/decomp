@@ -3,7 +3,7 @@ module main
 import json2
 import os
 import rand
-import ui2
+import ui
 
 const project_types_id = 'project-type-header'
 
@@ -76,11 +76,11 @@ fn run_project_types(cli string, binary string, action string, revision string, 
 fn project_types_worker(cli string, binary string, action string, revision string, draft string, results chan ProjectTypesResult) {
 	snapshot := run_project_types(cli, binary, action, revision, draft) or {
 		results <- ProjectTypesResult{ action: action, error: err.msg() }
-		ui2.request_refresh()
+		ui.request_refresh()
 		return
 	}
 	results <- ProjectTypesResult{ action: action, snapshot: snapshot }
-	ui2.request_refresh()
+	ui.request_refresh()
 }
 
 fn (mut app Workbench) collect_project_types() {
@@ -131,7 +131,7 @@ fn (mut app Workbench) handle_project_types_event(event string) bool {
 	match event {
 		project_types_id {
 			if app.project_types.active == '' && app.project_types.current.has_project {
-				app.project_types.draft = ui2.text(project_types_id)
+				app.project_types.draft = ui.text(project_types_id)
 				app.project_types.note = ''
 				app.project_types.error = ''
 			}
@@ -143,7 +143,7 @@ fn (mut app Workbench) handle_project_types_event(event string) bool {
 		}
 		'project-types-save' {
 			if app.project_types.active == '' && !app.annotations.busy && app.project_types.current.has_project {
-				app.project_types.draft = ui2.text(project_types_id)
+				app.project_types.draft = ui.text(project_types_id)
 				if app.project_types.draft != app.project_types.current.text {
 					app.run_project_types_action('save')
 				}

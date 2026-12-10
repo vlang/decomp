@@ -1,6 +1,6 @@
 module main
 
-import ui2
+import ui
 
 #include <dispatch/dispatch.h>
 
@@ -17,6 +17,6 @@ fn refresh_function_list(_ voidptr) {
 	mut app := unsafe { workbench }
 	app.list_refresh_queued = false
 	if app.function_list_needs_refresh() {
-		ui2.refresh_element(functions_id, app.function_list())
+		ui.refresh_element(functions_id, app.function_list())
 	}
 }

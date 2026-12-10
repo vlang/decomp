@@ -85,12 +85,20 @@ fn test_printed_while_loop_and_typed_fields_execute_as_c() {
 		}
 	}
 	tail_text := emit_with(&tail, &tail_presentation)
+	mut concat := new_function('combine_lanes', 0x6000, .sysv)
+	cb := concat.add_block(0x6000)
+	high := concat.append(cb, Inst{ op: .entry_reg, reg: 7, bits: 32 })
+	low := concat.append(cb, Inst{ op: .entry_reg, reg: 6, bits: 32 })
+	combined := concat.append(cb, Inst{ op: .concat, bits: 64, a: high, b: low })
+	concat.set_term(cb, Term{ kind: .ret, value: combined })
+	concat.params = [7, 6]
+	concat_text := emit(&concat)
 	dir := os.join_path(@VMODROOT, 'build', 'emit-c-${os.getpid()}')
 	os.mkdir_all(dir)!
 	defer { os.rmdir_all(dir) or {} }
 	source := os.join_path(dir, 'check.c')
 	binary := os.join_path(dir, 'check')
-	code := prelude() + '\nstruct Sample { uint64_t tag; struct { double weight; } nested; };\nuint64_t tail_target(void) { return 123; }\n' + loop_text + field_text + integer_text + tail_text + r'
+	code := prelude() + '\nstruct Sample { uint64_t tag; struct { double weight; } nested; };\nuint64_t tail_target(void) { return 123; }\n' + loop_text + field_text + integer_text + tail_text + concat_text + r'
 uint64_t __entry_register(const char *name) { (void)name; return 0; }
 uint64_t __call_result(const char *name) { (void)name; return 456; }
 int main(void) {
@@ -106,6 +114,7 @@ int main(void) {
     if (signed_bits(UINT64_C(0x80000000)) != UINT64_C(0x80000000)) return 5;
     fd_result pair = tail_pair();
     if (pair.integer != 123 || pair.vector != 456) return 6;
+    if (combine_lanes(UINT32_C(0x89abcdef), UINT32_C(0xfedcba98)) != UINT64_C(0x89abcdeffedcba98)) return 7;
     return 0;
 }
 '

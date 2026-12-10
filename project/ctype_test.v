@@ -138,3 +138,27 @@ fn test_abstract_types_and_last_maximum_enum_constant() {
 		}
 	}
 }
+
+fn test_signature_storage_validates_architecture_width_and_overlap() {
+	empty := ''
+	types := parse_types_for_target(&empty, .sysv_amd64)!
+	for declaration in [
+		'int f(int a);\n@abi aapcs64',
+		'int f(int a);\n@storage sp -> rax',
+		'int f(int a);\n@storage rsp -> rax',
+		'int f(int a);\n@storage x0 -> rax',
+		'int f(int a, int b);\n@storage rax, rax -> rdx',
+		'int f(long a, int b);\n@storage stack+8, stack+12 -> rdx',
+		'int f(int a);\n@storage stack+4 -> rdx',
+		'int f(int a, ...);\n@storage rdi -> rax',
+		'void f(void);\n@storage - -> rax',
+		'int f(__m128 a);\n@storage xmm0 -> rax',
+	] {
+		if _ := validate_signature(&declaration, &types) {
+			assert false, declaration
+		}
+	}
+	ok := 'void f(void);\n@storage - -> -'
+	sig := validate_signature(&ok, &types)!
+	assert sig.has_storage && sig.parameter_storage.len == 0 && sig.result_register < 0
+}

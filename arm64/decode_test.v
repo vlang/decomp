@@ -227,7 +227,7 @@ fn test_unknown_and_truncated_words_remain_visible() {
 	unknown := instruction(0x04800000) // SVE outside the fixed-width scalar/NEON model
 	assert unknown.arm_unknown
 	assert unknown.reads_memory && unknown.writes_memory
-	for root in x86.arm_x0 .. x86.num_roots {
+	for root in x86.arm_x0 .. x86.arm_fpsr + 1 {
 		assert unknown.read_regs.contains(root) && unknown.write_regs.contains(root)
 	}
 	for count in 0 .. 4 {
@@ -315,4 +315,35 @@ fn test_neon_permutations_and_table_register_wrap() {
 	assert table.operands[1].reg == .q31 && table.operands[2].reg == .q0
 	assert table.read_regs.contains(x86.arm_v0 + 63)
 	assert table.text.contains('{ v31.16b, v0.16b, v1.16b, v2.16b }')
+}
+
+fn test_pointer_authentication_and_lse_access_sets() {
+	pac := instruction(0xd503237f)
+	assert pac.text == 'pacibsp' && pac.visible_count == 0
+	assert pac.read_regs.contains(x86.arm_sp) && pac.write_regs.contains(x86.Register.x30.root())
+	assert !pac.reads_memory && !pac.writes_memory
+	ret := instruction(0xd65f0fff)
+	assert ret.text == 'retab' && ret.flow == .ret
+	assert ret.read_regs.contains(x86.Register.x30.root()) && ret.read_regs.contains(x86.arm_sp)
+	assert ret.write_regs.is_empty()
+	call := instruction(0xd73f0864)
+	assert call.text == 'blraa x3, x4' && call.flow == .indirect_call
+	assert call.read_regs.contains(x86.Register.x3.root()) && call.read_regs.contains(x86.Register.x4.root())
+	assert call.write_regs.contains(x86.Register.x30.root())
+	assert instruction(0xd61f087f).text == 'braaz x3'
+	assert instruction(0xd61f0860).flow == .stop
+	assert instruction(0xdac123e3).text == 'paciza x3'
+
+	cas := instruction(0x08e2fc83)
+	assert cas.text == 'casalb w2, w3, [x4]'
+	assert cas.operands[2].width == 8 && cas.reads_memory && cas.writes_memory
+	assert cas.read_regs.contains(x86.Register.x3.root())
+	assert cas.write_regs.contains(x86.Register.x2.root()) && !cas.write_regs.contains(x86.Register.x3.root())
+	add := instruction(0xb8e20083)
+	assert add.text == 'ldaddal w2, w3, [x4]'
+	assert add.read_regs.contains(x86.Register.x2.root())
+	assert add.write_regs.contains(x86.Register.x3.root()) && !add.write_regs.contains(x86.Register.x2.root())
+	assert !add.sets_flags && !cas.sets_flags
+	assert instruction(0x6eb03820).text == 'uaddlv d0, v1.4s'
+	assert instruction(0x0eb1b820).arm_unknown // ADDV has no 2S form.
 }

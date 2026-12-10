@@ -65,13 +65,18 @@ fn place_arm64_signature(types &project.TypeLibrary, sig &project.Signature, abi
 		.float_ {
 			placed.result = PlacedResult{ reg: ir.vector_result_register(abi), type_id: sig.return_type_id }
 		}
+		.vector { placed.set_vector_result(abi, sig.return_type_id, result.size) }
 		.record {
 			if result_hfa > 0 {
 				if result_hfa_bits <= 64 {
 					placed.result = PlacedResult{ reg: ir.vector_result_register(abi), type_id: sig.return_type_id }
+					for i in 0 .. result_hfa { placed.result_regs << ir.vector_register(abi, i) }
 				}
 			} else if result.size <= 16 {
 				placed.result = PlacedResult{ reg: ir.result_register(abi), type_id: sig.return_type_id }
+				if result.size > 8 {
+					placed.result_regs << [ir.result_register(abi), ir.result_register(abi) + 1]
+				}
 			} else {
 				// The hidden result pointer is x8 and does not consume x0.
 				placed.hidden_result = true
@@ -95,6 +100,20 @@ fn place_arm64_signature(types &project.TypeLibrary, sig &project.Signature, abi
 			continue
 		}
 		if class.kind == .void_ { continue }
+		if class.kind == .vector {
+			if size > 16 || (abi == .windows_arm64 && sig.variadic) {
+				placed.arm64_unplaced(param, index)
+				placement_unknown = true
+			} else if vector < 8 {
+				placed.vector_param(param, index, abi, vector, 0, size)
+				vector++
+			} else {
+				stack = arm64_stack_align(stack, alignment)
+				placed.vector_param(param, index, abi, -1, stack, size)
+				stack += i64(size)
+			}
+			continue
+		}
 		wide_float := base >= 0 && base < types.types.len && types.types[base].kind == .floating && types.types[base].bits == 128
 		if class.kind == .memory && !wide_float {
 			placed.arm64_unplaced(param, index)

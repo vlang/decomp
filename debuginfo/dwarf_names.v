@@ -10,19 +10,35 @@ fn string_attr(file &[]u8, sections &map[string]Span, unit &Unit, index int, nam
 }
 
 fn name_of(file &[]u8, sections &map[string]Span, unit &Unit, index int, depth int) ?string {
+	mut refs := DwarfReferences{}
+	return resolved_name(file, sections, unit, index, depth, mut refs)
+}
+
+fn resolved_name(file &[]u8, sections &map[string]Span, unit &Unit, index int, depth int, mut refs DwarfReferences) ?string {
 	if depth > 4 { return none }
 	for name in [u64(0x6e), u64(0x2007), u64(0x03)] {
 		if text := string_attr(file, sections, unit, index, name) { return text.clone() }
 	}
 	for attr in [u64(0x47), u64(0x31)] {
 		if referenced := unit.referenced(index, attr) {
-			if text := name_of(file, sections, unit, referenced, depth + 1) { return text.clone() }
+			if text := resolved_name(file, sections, unit, referenced, depth + 1, mut refs) {
+				return text.clone()
+			}
+		} else if reference := unit.attr(index, attr) {
+			if target, offset := refs.target(reference) {
+				mut external := target.clone()
+				parse_unit(file, sections, mut external) or { continue }
+				external_index := external.by_offset[offset] or { continue }
+				if text := resolved_name(file, sections, &external, external_index, depth + 1, mut refs) {
+					return text.clone()
+				}
+			}
 		}
 	}
 	return none
 }
 
-struct TypeText {
+struct TypeText implements IClone {
 	text    string
 	class   libid.ParamClass = .other
 	scalar  libid.DebugType
@@ -46,8 +62,20 @@ fn dwarf_scalar(encoding u64, size u64) libid.DebugType {
 	if encoding == 2 && size == 1 {
 		return libid.DebugType{ kind: .boolean, bits: 8, spelling: 'bool' }
 	}
-	if encoding in [u64(5), 6, 7, 8] && size in [u64(1), 2, 4, 8] {
+	if encoding in [u64(5), 6, 7, 8] && size in [u64(1), 2, 4, 8, 16] {
 		signed := encoding in [u64(5), 6]
+		if size == 16 {
+			return libid.DebugType{
+				kind:     .integer
+				bits:     128
+				signed:   signed
+				spelling: if signed {
+					'__int128'
+				} else {
+					'unsigned __int128'
+				}
+			}
+		}
 		prefix := if signed { 'int' } else { 'uint' }
 		return libid.DebugType{ kind: .integer, bits: width, signed: signed, spelling: '${prefix}${width}_t' }
 	}
@@ -85,26 +113,89 @@ fn dwarf_indirect(tag u64, pointee &TypeText, missing bool, width u64) libid.Deb
 }
 
 fn type_text(file &[]u8, sections &map[string]Span, unit &Unit, index int) TypeText {
-	mut target := unit.referenced(index, 0x49) or { -1 }
-	if target < 0 {
-		for attr in [u64(0x31), u64(0x47)] {
-			if referenced := unit.referenced(index, attr) {
-				if typ := unit.referenced(referenced, 0x49) {
-					target = typ
-					break
-				}
+	mut refs := DwarfReferences{}
+	return entry_type(file, sections, unit, index, 0, mut refs) or {
+		TypeText{ text: if unit.dies[index].tag == 0x2e { 'void' } else { '' } }
+	}
+}
+
+fn entry_type(file &[]u8, sections &map[string]Span, unit &Unit, index int, depth int, mut refs DwarfReferences) ?TypeText {
+	if depth > 8 { return none }
+	if attr := unit.attr(index, 0x49) {
+		return referenced_type(file, sections, unit, attr, depth, mut refs)
+	}
+	for key in [u64(0x31), u64(0x47)] {
+		attr := unit.attr(index, key) or { continue }
+		if target := unit.referenced(index, key) {
+			if typ := entry_type(file, sections, unit, target, depth + 1, mut refs) {
+				return typ.clone()
+			}
+		} else if header, offset := refs.target(attr) {
+			mut external := header.clone()
+			parse_unit(file, sections, mut external) or { continue }
+			target := external.by_offset[offset] or { continue }
+			if typ := entry_type(file, sections, &external, target, depth + 1, mut refs) {
+				return typ.clone()
 			}
 		}
 	}
-	if target >= 0 { return type_name(file, sections, unit, target, 0) }
-	return TypeText{ text: if unit.dies[index].tag == 0x2e { 'void' } else { '' } }
+	return none
+}
+
+fn referenced_type(file &[]u8, sections &map[string]Span, unit &Unit, attr Attr, depth int, mut refs DwarfReferences) TypeText {
+	if depth > 8 { return TypeText{ text: '?' } }
+	if attr.kind == .reference {
+		target := unit.by_offset[attr.value] or { return TypeText{ text: '?' } }
+		return resolved_type(file, sections, unit, target, depth, mut refs)
+	}
+	header, offset := refs.target(attr) or { return TypeText{ text: '?' } }
+	key := (u64(header.start) + offset) * 16 + u64(depth)
+	if cached := refs.types[key] { return cached.clone() }
+	mut external := header.clone()
+	parse_unit(file, sections, mut external) or { return TypeText{ text: '?' } }
+	target := external.by_offset[offset] or { return TypeText{ text: '?' } }
+	typ := resolved_type(file, sections, &external, target, depth, mut refs)
+	refs.types[key] = typ.clone()
+	return typ
 }
 
 fn type_name(file &[]u8, sections &map[string]Span, unit &Unit, index int, depth int) TypeText {
+	mut refs := DwarfReferences{}
+	return resolved_type(file, sections, unit, index, depth, mut refs)
+}
+
+fn dwarf_vector_width(unit &Unit, index int, elem &libid.DebugType) ?int {
+	if elem.kind !in [.integer, .floating] || elem.bits !in [8, 16, 32, 64] {
+		return none
+	}
+	marker := unit.attr(index, 0x2107)?
+	if marker.value != 1 || index + 1 >= unit.dies.len || unit.dies[index + 1].parent != index
+		|| unit.dies[index + 1].tag != 0x21 {
+		return none
+	}
+	subrange := index + 1
+	if subrange + 1 < unit.dies.len && unit.dies[subrange + 1].parent == index { return none }
+	lower := unit.attr(subrange, 0x22) or { Attr{} }
+	if lower.value != 0 { return none }
+	count := if length := unit.attr(subrange, 0x37) {
+		if length.kind != .number { return none }
+		length.value
+	} else {
+		last := unit.attr(subrange, 0x2f)?
+		if last.kind !in [.number, .signed] || last.value >= 64 { return none }
+		last.value + 1
+	}
+	if count == 0 || count > 64 { return none }
+	bits := int(count) * elem.bits
+	if bits !in [64, 128, 256, 512] { return none }
+	return bits
+}
+
+fn resolved_type(file &[]u8, sections &map[string]Span, unit &Unit, index int, depth int, mut refs DwarfReferences) TypeText {
 	if depth > 8 || index < 0 || index >= unit.dies.len { return TypeText{ text: '?' } }
 	die := unit.dies[index]
 	name := string_attr(file, sections, unit, index, 0x03) or { '' }
-	inner := unit.referenced(index, 0x49) or { -1 }
+	inner := unit.attr(index, 0x49)
 	match die.tag {
 		0x24 {
 			encoding := unit.attr(index, 0x3e) or { Attr{} }
@@ -121,10 +212,18 @@ fn type_name(file &[]u8, sections &map[string]Span, unit &Unit, index int, depth
 			return TypeText{ text: if name.len > 0 { name.clone() } else { '?' }, class: class, scalar: dwarf_scalar(encoding.value, size.value) }
 		}
 		0x0f, 0x1f, 0x10, 0x42, 0x26, 0x35, 0x37, 0x47, 0x01 {
-			pointee := if inner >= 0 {
-				type_name(file, sections, unit, inner, depth + 1)
+			pointee := if target := inner {
+				referenced_type(file, sections, unit, target, depth + 1, mut refs)
 			} else {
 				TypeText{ text: 'void' }
+			}
+			if die.tag == 0x01 {
+				if width := dwarf_vector_width(unit, index, &pointee.scalar) {
+					return TypeText{
+						text:   '${pointee.text} vector[${width / pointee.scalar.bits}]'
+						scalar: libid.DebugType{ kind: .vector, bits: width }
+					}
+				}
 			}
 			if pointee.text.len > 200 { return TypeText{ text: '?' } }
 			suffix := match die.tag {
@@ -160,8 +259,8 @@ fn type_name(file &[]u8, sections &map[string]Span, unit &Unit, index int, depth
 			}
 		}
 		0x16 {
-			pointee := if inner >= 0 {
-				type_name(file, sections, unit, inner, depth + 1)
+			pointee := if target := inner {
+				referenced_type(file, sections, unit, target, depth + 1, mut refs)
 			} else {
 				TypeText{}
 			}
@@ -199,26 +298,26 @@ fn type_name(file &[]u8, sections &map[string]Span, unit &Unit, index int, depth
 	}
 }
 
-fn debug_function(file &[]u8, sections &map[string]Span, unit &Unit, index int) ?libid.DebugName {
+fn debug_function(file &[]u8, sections &map[string]Span, unit &Unit, index int, mut refs DwarfReferences) ?libid.DebugName {
 	address := entry_address(file, sections, unit, index)?
-	name := name_of(file, sections, unit, index, 0)?
-	ret := type_text(file, sections, unit, index)
-	mut size := u64(0)
-	if high := unit.attr(index, 0x12) {
-		if high.kind == .address && high.value > address {
-			size = high.value - address
-		} else if high.kind in [.number, .signed] && i64(high.value) >= 0 {
-			size = high.value
-		}
-	}
+	name := resolved_name(file, sections, unit, index, 0, mut refs)?
+	ret := entry_type(file, sections, unit, index, 0, mut refs) or { TypeText{ text: 'void' } }
+	range := debug_scope(file, sections, unit, index)
+	size := if range.end > address { range.end - address } else { u64(0) }
 	convention := unit.attr(index, 0x36) or { Attr{ value: 1 } }
-	return libid.DebugName{ address: address, size: size, name: name.clone(), params_known: true, return_type: ret.text.clone(), result_type: ret.scalar.clone(), normal_calling_convention: convention.value == 1 }
+	return libid.DebugName{ address: address, size: size, name: name.clone(), params_known: true, return_type: ret.text.clone(), result_type: ret.scalar.clone(), result_record: ret.record.clone(), normal_calling_convention: convention.value == 1 }
 }
 
-fn debug_parameter(file &[]u8, sections &map[string]Span, unit &Unit, index int) libid.DebugParam {
-	name := name_of(file, sections, unit, index, 0) or { '' }
-	typ := type_text(file, sections, unit, index)
-	return libid.DebugParam{ name: name.clone(), typ: typ.text.clone(), class: typ.class, scalar: typ.scalar.clone() }
+fn debug_scope(file &[]u8, sections &map[string]Span, unit &Unit, index int) PcRange {
+	low := unit.attr(index, 0x11) or { return PcRange{} }
+	start := attr_address(file, sections, unit, low) or { return PcRange{} }
+	high := unit.attr(index, 0x12) or { return PcRange{} }
+	end := if high.kind in [.number, .signed] && i64(high.value) >= 0 {
+		checked_add(start, high.value) or { return PcRange{} }
+	} else {
+		attr_address(file, sections, unit, high) or { return PcRange{} }
+	}
+	return if end > start { PcRange{start, end} } else { PcRange{} }
 }
 
 fn debug_variable(file &[]u8, sections &map[string]Span, unit &Unit, index int) ?libid.DebugData {
@@ -227,33 +326,59 @@ fn debug_variable(file &[]u8, sections &map[string]Span, unit &Unit, index int) 
 	return libid.DebugData{ address: address, name: name.clone() }
 }
 
-fn collect_unit(file &[]u8, sections &map[string]Span, unit &Unit, mut info Info) {
+fn debug_location_scope(file &[]u8, sections &map[string]Span, unit &Unit, index int) PcRange {
+	if ranges := unit.attr(index, 0x55) {
+		return first_pc_range(file, sections, unit, ranges) or { PcRange{} }
+	}
+	return debug_scope(file, sections, unit, index)
+}
+
+fn collect_unit(file &[]u8, sections &map[string]Span, unit &Unit, mut refs DwarfReferences, mut info Info) {
 	// Per-entry enclosing function state makes namespace/class nesting inexpensive.
 	mut enclosing := []int{len: unit.dies.len, init: -1}
+	mut scopes := []PcRange{len: unit.dies.len}
 	mut emitted := map[int]int{}
+	mut bases := map[int]libid.DebugPiece{}
 	for index, die in unit.dies {
 		outer := if die.parent >= 0 { enclosing[die.parent] } else { -1 }
 		enclosing[index] = outer
+		if die.parent >= 0 { scopes[index] = scopes[die.parent] }
 		match die.tag {
+			0x13 {
+				collect_record(file, sections, unit, index, mut refs, mut info)
+			}
 			0x2e {
 				enclosing[index] = index
 				if outer >= 0 { continue }
-				if function := debug_function(file, sections, unit, index) {
+				if function := debug_function(file, sections, unit, index, mut refs) {
 					emitted[index] = info.functions.len
 					info.functions << function.clone()
+					scopes[index] = debug_location_scope(file, sections, unit, index)
+					bases[index] = function_frame_base(file, sections, unit, index)
 				}
+			}
+			0x0b, 0x1d, 0x25, 0x32 {
+				scopes[index] = debug_location_scope(file, sections, unit, index)
 			}
 			0x05 {
 				findex := emitted[die.parent] or { continue }
-				info.functions[findex].params << debug_parameter(file, sections, unit, index)
+				name := resolved_name(file, sections, unit, index, 0, mut refs) or { '' }
+				typ := entry_type(file, sections, unit, index, 0, mut refs) or { TypeText{} }
+				locations := dwarf_locations(file, sections, unit, index, scopes[index], bases[outer])
+				info.functions[findex].params << libid.DebugParam{ name: name.clone(), typ: typ.text.clone(), class: typ.class, scalar: typ.scalar.clone(), record: typ.record.clone(), locations: locations }
 			}
 			0x18 {
 				findex := emitted[die.parent] or { continue }
 				info.functions[findex].variadic = true
 			}
 			0x34 {
-				if outer >= 0 { continue }
-				if variable := debug_variable(file, sections, unit, index) {
+				if outer >= 0 {
+					findex := emitted[outer] or { continue }
+					name := resolved_name(file, sections, unit, index, 0, mut refs) or { continue }
+					typ := entry_type(file, sections, unit, index, 0, mut refs) or { TypeText{} }
+					locations := dwarf_locations(file, sections, unit, index, scopes[index], bases[outer])
+					info.functions[findex].locals << libid.DebugLocal{ name: name.clone(), typ: typ.text.clone(), scalar: typ.scalar.clone(), locations: locations }
+				} else if variable := debug_variable(file, sections, unit, index) {
 					info.data << variable.clone()
 				}
 			}
@@ -262,42 +387,93 @@ fn collect_unit(file &[]u8, sections &map[string]Span, unit &Unit, mut info Info
 	}
 }
 
-// read_dwarf reads the same name/type subset as upstream fd-names/dwarf.rs.
-// Unsupported locations, split/type units and cross-unit references remain unknown.
 pub fn read_dwarf(file &[]u8) !Info {
+	path := ''
+	return read_elf_dwarf(file, &path)
+}
+
+fn read_elf_dwarf(file &[]u8, path &string) !Info {
 	sections := elf_sections(file)!
-	mut compressed := []string{}
 	for section in sections {
-		if section.name.starts_with('.debug_') && section.flags & 0x800 != 0 {
-			compressed << section.name.clone()
+		if section.name.starts_with('.zdebug_') || (section.name.starts_with('.debug_') && section.flags & 0x800 != 0) {
+			unpacked, spans := unpack_debug_sections(file, &sections)!
+			return read_linked_debug(&unpacked, &spans, path)
 		}
 	}
-	if compressed.len > 0 {
-		return error('compressed DWARF sections are not read (${compressed.join(', ')})')
-	}
 	spans := section_map(&sections)
+	return read_linked_debug(file, &spans, path)
+}
+
+fn unpack_debug_sections(file &[]u8, sections &[]Section) !([]u8, map[string]Span) {
+	mut unpacked := []u8{}
+	mut spans := map[string]Span{}
+	for section in sections {
+		legacy := section.name.starts_with('.zdebug_')
+		if !legacy && !section.name.starts_with('.debug_') { continue }
+		name := if legacy { '.' + section.name[2..] } else { section.name.clone() }
+		if name in spans { continue }
+		start := unpacked.len
+		if legacy || section.flags & 0x800 != 0 {
+			append_debug_section(file, section, legacy, mut unpacked)!
+		} else {
+			if section.span.end - section.span.start > max_unpacked_debug_size - start {
+				return error('DWARF sections exceed the decompression limit')
+			}
+			unpacked << file[section.span.start..section.span.end]
+		}
+		spans[name] = Span{start, unpacked.len}
+	}
+	return unpacked, spans
+}
+
+fn read_debug_sections(file &[]u8, spans &map[string]Span) !Info {
+	path := ''
+	return read_linked_debug(file, spans, &path)
+}
+
+fn read_linked_debug(file &[]u8, spans &map[string]Span, path &string) !Info {
 	span := spans['.debug_info'] or { return error('no .debug_info section') }
 	if span.start >= span.end { return error('no .debug_info section') }
 	mut info := Info{ source: .dwarf }
-	read_units(file, &spans, span, mut info)
+	read_units(file, spans, span, path, mut info)
 	info.finish()
 	return info
 }
 
-fn read_units(file &[]u8, sections &map[string]Span, span Span, mut info Info) {
-	mut r := DwarfReader{ at: span.start, end: span.end }
+fn read_units(file &[]u8, sections &map[string]Span, span Span, path &string, mut info Info) {
+	mut refs := index_dwarf_references(file, sections, span, false, mut info)
 	mut failures := 0
-	for r.at < r.end {
-		mut unit := unit_header(file, mut r) or {
-			info.notes << 'DWARF unit headers: ${err} (the units after it are not read)'
-			break
-		}
-		if unit.unit_type !in [u64(1), u64(3)] { continue }
+	for header in refs.headers {
+		skeleton := header.unit_type == 4 && path.len > 0
+		if !skeleton && header.unit_type !in [u64(1), u64(3)] { continue }
+		mut unit := header.clone()
 		parse_unit(file, sections, mut unit) or {
 			failures++
 			continue
 		}
-		collect_unit(file, sections, &unit, mut info)
+		if skeleton {
+			recover_split_unit(file, sections, &unit, path, mut refs, mut info)
+		} else {
+			collect_unit(file, sections, &unit, mut refs, mut info)
+		}
+	}
+	collect_type_units(file, sections, mut refs, mut info)
+	if failures > 0 { info.notes << '${failures} DWARF units could not be read to their end' }
+}
+
+fn collect_type_units(file &[]u8, sections &map[string]Span, mut refs DwarfReferences, mut info Info) {
+	mut failures := 0
+	for header in refs.type_units {
+		mut unit := header.clone()
+		parse_unit(file, sections, mut unit) or {
+			failures++
+			continue
+		}
+		if index := unit.by_offset[unit.type_offset] {
+			if unit.dies[index].tag == 0x13 {
+				collect_record(file, sections, &unit, index, mut refs, mut info)
+			}
+		}
 	}
 	if failures > 0 { info.notes << '${failures} DWARF units could not be read to their end' }
 }

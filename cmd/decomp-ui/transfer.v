@@ -1,7 +1,7 @@
 module main
 
 import json2
-import ui2
+import ui
 
 enum TransferJob {
 	idle
@@ -45,7 +45,7 @@ mut:
 	selected int = -1
 	scroll   f64
 	viewport f64
-	visible  ui2.VirtualListRange
+	visible  ui.VirtualListRange
 	results  chan TransferResult = chan TransferResult{cap: 1}
 }
 
@@ -90,7 +90,7 @@ fn (mut app Workbench) start_transfer(job TransferJob) {
 fn transfer_worker(cli string, args []string, job TransferJob, results chan TransferResult) {
 	result := run_transfer_job(cli, args, job) or { TransferResult{ err: err.msg() } }
 	results <- result
-	ui2.request_refresh()
+	ui.request_refresh()
 }
 
 fn run_transfer_job(cli string, args []string, job TransferJob) !TransferResult {
@@ -140,7 +140,7 @@ fn (mut app Workbench) filter_transfer_rows(filter string) {
 	app.transfer.matches = matches
 	app.transfer.selected = if matches.len == 0 { -1 } else { matches[0] }
 	app.transfer.scroll = 0
-	ui2.scroll_to_offset(transfer_list_id, 0)
+	ui.scroll_to_offset(transfer_list_id, 0)
 }
 
 fn (mut app Workbench) handle_transfer_event(event string) bool {

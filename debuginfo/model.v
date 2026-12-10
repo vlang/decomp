@@ -18,6 +18,7 @@ pub mut:
 	file      string
 	functions []libid.DebugName
 	data      []libid.DebugData
+	records   map[string]RecordLayout
 	notes     []string
 }
 
@@ -72,14 +73,15 @@ pub fn (info &Info) data_at(address u64) ?string {
 }
 
 // load follows fd-pipeline/debuginfo.rs: explicit PDB errors are fatal; a mismatched
-// automatically found sidecar is reported and ignored. ELF debug data is image-local.
+// automatically found sidecar is reported and ignored.
 pub fn load(img &image.Image, image_path &string, explicit_pdb &string) !Info {
 	if img.format != .pe {
 		if explicit_pdb.len > 0 { return error('${*explicit_pdb}: a PDB belongs to a PE image') }
-		if img.format != .elf || !has_dwarf(&img.data) { return Info{} }
-		mut info := read_dwarf(&img.data) or { return Info{ notes: ['DWARF not read: ${err}'] } }
-		info.file = image_path.clone()
-		return info
+		return if img.format == .elf {
+			load_elf_debug(img, image_path)
+		} else {
+			load_macho_debug(img, image_path)
+		}
 	}
 	mut paths := []string{}
 	if explicit_pdb.len > 0 {

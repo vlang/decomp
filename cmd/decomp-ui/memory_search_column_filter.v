@@ -2,7 +2,7 @@ module main
 
 import encoding.utf8
 import strconv
-import ui2
+import ui
 
 const memory_column_rule_modes = [MemoryResultFilterMode.contains, .starts_with, .ends_with, .exact,
 	.regex, .empty]
@@ -153,20 +153,20 @@ fn (mut app Workbench) handle_memory_column_filter(event string) bool {
 			mut rule := &editor.draft[index]
 			match action {
 				'memory-search-rule-remove' { editor.draft.delete(index) }
-				'memory-search-rule-logic' { rule.starts_group = ui2.text(event) == 'OR' }
+				'memory-search-rule-logic' { rule.starts_group = ui.text(event) == 'OR' }
 				'memory-search-rule-column' {
-					title := ui2.text(event)
+					title := ui.text(event)
 					for column in memory_search_column_order {
 						if column.title() == title { rule.column = column }
 					}
 				}
 				'memory-search-rule-mode' {
-					title := ui2.text(event)
+					title := ui.text(event)
 					for mode in memory_column_rule_modes {
 						if mode.title() == title { rule.options.mode = mode }
 					}
 				}
-				'memory-search-rule-text' { rule.text = ui2.text(event) }
+				'memory-search-rule-text' { rule.text = ui.text(event) }
 				'memory-search-rule-case' {
 					rule.options.case_sensitive = !rule.options.case_sensitive
 				}

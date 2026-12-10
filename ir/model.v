@@ -3,6 +3,8 @@
 // Scalar, function-local IR adapted from fast-decomp's fd-ir.
 module ir
 
+import x86
+
 pub enum Abi {
 	sysv
 	win64
@@ -11,7 +13,7 @@ pub enum Abi {
 	windows_arm64
 }
 
-pub const register_count = 236
+pub const register_count = x86.num_roots
 
 pub enum Form {
 	registers
@@ -184,22 +186,17 @@ pub:
 
 pub struct CallSite implements IClone {
 pub mut:
-	abi      Abi
-	has_abi  bool
-	name     string
-	target   u64
-	slot     u64
-	indirect int = -1
-	args     []int
-	arg_regs []int
-	// A full asserted signature records source parameter order independently of
-	// the register-number-ordered read snapshot. -1 denotes a stack parameter.
-	// Flow/target assertions alone do not provide this signature metadata.
-	parameter_regs     []int
-	signature_asserted bool
-	stack_params       []StackParameter
-	writes             []int
-	clobbers           []int
+	abi          Abi
+	has_abi      bool
+	name         string
+	target       u64
+	slot         u64
+	indirect     int = -1
+	args         []int
+	arg_regs     []int
+	stack_params []StackParameter
+	writes       []int
+	clobbers     []int
 	// A known empty effect set means the callee preserves every machine register.
 	// Without a contract, an empty writes list expands to the ABI defaults.
 	effects_known   bool
@@ -263,21 +260,22 @@ pub mut:
 
 pub struct Function implements IClone {
 pub mut:
-	name        string
-	address     u64
-	abi         Abi
-	entry       int
-	insts       []Inst
-	blocks      []Block
-	notes       []string
-	calls       []CallSite
-	effects     []EffectSite
-	intrinsics  []IntrinsicSite
-	params      []int
-	result_bits int = 64
-	form        Form
-	phis        []Phi
-	local_bits  []int
+	name             string
+	address          u64
+	abi              Abi
+	entry            int
+	insts            []Inst
+	blocks           []Block
+	notes            []string
+	calls            []CallSite
+	effects          []EffectSite
+	intrinsics       []IntrinsicSite
+	params           []int
+	result_bits      int = 64
+	observed_returns []int
+	form             Form
+	phis             []Phi
+	local_bits       []int
 }
 
 pub fn new_function(name string, address u64, abi Abi) Function {
@@ -403,6 +401,7 @@ pub fn register_name(reg int) string {
 	if reg >= 165 && reg < 170 { return ['sp', 'n', 'z', 'c', 'v'][reg - 165] }
 	if reg == 234 { return 'fpcr' }
 	if reg == 235 { return 'fpsr' }
+	if reg >= x86.root_zmm0_upper { return x86.root_name(reg) }
 	if reg >= 70 && reg < 134 {
 		n := (reg - 70) / 4
 		lane := (reg - 70) % 4
@@ -459,7 +458,7 @@ pub fn register_bits(reg int) int {
 	if reg == 55 { return 32 }
 	if reg >= 58 && reg < 66 { return 80 }
 	if reg >= 66 && reg < 69 { return 16 }
-	if reg == 69 { return 512 }
+	if reg == x86.root_avx512 { return 512 }
 	return 64
 }
 
@@ -498,7 +497,8 @@ pub fn caller_saved_registers(abi Abi) []int {
 	for reg in 58 .. 66 { out << reg }
 	out << 67
 	out << 68
-	out << 69
+	out << x86.root_avx512
+	for reg in x86.root_zmm0_upper .. x86.num_roots { out << reg }
 	return out
 }
 

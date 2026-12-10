@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Dimitri Fourny and V decomp contributors. MIT license.
-// fd-pipeline/project.rs::place/classify. These locations are presentation
-// assertions; they never change a lifted function or its sound call contract.
+// fd-pipeline/project.rs::place/classify. Declared result locations keep
+// register snapshots available for analysis and presentation.
 module pipeline
 
 import analysis
@@ -44,6 +44,7 @@ pub struct PlacedSig implements IClone {
 pub mut:
 	params        []PlacedParam
 	result        ?PlacedResult
+	result_regs   []int
 	hidden_result bool
 	unplaced      []string
 }
@@ -52,6 +53,7 @@ enum ProjectAbiClass {
 	void_
 	integer
 	float_
+	vector
 	record
 	memory
 }
@@ -87,12 +89,15 @@ fn project_classify(types &project.TypeLibrary, id int) ProjectClass {
 				}
 			}
 		}
+		.vector { return ProjectClass{ kind: .vector, size: u64(typ.bits / 8) } }
 		.record {
 			size := project_record_extent(types, typ.record)
 			if size == 0 { return ProjectClass{ kind: .void_ } }
+			leaves := types.leaves(typ.record)
+			if leaves.any(it.kind == .vector) { return ProjectClass{ kind: .memory } }
 			if size > 16 { return ProjectClass{ kind: .record, size: size } }
 			mut parts := []bool{len: int((size + 7) / 8), init: true}
-			for leaf in types.leaves(typ.record) {
+			for leaf in leaves {
 				index := int(leaf.offset / 8)
 				if leaf.kind != .floating && index < parts.len { parts[index] = false }
 			}
@@ -112,11 +117,58 @@ fn (mut placed PlacedSig) add_param(param &project.CParameter, index int, loc an
 	placed.params << PlacedParam{ loc: loc, name: name, type_id: param.type_id, index: index, part: part, indirect: indirect }
 }
 
+fn (mut placed PlacedSig) set_vector_result(abi ir.Abi, type_id int, size u64) {
+	if size !in [u64(8), 16, 32, 64] || (abi.is_arm64() || abi == .win64) && size > 16 { return }
+	if abi == .win64 && size == 8 {
+		placed.result = PlacedResult{ reg: ir.result_register(abi), type_id: type_id }
+		return
+	}
+	placed.result = PlacedResult{ reg: ir.vector_result_register(abi), type_id: type_id }
+	for i in 0 .. int(size / 8) { placed.result_regs << ir.vector_register_lane(abi, 0, i) }
+}
+
+fn (mut placed PlacedSig) vector_param(param &project.CParameter, index int, abi ir.Abi, register int, stack i64, size u64) {
+	for i in 0 .. int(size / 8) {
+		loc := if register < 0 {
+			analysis.Location{ kind: .stack, offset: stack + i64(i) * 8 }
+		} else {
+			analysis.Location{ reg: ir.vector_register_lane(abi, register, i) }
+		}
+		placed.add_param(param, index, loc, i, false)
+	}
+}
+
+fn signature_abi(abi project.TargetAbi) ir.Abi {
+	return match abi {
+		.sysv_amd64 { .sysv }
+		.win64 { .win64 }
+		.aapcs64 { .aapcs64 }
+		.darwin_arm64 { .darwin_arm64 }
+		.windows_arm64 { .windows_arm64 }
+	}
+}
+
 // Type IDs in sig refer to sig.types; pass that borrowed library when the
 // signature parser added pointer/function nodes to the session's base library.
 pub fn place_signature(types &project.TypeLibrary, sig &project.Signature, abi ir.Abi) PlacedSig {
 	mut placed := PlacedSig{}
-	place_project_signature(types, sig, abi, mut placed)
+	if sig.has_storage {
+		for i, location in sig.parameter_storage {
+			loc := if location.stack {
+				analysis.Location{ kind: .stack, offset: location.offset }
+			} else {
+				analysis.Location{ reg: location.reg }
+			}
+			placed.add_param(&sig.params[i], i, loc, -1, false)
+		}
+		if sig.result_register >= 0 {
+			placed.result = PlacedResult{ reg: sig.result_register, type_id: sig.return_type_id }
+			placed.result_regs << sig.result_register
+		}
+	} else {
+		target := if convention := sig.calling_convention { signature_abi(convention) } else { abi }
+		place_project_signature(types, sig, target, mut placed)
+	}
 	return placed
 }
 
@@ -137,6 +189,7 @@ fn place_project_signature(types &project.TypeLibrary, sig &project.Signature, a
 		.void_, .memory {}
 		.integer { placed.result = PlacedResult{ reg: 0, type_id: sig.return_type_id } }
 		.float_ { placed.result = PlacedResult{ reg: 70, type_id: sig.return_type_id } }
+		.vector { placed.set_vector_result(abi, sig.return_type_id, result.size) }
 		.record {
 			in_regs := if win {
 				result.size in [u64(1), 2, 4, 8]
@@ -144,8 +197,20 @@ fn place_project_signature(types &project.TypeLibrary, sig &project.Signature, a
 				result.size <= 16 && result.parts.len > 0
 			}
 			if in_regs {
-				first_float := !win && result.parts.len > 0 && result.parts[0]
-				placed.result = PlacedResult{ reg: if first_float { 70 } else { 0 }, type_id: sig.return_type_id }
+				mut integer_result := 0
+				mut vector_result := 0
+				if !win {
+					for floating in result.parts {
+						if floating {
+							placed.result_regs << ir.vector_register(abi, vector_result)
+							vector_result++
+						} else {
+							placed.result_regs << integer_result * 2 // rax, rdx
+							integer_result++
+						}
+					}
+				}
+				placed.result = PlacedResult{ reg: if win { 0 } else { placed.result_regs[0] }, type_id: sig.return_type_id }
 			} else {
 				placed.hidden_result = true
 				int_slot++
@@ -160,8 +225,9 @@ fn place_project_signature(types &project.TypeLibrary, sig &project.Signature, a
 		if win {
 			match class.kind {
 				.void_ {}
-				.integer, .float_, .record {
-					indirect := class.kind == .record && class.size !in [u64(1), 2, 4, 8]
+				.integer, .float_, .record, .vector {
+					indirect := (class.kind == .record && class.size !in [u64(1), 2, 4, 8])
+						|| (class.kind == .vector && class.size > 8)
 					if position < 4 {
 						reg := if class.kind == .float_ {
 							vectors[position]
@@ -206,6 +272,17 @@ fn place_project_signature(types &project.TypeLibrary, sig &project.Signature, a
 				}
 				vector_slot++
 			}
+			.vector {
+				if vector_slot < vectors.len {
+					placed.vector_param(param, index, abi, vector_slot, 0, class.size)
+					vector_slot++
+				} else {
+					align := i64(class.size)
+					stack = ((stack - 8 + align - 1) & ~(align - 1)) + 8
+					placed.vector_param(param, index, abi, -1, stack, class.size)
+					stack += align
+				}
+			}
 			.record {
 				mut need_int := 0
 				for float_ in class.parts { if !float_ { need_int++ } }
@@ -219,6 +296,11 @@ fn place_project_signature(types &project.TypeLibrary, sig &project.Signature, a
 				} else {
 					// Whole-record rollback: neither register class is consumed
 					// when all eightbytes do not fit together.
+					_, alignment := types.size_align(param.type_id) or { u64(0), u64(1) }
+					if alignment >= 16 {
+						// The caller's stack was aligned before the return address was pushed.
+						stack = ((stack - 8 + 15) & ~i64(15)) + 8
+					}
 					slots := (class.size + 7) / 8
 					shown := if slots < 8 { int(slots) } else { 8 }
 					for part in 0 .. shown {

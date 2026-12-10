@@ -1,229 +1,191 @@
+// SPDX-License-Identifier: MIT
 module debugger
 
 import json2
 import os
+import rand
 import time
 
-struct TestReply {
-	note        string
-	result      string
-	bytes       []u8
-	snapshot    ?Snapshot
-	breakpoints []Breakpoint
-	invalidated bool
-}
-
-fn fake_config(log string, mode TargetMode) Config {
-	python := os.find_abs_path_of_executable('python3') or {
-		os.find_abs_path_of_executable('python') or { panic('Python is required for DAP integration tests.') }
-	}
-	return Config{
-		program:      log
-		adapter:      python
-		adapter_args: [os.join_path(@VMODROOT, 'tests', 'fixtures', 'fake_lldb_dap.py')]
-		mode:         mode
-		pid:          123
-	}
-}
-
-fn await_snapshot(updates chan Update, minimum u64, thread_id i64) !Snapshot {
+fn settle_stop(mut dap Adapter) ! {
 	clock := time.new_stopwatch()
-	for clock.elapsed() < 10 * time.second {
-		mut update := Update{}
-		if updates.try_pop(mut update) == .success {
-			if update.ended { return error('Adapter ended before snapshot: ${update.note}') }
-			if snapshot := update.snapshot {
-				if snapshot.stop_id >= minimum && snapshot.frames.len > 0 && (thread_id == 0 || snapshot.thread_id == thread_id) {
-					return snapshot
-				}
-			}
-		} else {
-			time.sleep(time.millisecond)
-		}
+	for clock.elapsed() < 2 * time.second {
+		if dap.phase == .stopped { return }
+		message := dap.poll()!
+		if message.kind != '' { dap.handle_message(&message)! }
+		time.sleep(time.millisecond)
 	}
-	return error('No debugger snapshot arrived.')
+	return error('Mock debugger did not stop.')
 }
 
-fn send_command(commands chan Command, updates chan Update, command Command) !TestReply {
-	commands <- command
-	clock := time.new_stopwatch()
-	mut note := ''
-	mut result := ''
-	mut bytes := []u8{}
-	mut snapshot := ?Snapshot(none)
-	mut breakpoints := []Breakpoint{}
-	mut invalidated := false
-	for clock.elapsed() < 10 * time.second {
-		mut update := Update{}
-		if updates.try_pop(mut update) == .success {
-			if update.ended { return error('Adapter ended during command: ${update.note}') }
-			if update.note != '' { note = update.note }
-			if update.result != '' { result = update.result }
-			if update.bytes.len > 0 { bytes = update.bytes }
-			if captured := update.snapshot { snapshot = captured }
-			if update.breakpoints_changed { breakpoints = update.breakpoints }
-			invalidated = invalidated || update.invalidate_memory
-			if update.complete {
-				return TestReply{ note: note, result: result, bytes: bytes, snapshot: snapshot, breakpoints: breakpoints, invalidated: invalidated }
-			}
-		} else {
-			time.sleep(time.millisecond)
-		}
-	}
-	return error('Debugger command timed out.')
-}
-
-fn test_adapter_initialization_execution_state_and_temporary_breakpoint_lifecycle() {
-	dir := os.join_path(os.temp_dir(), 'decomp-dap-test-${os.getpid()}-${time.now().unix_nano()}')
-	os.mkdir(dir) or { panic(err) }
+fn test_mock_adapter_handshake_controls_state_and_detach() {
+	python := os.find_abs_path_of_executable('python3') or { panic('python3 is required for the DAP transport regression') }
+	dir := os.join_path(os.temp_dir(), 'decomp-dap-${rand.uuid_v4()}')
+	os.mkdir_all(dir) or { panic(err) }
 	defer { os.rmdir_all(dir) or {} }
-	log := os.join_path(dir, 'requests.json')
-	commands := chan Command{cap: 1}
-	updates := chan Update{cap: 64}
-	cancel := chan bool{}
-	job := spawn worker(fake_config(log, .attach), commands, updates, cancel, fn () {})
-	defer {
-		cancel.close()
-		job.wait()
-	}
-	initial := await_snapshot(updates, 1, 7) or { panic(err) }
-	assert initial.frames.len == 2 && initial.frame_id == 701
-	assert initial.groups.len == 3, json2.encode(&initial) + '\n' + (os.read_file(log) or { '' })
-	assert initial.groups[2].variables[0].name == 'rax'
-	points := send_command(commands, updates, Command{ action: .breakpoints, stop_id: 1, addresses: [u64(0x70000020)] }) or { panic(err) }
-	assert points.breakpoints.len == 1 && points.breakpoints[0].verified
-	read := send_command(commands, updates, Command{ action: .read, stop_id: 1, address: 0x70000100, count: 4 }) or { panic(err) }
-	assert read.bytes == [u8(0), 1, 2, 3]
-	written := send_command(commands, updates, Command{
-		action:  .write_memory
-		stop_id: 1
-		address: 0x70000100
-		bytes:   [
-			u8(9),
-			8,
-		]
-	}) or { panic(err) }
-	assert written.invalidated
-	changed := send_command(commands, updates, Command{ action: .read, stop_id: 1, address: 0x70000100, count: 4 }) or { panic(err) }
-	assert changed.bytes == [u8(9), 8, 2, 3]
-	send_command(commands, updates, Command{ action: .run_to, stop_id: 1, address: 0x70000040 }) or { panic(err) }
-	second := await_snapshot(updates, 2, 7) or { panic(err) }
-	assert second.stop_id == 2
-	stale := send_command(commands, updates, Command{ action: .read, stop_id: 1, address: 0x70000100, count: 4 }) or { panic(err) }
-	assert stale.note.contains('changed stops') && stale.bytes.len == 0
-	send_command(commands, updates, Command{ action: .step_into, stop_id: 2 }) or { panic(err) }
-	third := await_snapshot(updates, 3, 7) or { panic(err) }
-	assert third.stop_id == 3
-	selected := send_command(commands, updates, Command{ action: .select_thread, stop_id: 3, thread_id: 8 }) or { panic(err) }
-	selected_snapshot := selected.snapshot or { panic('No snapshot for selected thread') }
-	assert selected_snapshot.thread_id == 8 && selected_snapshot.frame_id == 801
-	edited := send_command(commands, updates, Command{ action: .set_variable, stop_id: 3, reference: 100, name: 'counter', value: '5' }) or { panic(err) }
-	assert edited.result == 'counter = 5' && edited.invalidated
-	send_command(commands, updates, Command{ action: .watchpoints, stop_id: 3, watchpoints: [Watchpoint{ expression: '&counter', access: 'readWrite' }] }) or { panic(err) }
-	optional_access := send_command(commands, updates, Command{ action: .watchpoints, stop_id: 3, watchpoints: [Watchpoint{ expression: '&no_access_hint', access: 'write' }] }) or { panic(err) }
-	assert optional_access.note == 'Installed 1 watchpoints.'
-	evaluated := send_command(commands, updates, Command{ action: .evaluate, stop_id: 3, expression: '3 + 3' }) or { panic(err) }
-	assert evaluated.result == '6'
-	assert evaluated.invalidated
-	// The deferred shutdown is checked by the separate detach test below.
-	requests := json2.decode[[]WireRequest](os.read_file(log) or { panic(err) }) or { panic(err) }
-	steps := requests.filter(it.command == 'stepIn')
-	assert steps.len == 1 && (steps[0].arguments['granularity'] or { panic('missing granularity') }).str() == 'instruction'
-	sets := requests.filter(it.command == 'setInstructionBreakpoints')
-	assert sets.len == 3
-	assert json2.encode(sets[1].arguments).contains('0x70000040')
-	assert !json2.encode(sets[2].arguments).contains('0x70000040')
-	assert json2.encode(sets[2].arguments).contains('0x70000020')
-	assert requests.filter(it.command == 'readMemory').len == 2
-	infos := requests.filter(it.command == 'dataBreakpointInfo')
-	assert infos.len == 2 && (infos[0].arguments['frameId'] or { panic('missing frameId') }).int() == 801
-}
-
-fn test_adapter_disconnect_detaches_an_attached_process() {
-	dir := os.join_path(os.temp_dir(), 'decomp-dap-detach-${os.getpid()}-${time.now().unix_nano()}')
-	os.mkdir(dir) or { panic(err) }
-	defer { os.rmdir_all(dir) or {} }
-	log := os.join_path(dir, 'requests.json')
-	commands := chan Command{cap: 1}
-	updates := chan Update{cap: 64}
-	cancel := chan bool{}
-	job := spawn worker(fake_config(log, .attach), commands, updates, cancel, fn () {})
-	await_snapshot(updates, 1, 7) or {
-		cancel.close()
-		job.wait()
-		panic(err)
-	}
-	cancel.close()
-	job.wait()
-	requests := json2.decode[[]WireRequest](os.read_file(log) or { panic(err) }) or { panic(err) }
-	last := requests.last()
-	assert last.command == 'disconnect' && !(last.arguments['terminateDebuggee'] or { panic('missing terminateDebuggee') }).bool()
-}
-
-fn test_adapter_rechecks_stop_after_breakpoint_prerequisites() {
-	for race in ['dataBreakpointInfo', 'setInstructionBreakpoints'] {
-		dir := os.join_path(os.temp_dir(), 'decomp-dap-race-${os.getpid()}-${time.now().unix_nano()}')
-		os.mkdir(dir) or { panic(err) }
-		defer { os.rmdir_all(dir) or {} }
-		log := os.join_path(dir, 'requests.json')
-		base := fake_config(log, .attach)
-		config := Config{
-			program:      base.program.clone()
-			adapter:      base.adapter.clone()
-			adapter_args: [
-				os.join_path(@VMODROOT, 'tests', 'fixtures', 'fake_lldb_dap.py'),
-				'--race=${race}',
-			]
-			mode:         .attach
-			pid:          123
-		}
-		commands := chan Command{cap: 1}
-		updates := chan Update{cap: 64}
-		cancel := chan bool{}
-		job := spawn worker(config, commands, updates, cancel, fn () {})
-		await_snapshot(updates, 1, 7) or {
-			cancel.close()
-			job.wait()
-			panic(err)
-		}
-		command := if race == 'dataBreakpointInfo' {
-			Command{ action: .watchpoints, stop_id: 1, watchpoints: [Watchpoint{ expression: '&counter' }] }
-		} else {
-			Command{ action: .run_to, stop_id: 1, address: 0x70000040 }
-		}
-		reply := send_command(commands, updates, command) or {
-			cancel.close()
-			job.wait()
-			panic(err)
-		}
-		cancel.close()
-		job.wait()
-		assert reply.note.contains('changed stops')
-		requests := json2.decode[[]WireRequest](os.read_file(log) or { panic(err) }) or { panic(err) }
-		assert requests.filter(it.command == 'continue').len == 0
-		assert requests.filter(it.command == 'setDataBreakpoints').len == 0
-	}
-}
-
-fn test_bounded_update_queue_retains_invalidation_and_completion_generations() {
-	updates := chan Update{cap: 1}
+	log := os.join_path(dir, 'requests.jsonl')
+	mut process := os.new_process(python)
+	process.set_args([
+		os.join_path(@VMODROOT, 'debugger', 'testdata', 'mock_adapter.py'),
+		log.clone(),
+	])
+	process.set_redirect_stdio()
+	process.run()
 	mut dap := Adapter{
-		process:      os.new_process('unused-test-process')
-		updates:      updates
-		phase:        .stopped
-		stop_id:      5
-		capabilities: Capabilities{ read_memory: true }
+		process: process
+		options: StartOptions{ path: '/fake/program', mode: .attach, pid: 77 }
+		updates: chan Update{cap: 32}
+		cancel:  chan bool{}
 	}
-	dap.invalidate_memory()
-	dap.completed_id = 7
-	dap.publish(Update{ complete: true })
-	for _ in 0 .. 20 { dap.publish(Update{ note: 'A later state update' }) }
-	mut latest := Update{}
-	assert updates.try_pop(mut latest) == .success
-	assert latest.memory_epoch == 1 && latest.stop_id == 5
-	assert latest.completed_id == 7 && latest.current_stop_id == 5
-	assert (latest.phase or { panic('missing phase') }) == .stopped
-	assert (latest.capabilities or { panic('missing capabilities') }).read_memory
-	assert !latest.invalidate_memory && !latest.complete
-	assert latest.note == 'A later state update'
+	defer { dap.close() }
+	dap.configure() or { panic(err) }
+	settle_stop(mut dap) or { panic(err) }
+	assert dap.capabilities.instruction_breakpoints && dap.capabilities.data_breakpoint_bytes
+	dap.capture_snapshot() or { panic(err) }
+	assert dap.last_snapshot.thread_id == 17
+	assert dap.last_snapshot.frames[0].instruction_pointer == '0x5010'
+	assert dap.last_snapshot.groups.any(it.name == 'Registers / General Purpose Registers')
+	assert dap.last_snapshot.groups[0].variables[0].name == 'counter'
+	dap.run_command(&Command{ action: .inspect, thread_id: 23 }) or { panic(err) }
+	assert dap.last_snapshot.thread_id == 23 && dap.last_snapshot.frame_id == 123
+	dap.run_command(&Command{ action: .step_over }) or { panic(err) }
+	settle_stop(mut dap) or { panic(err) }
+	dap.run_command(&Command{ action: .breakpoint, address: 0x5010 }) or { panic(err) }
+	assert dap.breakpoints == [u64(0x5010)] && dap.breakpoint_state[0].verified
+	dap.run_command(&Command{ action: .watchpoint, address: 0x7000, count: 4, access: 'readWrite' }) or { panic(err) }
+	assert dap.watchpoint_state[0].verified && dap.watchpoint_state[0].watch
+	if _ := dap.run_to(0xbad) { panic('Unverified run-to breakpoint resumed the process') }
+	assert dap.phase == .stopped && dap.breakpoints == [u64(0x5010)]
+	dap.run_to(0x5020) or { panic(err) }
+	settle_stop(mut dap) or { panic(err) }
+	assert dap.temporary_stop or { panic('Missing run-to marker') } == 0x5020
+	// This is the same cleanup performed by the resident event loop at any stop.
+	dap.temporary_stop = none
+	dap.restore_instruction_stops() or { panic(err) }
+	assert dap.breakpoint_state.len == 1 && dap.breakpoint_state[0].address == 0x5010
+	dap.clear_stops() or { panic(err) }
+	assert dap.breakpoints.len == 0 && dap.watchpoints.len == 0
+	if _ := dap.run_to(0xcafe) { panic('Incomplete breakpoint response was accepted') }
+	assert dap.breakpoints_uncertain
+	assert dap.temporary_stop or { panic('Unconfirmed installation lost its cleanup intent') } == 0xcafe
+	if _ := dap.execute_control(.resume) { panic('Execution resumed with unconfirmed breakpoints') }
+	dap.clear_stops() or { panic(err) }
+	assert !dap.breakpoints_uncertain && dap.temporary_stop == none
+	if _ := dap.add_watchpoint(&Command{ address: 0xcafe, count: 4 }) {
+		panic('Incomplete watchpoint response was accepted')
+	}
+	assert dap.watchpoints_uncertain
+	if _ := dap.execute_control(.step_over) {
+		panic('Execution stepped with unconfirmed watchpoints')
+	}
+	dap.clear_stops() or { panic(err) }
+	assert !dap.watchpoints_uncertain
+	dap.request('disconnect', {
+		'terminateDebuggee': json2.Any(false)
+	}, time.second) or { panic(err) }
+	requests := os.read_lines(log) or { panic(err) }
+	mut names := []string{}
+	mut step_seen := false
+	mut detached := false
+	for line in requests {
+		record := json2.decode[WireRequest](line) or { panic(err) }
+		names << record.command
+		if record.command == 'next' {
+			assert record.arguments['granularity']!.str() == 'instruction'
+			assert record.arguments['threadId']!.i64() == 23
+			step_seen = true
+		}
+		if record.command == 'disconnect' {
+			detached = !record.arguments['terminateDebuggee']!.bool()
+		}
+	}
+	assert names[..3] == ['initialize', 'attach', 'configurationDone']
+	assert step_seen && detached
+}
+
+fn test_unsupported_adapter_actions_do_not_send_requests() {
+	mut dap := Adapter{ process: unsafe { nil }, phase: .stopped, thread_id: 1 }
+	if _ := dap.run_command(&Command{ action: .read, address: 1, count: 1 }) {
+		panic('Missing read capability accepted')
+	}
+	if _ := dap.run_command(&Command{ action: .step_in }) {
+		panic('Missing instruction-step capability accepted')
+	}
+	if _ := dap.run_command(&Command{ action: .breakpoint, address: 1 }) {
+		panic('Missing breakpoint capability accepted')
+	}
+	if _ := dap.run_command(&Command{ action: .watchpoint, address: 1, count: 1 }) {
+		panic('Missing address-watch capability accepted')
+	}
+}
+
+fn test_worker_rejects_invalid_target_without_launching_an_adapter() {
+	commands := chan Command{cap: 1}
+	updates := chan Update{cap: 1}
+	cancel := chan bool{}
+	run(StartOptions{}, commands, updates, cancel, fn () {})
+	update := <-updates
+	assert update.ended && update.note.contains('executable image')
+}
+
+fn test_control_errors_preserve_authoritative_events_and_stale_reads_are_discarded() {
+	python := os.find_abs_path_of_executable('python3') or { panic(err) }
+	dir := os.join_path(os.temp_dir(), 'decomp-dap-races-${rand.uuid_v4()}')
+	os.mkdir_all(dir) or { panic(err) }
+	defer { os.rmdir_all(dir) or {} }
+	mut process := os.new_process(python)
+	process.set_args([
+		os.join_path(@VMODROOT, 'debugger', 'testdata', 'mock_adapter.py'),
+		os.join_path(dir, 'requests.jsonl'),
+		'races',
+	])
+	process.set_redirect_stdio()
+	process.run()
+	mut dap := Adapter{ process: process, options: StartOptions{ path: '/fake/program', mode: .attach, pid: 77 }, updates: chan Update{cap: 32}, cancel: chan bool{} }
+	defer { dap.close() }
+	dap.configure() or { panic(err) }
+	settle_stop(mut dap) or { panic(err) }
+	dap.capture_snapshot() or { panic(err) }
+	if _ := dap.run_command(&Command{ action: .read, address: 0x5000, count: 4 }) {
+		panic('A read that crossed a continue event was accepted')
+	}
+	assert dap.phase == .running
+	if _ := dap.execute_control(.pause) { panic('The mock pause should report its late failure') }
+	assert dap.phase == .stopped
+	dap.capture_snapshot() or { panic(err) }
+	groups_before := dap.last_snapshot.groups.len
+	if _ := dap.run_command(&Command{ action: .variables, reference: 999 }) {
+		panic('Child values from another stop were accepted')
+	}
+	assert dap.phase == .stopped && dap.last_snapshot.groups.len == groups_before
+	if _ := dap.run_to(0x5020) { panic('The mock continue should report its late failure') }
+	assert dap.phase == .running
+	assert dap.temporary_stop or { panic('A running run-to lost its temporary breakpoint') } == 0x5020
+	if _ := dap.execute_control(.pause) { panic('The mock pause should report its late failure') }
+	assert dap.phase == .stopped
+	dap.remove_temporary_stop() or { panic(err) }
+	if _ := dap.execute_control(.step_in) { panic('The mock instruction step should time out') }
+	assert dap.phase == .unknown
+	if _ := dap.execute_control(.pause) {
+		panic('The recovery pause should report its late failure')
+	}
+	assert dap.phase == .stopped
+}
+
+fn test_module_identity_requires_exact_paths_and_invalidates_removed_or_ambiguous_images() {
+	mut dap := Adapter{ process: unsafe { nil }, options: StartOptions{ path: '/local/app', mode: .remote, module_path: '/remote/bin/app' }, updates: chan Update{cap: 16} }
+	dap.receive_event(&WireMessage{ event: 'module', body: WireBody{ reason: 'removed', module: WireModule{ id: json2.Any('already-removed'), path: '/remote/bin/app', base: '0x5000' } } })
+	assert dap.image_module == ''
+	dap.receive_event(&WireMessage{ event: 'module', body: WireBody{ module: WireModule{ id: json2.Any('wrong'), path: '/remote/lib/app', name: 'app', base: '0x6000' } } })
+	assert dap.image_module == ''
+	dap.receive_event(&WireMessage{ event: 'module', body: WireBody{ module: WireModule{ id: json2.Any('main'), path: '/remote/bin/app', base: '0x5000' } } })
+	assert dap.image_module == module_identity(json2.Any('main'))
+	dap.receive_event(&WireMessage{ event: 'module', body: WireBody{ reason: 'removed', module: WireModule{ id: json2.Any('main') } } })
+	assert dap.image_module == ''
+	mut update := Update{}
+	mut last := Update{}
+	for dap.updates.try_pop(mut update) == .success { last = update }
+	assert last.mapping_changed && last.image_base == none
+	dap.receive_event(&WireMessage{ event: 'module', body: WireBody{ module: WireModule{ id: json2.Any('first'), path: '/remote/bin/app', base: '0x5000' } } })
+	dap.receive_event(&WireMessage{ event: 'module', body: WireBody{ module: WireModule{ id: json2.Any('second'), path: '/remote/bin/app', base: '0x9000' } } })
+	assert dap.image_ambiguous && dap.image_module == ''
 }

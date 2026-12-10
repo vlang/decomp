@@ -3,251 +3,241 @@ module main
 import debugger
 import math
 import os
-import ui2
+import ui
 
-fn debug_memory_field(id string, value string, caption string, frame ui2.Rect, enabled bool) ui2.Element {
-	return ui2.Element{
-		...ui2.text_field_with_change_and_submit(id, id, caption, value, frame,
-			ui2.BoxStyle{ bg: header_bg, radius: 5 }, ui2.TextStyle{ size: 13, color: text_fg }, ui2.keyboard_default)
+fn debug_memory_field(id string, value string, caption string, frame ui.Rect, enabled bool) ui.Element {
+	return ui.Element{
+		...ui.text_field_with_change(id, caption, value, frame,
+			ui.BoxStyle{ bg: header_bg, radius: 5 }, ui.TextStyle{ size: 13, color: text_fg }, ui.keyboard_default)
 		enabled:             enabled
 		autocorrect:         false
 		accessibility_label: caption
 	}
 }
 
-fn debug_variable_text(variables []debugger.Variable) string {
-	mut lines := []string{}
-	for variable in variables {
-		child := if variable.reference > 0 { '  [children ${variable.reference}]' } else { '' }
-		type_name := if variable.type_name != '' { ' (${variable.type_name})' } else { '' }
-		lines << '${variable.name}${type_name} = ${variable.value}${child}'
-	}
-	return lines.join('\n')
+struct DebugButton {
+	event   string
+	title   string
+	width   f64
+	enabled bool
+	active  bool
 }
 
-fn (view &DebugMemoryView) state_text() string {
-	snapshot := view.snapshot()
-	if snapshot.stop_id == 0 { return 'State is captured after the target stops.' }
-	mut lines := ['Stop ${snapshot.stop_id}  ·  ${snapshot.reason}',
-		'Captured at ${snapshot.timestamp} ms since Unix epoch', '', 'THREADS']
-	for item in snapshot.threads {
-		lines << '${if item.id == snapshot.thread_id { '*' } else { ' ' }} ${item.id}  ${item.name}'
-	}
-	lines << ['', 'STACK']
-	for frame in snapshot.frames {
-		mut mapped := ''
-		if mapping := view.mapping {
-			if runtime := debugger.parse_address(frame.ip) {
-				if address := mapping.to_static(runtime) { mapped = '  image:0x${address:x}' }
-			}
+fn debug_button_row(buttons []DebugButton, width f64, mut children []ui.Element, start f64) f64 {
+	mut x := 12.0
+	mut y := start
+	for button in buttons {
+		if x > 12 && x + button.width + 12 > width {
+			x = 12
+			y += 34
 		}
-		lines << '${if frame.id == snapshot.frame_id { '*' } else { ' ' }} frame ${frame.id}  ${frame.ip}${mapped}  ${frame.name}'
-		if frame.source.path != '' { lines << '    ${frame.source.path}:${frame.line}' }
+		children << workspace_button('debug-memory-${button.event}', button.title,
+			ui.rect(x, y, button.width, 28), button.active, button.enabled)
+		x += button.width + 6
 	}
-	for group in snapshot.groups {
-		lines << ['', '${group.name.to_upper()}  [container ${group.reference}]',
-			debug_variable_text(group.variables)]
+	return y + 36
+}
+
+fn debug_snapshot_text(snapshot &debugger.Snapshot, stops []debugger.StopPoint, caps &debugger.Capabilities) string {
+	mut lines := []string{}
+	if snapshot.recorded_at != '' {
+		lines << 'Captured ${snapshot.recorded_at} UTC · ${snapshot.reason}'
 	}
-	if snapshot.memory.len > 0 { lines << ['', 'CAPTURED MEMORY'] }
-	for memory in snapshot.memory {
-		prefix := memory.bytes[..math.min(128, memory.bytes.len)].hex()
-		lines << '0x${memory.address:x} (${memory.bytes.len} bytes): ${prefix}${if memory.bytes.len > 128 {
-			'…'
+	lines << 'Thread IDs (choose one below, then Inspect):'
+	for item in snapshot.threads {
+		lines << '${if item.id == snapshot.thread_id { '→' } else { ' ' }} ${item.id}  ${item.name}'
+	}
+	lines << '\nStack frames (frame IDs are adapter handles):'
+	for frame in snapshot.frames {
+		location := if frame.source.path != '' {
+			'  ${frame.source.path}:${frame.line}'
 		} else {
 			''
-		}}'
+		}
+		lines << '${if frame.id == snapshot.frame_id { '→' } else { ' ' }} ${frame.id}  ${frame.instruction_pointer}  ${frame.name}${location}'
 	}
-	if snapshot.truncated {
-		lines << ['', 'This snapshot reached a thread, stack, or variable display limit.']
+	for group in snapshot.groups {
+		lines << '\n${group.name} · reference ${group.reference}'
+		for variable in group.variables {
+			children := if variable.reference > 0 {
+				'  [children: ${variable.reference}]'
+			} else {
+				''
+			}
+			typ := if variable.typ != '' { ' (${variable.typ})' } else { '' }
+			lines << '  ${variable.name}${typ} = ${variable.value}${children}'
+		}
+		if group.note != '' { lines << group.note }
 	}
-	if view.history >= 0 {
-		lines << ['', 'Historical snapshot. DAP handles are shown only as captured metadata.']
+	if snapshot.note != '' { lines << '\n${snapshot.note}' }
+	lines << '\nInstruction breakpoints and watchpoints:'
+	if stops.len == 0 { lines << '  None' }
+	for stop in stops {
+		kind := if stop.watch { 'watch ${stop.access}, ${stop.count} bytes' } else { 'breakpoint' }
+		status := if stop.verified { 'verified' } else { 'unverified' }
+		lines << '  0x${stop.address:x} ${kind} · ${status} ${stop.message}'
 	}
+	lines << '\nAdapter capabilities:'
+	lines << '  Memory reads: ${caps.read_memory}; instruction stepping: ${caps.stepping_granularity}'
+	lines << '  Instruction breakpoints: ${caps.instruction_breakpoints}; address watchpoints: ${caps.data_breakpoints && caps.data_breakpoint_bytes}'
+	lines << 'Unavailable controls require support from the installed LLDB adapter.'
 	return lines.join('\n')
 }
 
-fn (app &Workbench) debug_memory_panel(frame ui2.Rect) ui2.Element {
-	minimum := if frame.width < 480 { 860.0 } else { 790.0 }
-	if frame.height < minimum {
-		return ui2.scroll_with_mode('debug-memory-scroll', frame, workspace_bg, .vertical_only, [
-			app.debug_memory_contents(ui2.rect(0, 0, frame.width, minimum)),
-		])
-	}
-	return app.debug_memory_contents(frame)
-}
-
-fn (app &Workbench) debug_memory_contents(frame ui2.Rect) ui2.Element {
+fn (app &Workbench) debug_memory_contents(frame ui.Rect) ui.Element {
 	view := &app.debug_memory
 	width := frame.width
-	stopped := view.live_stopped()
 	idle := view.phase == .idle
+	stopped := view.phase == .stopped && !view.reading
 	mut children := [
 		label('Debugger', 12, 7, width - 147, 28, 15, text_fg, true),
-		workspace_button('debug-memory-image', 'Image Memory', ui2.rect(width - 127, 7, 115, 28), false, true),
-		ui2.Element{ ...label(os.file_name(app.path), 12, 40, width - 24, 23, 13, text_fg, false), tooltip: app.path },
-		debug_memory_field('debug-memory-args', view.args, 'Program arguments (JSON array)', ui2.rect(12, 70, width - 110, 29), idle),
-		workspace_button('debug-memory-launch', 'Launch', ui2.rect(width - 91, 70, 79, 29), false, idle && app.format != '' && os.is_executable(app.path)),
-		debug_memory_field('debug-memory-pid', view.pid, 'Process ID', ui2.rect(12, 105, width - 110, 29), idle),
-		workspace_button('debug-memory-attach', 'Attach', ui2.rect(width - 91, 105, 79, 29), false, idle && app.format != ''),
-		debug_memory_field('debug-memory-host', view.host, 'Debug server host', ui2.rect(12, 140, width - 184, 29), idle),
-		debug_memory_field('debug-memory-port', view.port, 'Port', ui2.rect(width - 165, 140, 67, 29), idle),
-		workspace_button('debug-memory-remote', 'Remote', ui2.rect(width - 91, 140, 79, 29), false, idle && app.format != ''),
+		workspace_button('debug-memory-image', 'Image Memory', ui.rect(width - 127, 7, 115, 28), false, true),
+		ui.Element{ ...label(os.file_name(app.path), 12, 40, width - 24, 25, 13, text_fg, false), tooltip: app.path },
 	]
-	actions := [
-		InstructionAction{ id: 'continue', title: 'Continue', width: 82, enabled: stopped },
-		InstructionAction{ id: 'pause', title: 'Pause', width: 62, enabled: view.phase == .running && !view.reading && view.history < 0 },
-		InstructionAction{ id: 'step-into', title: 'Step In', width: 70, enabled: stopped && view.capabilities.stepping_granularity },
-		InstructionAction{ id: 'step-over', title: 'Step Over', width: 87, enabled: stopped && view.capabilities.stepping_granularity },
-		InstructionAction{ id: 'step-out', title: 'Step Out', width: 81, enabled: stopped },
-		InstructionAction{ id: 'refresh', title: 'Refresh', width: 75, enabled: stopped },
-		InstructionAction{
-			id:      'end'
-			title:   'End Session'
-			width:   104
+	mut y := debug_button_row([
+		DebugButton{ event: 'mode-launch', title: 'Launch', width: 75, enabled: idle, active: view.mode == .launch },
+		DebugButton{ event: 'mode-attach', title: 'Attach PID', width: 88, enabled: idle, active: view.mode == .attach },
+		DebugButton{ event: 'mode-remote', title: 'Remote', width: 78, enabled: idle, active: view.mode == .remote },
+		DebugButton{ event: 'launch', title: 'Start', width: 65, enabled: idle && app.path != '' },
+		DebugButton{
+			event:   'end'
+			title:   if view.mode == .launch { 'End' } else { 'Detach' }
+			width:   73
 			enabled: view.phase !in [
 				.idle,
 				.ending,
 			]
 		},
-	]
-	mut x := 12.0
-	mut y := 179.0
-	for action in actions {
-		if x + action.width > width - 12 {
-			x = 12
-			y += 34
-		}
-		children << workspace_button('debug-memory-${action.id}', action.title, ui2.rect(x, y, action.width, 28), false, action.enabled)
-		x += action.width + 6
+	], width, mut children, 73)
+	if view.mode == .attach {
+		children << debug_memory_field('debug-memory-pid', view.pid, 'Process ID', ui.rect(12, y, width - 24, 29), idle)
+		y += 36
+	} else if view.mode == .remote {
+		children << debug_memory_field('debug-memory-host', view.host, 'Remote host', ui.rect(12, y, width - 118, 29), idle)
+		children << debug_memory_field('debug-memory-port', view.port, 'TCP port', ui.rect(width - 100, y, 88, 29), idle)
+		y += 36
+		children << debug_memory_field('debug-memory-module-path', view.module_path, 'Exact remote module path (for static correlation)', ui.rect(12, y, width - 24, 29), idle)
+		y += 36
 	}
+	y = debug_button_row([
+		DebugButton{ event: 'continue', title: 'Continue', width: 80, enabled: stopped },
+		DebugButton{
+			event:   'pause'
+			title:   'Pause'
+			width:   65
+			enabled: view.phase in [
+				.running,
+				.unknown,
+			] && !view.reading
+		},
+		DebugButton{ event: 'step-in', title: 'Step instruction', width: 124, enabled: stopped && view.capabilities.stepping_granularity },
+		DebugButton{ event: 'step-over', title: 'Step over', width: 88, enabled: stopped && view.capabilities.stepping_granularity },
+		DebugButton{ event: 'step-out', title: 'Step out', width: 77, enabled: stopped },
+	], width, mut children, y)
+	base := if address := view.image_base {
+		'Loaded image 0x${address:x}; enter its preferred static base below.'
+	} else {
+		'Loaded image base is not yet available.'
+	}
+	children << label(base, 12, y, width - 24, 24, 12, muted, false)
+	y += 27
+	children << debug_memory_field('debug-memory-static-base', view.static_base, 'Preferred static image base (for @addresses)', ui.rect(12, y, width - 24, 29), view.phase != .ending)
+	y += 36
+	children << debug_memory_field('debug-memory-address', view.address, 'Runtime address, +offset, or @static address', ui.rect(12, y, width - 118, 29), view.phase != .ending)
+	children << debug_memory_field('debug-memory-length', view.length, 'Read bytes', ui.rect(width - 100, y, 88, 29), view.phase != .ending)
+	y += 36
+	y = debug_button_row([
+		DebugButton{ event: 'read', title: 'Read memory', width: 111, enabled: stopped && view.capabilities.read_memory },
+		DebugButton{ event: 'break', title: 'Toggle breakpoint', width: 141, enabled: stopped && view.capabilities.instruction_breakpoints },
+		DebugButton{ event: 'run-to', title: 'Run to address', width: 119, enabled: stopped && view.capabilities.instruction_breakpoints },
+		DebugButton{ event: 'clear-stops', title: 'Clear stops', width: 97, enabled: stopped },
+	], width, mut children, y)
+	children << debug_memory_field('debug-memory-watch-length', view.watch_length, 'Watch bytes', ui.rect(12, y, 80, 29), view.phase != .ending)
+	children << workspace_button('debug-memory-watch-access', view.watch_access, ui.rect(98, y, 88, 29), false, view.phase != .ending)
+	children << workspace_button('debug-memory-watch', 'Watch address', ui.rect(192, y, 119, 29), false, stopped && view.capabilities.data_breakpoints && view.capabilities.data_breakpoint_bytes)
 	y += 36
 	status := if view.note != '' {
 		view.note
 	} else {
-		'Launch, attach to a PID, or connect to an LLDB/GDB remote server.'
+		'Launch, attach to a PID, or connect to an LLDB/gdb-remote target.'
 	}
-	children << ui2.Element{ ...label(status, 12, y, width - 24, 24, 12, muted, false), tooltip: status }
-	y += 31
-	for index, tab in ['memory', 'state', 'breakpoints', 'trace'] {
-		title := match tab {
-			'state' { 'State' }
-			'breakpoints' { 'Breakpoints' }
-			'trace' { 'Trace / Map' }
-			else { 'Memory' }
+	children << code_panel_note('debug-status', status, ui.rect(12, y, width - 24, 42), 12)
+	y += 48
+	y = debug_button_row([
+		DebugButton{ event: 'tab-state', title: 'State', width: 70, enabled: true, active: view.tab == 'state' },
+		DebugButton{ event: 'tab-memory', title: 'Memory', width: 77, enabled: true, active: view.tab == 'memory' },
+		DebugButton{ event: 'tab-history', title: 'History (${view.trace.records.len})', width: 110, enabled: true, active: view.tab == 'history' },
+	], width, mut children, y)
+	if view.tab == 'state' {
+		children << debug_memory_field('debug-memory-thread', view.thread_id, 'Thread ID', ui.rect(12, y, 90, 29), stopped)
+		children << debug_memory_field('debug-memory-frame', view.frame_id, 'Frame ID', ui.rect(108, y, 90, 29), stopped)
+		children << workspace_button('debug-memory-inspect', 'Inspect', ui.rect(204, y, 82, 29), false, stopped)
+		y += 36
+		children << debug_memory_field('debug-memory-reference', view.reference, 'Child reference', ui.rect(12, y, 142, 29), stopped)
+		children << workspace_button('debug-memory-expand', 'Expand', ui.rect(160, y, 82, 29), false, stopped)
+		y += 36
+		children << workspace_button('debug-memory-static-pc', 'Open static PC', ui.rect(12, y, 121, 29), false, view.displayed_snapshot().frames.len > 0)
+		y += 36
+	}
+	if view.tab == 'history' {
+		children << label('Last ${debugger.trace_record_limit} captures / 64 MiB; stopped state and read memory.', 12, y, width - 24, 25, 12, muted, false)
+		y += 30
+		children << debug_memory_field('debug-memory-trace-path', view.trace_path, 'Trace JSON file', ui.rect(12, y, width - 24, 29), true)
+		y += 36
+		y = debug_button_row([
+			DebugButton{ event: 'trace-save', title: 'Save trace', width: 88, enabled: view.trace.records.len > 0 },
+			DebugButton{ event: 'trace-load', title: 'Load trace', width: 88, enabled: idle && app.path != '' },
+			DebugButton{ event: 'history-prev', title: 'Previous', width: 82, enabled: view.trace.records.len > 0 && view.history_index != 0 },
+			DebugButton{ event: 'history-next', title: 'Next', width: 60, enabled: view.history_index >= 0 && view.history_index + 1 < view.trace.records.len },
+			DebugButton{ event: 'history-live', title: 'Live', width: 60, enabled: true, active: view.history_index < 0 },
+		], width, mut children, y)
+		caption := if view.history_index >= 0 {
+			'Historical capture ${view.history_index + 1} / ${view.trace.records.len} · read only'
+		} else {
+			'Latest live state · no reverse execution'
 		}
-		w := (width - 42) / 4
-		children << workspace_button('debug-memory-tab-${tab}', title, ui2.rect(12 + f64(index) * (w + 6), y, w, 29), view.tab == tab, true)
+		children << label(caption, 12, y, width - 24, 25, 12, muted, false)
+		y += 30
 	}
-	y += 36
-	children << [
-		workspace_button('debug-memory-history-prev', 'Previous Stop', ui2.rect(12, y, 109, 28), false, view.trace.snapshots.len > 0),
-		workspace_button('debug-memory-history-next', 'Next Stop', ui2.rect(127, y, 87, 28), false, view.history >= 0 && view.history + 1 < view.trace.snapshots.len),
-		workspace_button('debug-memory-history-live', 'Live', ui2.rect(220, y, 59, 28), view.history < 0, true),
-	]
-	y += 32
-	snapshot := view.snapshot()
-	children << label(if view.history >= 0 {
-		'History · stop ${snapshot.stop_id} · captured state only'
-	} else {
-		'${view.phase} · latest stop ${view.live.stop_id}'
-	}, 12, y, width - 24, 23, 12, muted, false)
-	y += 28
-	match view.tab {
-		'memory' { children << view.memory_controls(ui2.rect(0, y, width, frame.height - y)) }
-		'state' { children << view.state_controls(ui2.rect(0, y, width, frame.height - y)) }
-		'breakpoints' {
-			children << view.breakpoint_controls(ui2.rect(0, y, width, frame.height - y))
+	if view.tab == 'memory' {
+		if view.bytes.len > 0 {
+			children << label('Last read · ${view.bytes.len} bytes at 0x${view.start:x}', 12, y, width - 24, 22, 12, muted, false)
+			y += 27
+			capture := MemoryView{ page: MemoryPage{ start: view.start, length: view.bytes.len }, bytes: view.bytes }
+			children << capture.memory_dump(ui.rect(11, y, width - 22, math.max(frame.height - y - 11, 220)), view.changes, true)
+		} else {
+			children << label('Read an address while stopped to capture memory.', 12, y, width - 24, 28, 13, muted, false)
 		}
-		else { children << view.trace_controls(ui2.rect(0, y, width, frame.height - y)) }
-	}
-	return panel(frame, children)
-}
-
-fn (view &DebugMemoryView) memory_controls(frame ui2.Rect) ui2.Element {
-	width := frame.width
-	stopped := view.live_stopped()
-	mut children := [
-		label('Runtime address, +image offset, or image:0xVA', 12, 0, width - 24, 22, 12, muted, false),
-		debug_memory_field('debug-memory-address', view.address, 'Address', ui2.rect(12, 27, width - 188, 29), view.history < 0),
-		debug_memory_field('debug-memory-length', view.length, 'Byte count', ui2.rect(width - 169, 27, 67, 29), view.history < 0),
-		workspace_button('debug-memory-read', 'Read', ui2.rect(width - 95, 27, 83, 29), false, stopped && view.capabilities.read_memory),
-		workspace_button('debug-memory-run-to', 'Run to Address', ui2.rect(12, 62, 127, 28), false, stopped && view.capabilities.instruction_breakpoints),
-		workspace_button('debug-memory-open-pc', 'Open Static PC', ui2.rect(145, 62, 127, 28), false, view.mapping != none && view.snapshot().frames.len > 0),
-		debug_memory_field('debug-memory-write-hex', view.write_hex, 'Hex bytes to write at Address', ui2.rect(12, 97, width - 118, 29), stopped && view.capabilities.write_memory),
-		workspace_button('debug-memory-write', 'Write Bytes', ui2.rect(width - 100, 97, 88, 29), false, stopped && view.capabilities.write_memory),
-	]
-	if view.history >= 0 {
-		children << code_panel('debug-history-memory', 'Captured State', ui2.rect(12, 137, width - 24, math.max(frame.height - 149, 80)), CodeDocument{ text: view.state_text() }, '', false)
-	} else if view.bytes.len > 0 {
-		children << label('Last read · ${view.bytes.len} bytes at 0x${view.start:x}', 12, 133, width - 24, 22, 12, muted, false)
-		capture := MemoryView{ page: MemoryPage{ start: view.start, length: view.bytes.len }, bytes: view.bytes }
-		children << capture.memory_dump(ui2.rect(11, 161, width - 22, math.max(frame.height - 172, 80)), view.changes, true)
-	}
-	return panel(frame, children)
-}
-
-fn (view &DebugMemoryView) state_controls(frame ui2.Rect) ui2.Element {
-	width := frame.width
-	stopped := view.live_stopped()
-	mut children := [
-		debug_memory_field('debug-memory-thread-id', view.thread_id, 'Thread ID', ui2.rect(12, 0, width - 118, 29), stopped),
-		workspace_button('debug-memory-select-thread', 'Thread', ui2.rect(width - 100, 0, 88, 29), false, stopped),
-		debug_memory_field('debug-memory-frame-id', view.frame_id, 'Frame ID', ui2.rect(12, 35, width - 118, 29), stopped),
-		workspace_button('debug-memory-select-frame', 'Frame', ui2.rect(width - 100, 35, 88, 29), false, stopped),
-		debug_memory_field('debug-memory-expression', view.expression, 'Expression / LLDB command (can modify target)', ui2.rect(12, 70, width - 118, 29), stopped),
-		workspace_button('debug-memory-evaluate', 'Evaluate', ui2.rect(width - 100, 70, 88, 29), false, stopped),
-		debug_memory_field('debug-memory-reference', view.reference, 'Container / children ID', ui2.rect(12, 105, width - 118, 29), stopped),
-		workspace_button('debug-memory-expand', 'Expand', ui2.rect(width - 100, 105, 88, 29), false, stopped),
-		debug_memory_field('debug-memory-variable-name', view.variable_name, 'Variable or register name', ui2.rect(12, 140, (width - 130) / 2, 29), stopped && view.capabilities.set_variable),
-		debug_memory_field('debug-memory-variable-value', view.variable_value, 'New value', ui2.rect(18 + (width - 130) / 2, 140, (width - 130) / 2, 29), stopped && view.capabilities.set_variable),
-		workspace_button('debug-memory-set-variable', 'Set Value', ui2.rect(width - 100, 140, 88, 29), false, stopped && view.capabilities.set_variable),
-	]
-	text := view.state_text() + if view.history < 0 && view.result != '' {
-		'\n\nEXPRESSION / EXPANSION\n' + view.result
 	} else {
-		''
+		snapshot := view.displayed_snapshot()
+		mut stops := view.stop_points.clone()
+		mut caps := view.capabilities
+		if view.history_index >= 0 && view.history_index < view.trace.records.len {
+			stops = view.trace.records[view.history_index].stop_points.clone()
+			caps = view.trace.records[view.history_index].capabilities
+		}
+		mut text := debug_snapshot_text(&snapshot, stops, &caps)
+		if view.tab == 'history' && view.history_index >= 0 && view.history_index < view.trace.records.len {
+			record := &view.trace.records[view.history_index]
+			if record.bytes.len > 0 {
+				text += '\n\nCaptured memory at 0x${record.address:x} (${record.bytes.len} bytes):\n'
+				for offset := 0; offset < record.bytes.len; offset += 16 {
+					end := math.min(offset + 16, record.bytes.len)
+					text += '0x${record.address + u64(offset):x}  ${record.bytes[offset..end].hex()}\n'
+				}
+			}
+		}
+		children << code_panel_note('debug-state', text, ui.rect(12, y, width - 24, math.max(frame.height - y - 12, 240)), 12)
 	}
-	children << code_panel('debug-state-${view.history}-${view.live.stop_id}', 'Threads, Stack, Registers and Variables', ui2.rect(12, 179, width - 24, math.max(frame.height - 191, 100)), CodeDocument{ text: text }, '', false)
 	return panel(frame, children)
 }
 
-fn (view &DebugMemoryView) breakpoint_controls(frame ui2.Rect) ui2.Element {
-	width := frame.width
-	stopped := view.live_stopped()
-	mut children := [
-		label('Instruction addresses (space/comma separated); empty clears all', 12, 0, width - 24, 23, 12, muted, false),
-		debug_memory_field('debug-memory-breakpoint-addresses', view.breakpoint_addresses, 'Runtime, +offset, or image:0xVA addresses', ui2.rect(12, 28, width - 118, 29), stopped),
-		workspace_button('debug-memory-breakpoints-set', 'Apply', ui2.rect(width - 100, 28, 88, 29), false, stopped && view.capabilities.instruction_breakpoints),
-		label('Watch a pointer expression, e.g. &counter or (int*)0x1234', 12, 68, width - 24, 23, 12, muted, false),
-		debug_memory_field('debug-memory-watch-expression', view.watch_expression, 'Pointer expression (empty clears watchpoints)', ui2.rect(12, 96, width - 24, 29), stopped),
-		debug_memory_field('debug-memory-watch-access', view.watch_access, 'read, write, or readWrite', ui2.rect(12, 131, width - 118, 29), stopped),
-		workspace_button('debug-memory-watch-set', 'Watch', ui2.rect(width - 100, 131, 88, 29), false, stopped && view.capabilities.data_breakpoints),
-	]
-	mut lines := []string{}
-	for point in view.breakpoints {
-		lines << '${if point.verified { 'Verified' } else { 'Unverified' }}  ${point.address}  ${point.message}'
+fn (app &Workbench) debug_memory_panel(frame ui.Rect) ui.Element {
+	width := math.max(frame.width, 340)
+	height := math.max(frame.height, if width < 570 { 980.0 } else { 850.0 })
+	content := app.debug_memory_contents(ui.rect(0, 0, width, height))
+	if frame.height < height || frame.width < width {
+		return ui.scroll('debugger-controls-scroll', frame, panel_bg, [content])
 	}
-	for point in view.watchpoints {
-		lines << 'Watchpoint ${point.id}: ${if point.verified { 'Verified' } else { 'Unverified' }}  ${point.message}'
-	}
-	children << code_panel('debug-breakpoints', 'Breakpoint Verification', ui2.rect(12, 173, width - 24, math.max(frame.height - 185, 100)), CodeDocument{ text: lines.join('\n') }, 'No instruction breakpoints installed.', false)
-	return panel(frame, children)
-}
-
-fn (view &DebugMemoryView) trace_controls(frame ui2.Rect) ui2.Element {
-	width := frame.width
-	mut children := [
-		debug_memory_field('debug-memory-trace-path', view.trace_path, 'Trace JSON path', ui2.rect(12, 0, width - 24, 29), true),
-		workspace_button('debug-memory-trace-save', 'Save Trace', ui2.rect(12, 35, 98, 28), false, view.trace.binary_sha256 != ''),
-		workspace_button('debug-memory-trace-load', 'Open Trace', ui2.rect(116, 35, 98, 28), false, view.phase == .idle),
-		label('${view.trace.snapshots.len}/${debugger.snapshot_limit} stops retained · ${view.trace.dropped} older stops evicted', 12, 69, width - 24, 23, 12, muted, false),
-		label('Explicit image mapping for ASLR correlation', 12, 101, width - 24, 23, 13, text_fg, true),
-		debug_memory_field('debug-memory-static-base', view.static_base, 'Static image base (virtual address)', ui2.rect(12, 131, width - 24, 29), view.history < 0),
-		debug_memory_field('debug-memory-runtime-base', view.runtime_base, 'Runtime image base', ui2.rect(12, 166, width - 24, 29), view.history < 0),
-		debug_memory_field('debug-memory-map-length', view.map_length, 'Image span in bytes (decimal or hexadecimal)', ui2.rect(12, 201, width - 118, 29), view.history < 0),
-		workspace_button('debug-memory-map', 'Map', ui2.rect(width - 100, 201, 88, 29), false, view.history < 0),
-	]
-	text := 'Trace files contain stopped threads, the selected stack and scope values, register banks, and memory explicitly read at each stop.\n\nHistorical inspection is read-only. This is a bounded stop history, not instruction recording or reverse execution.\n\nOpening a trace verifies the SHA-256 of the current executable.\n\nA mapping must refer to the same image base on both sides. For remote targets, set the runtime anchor explicitly when LLDB reports a different module path.'
-	children << code_panel('debug-trace-help', 'Trace and Mapping', ui2.rect(12, 243, width - 24, math.max(frame.height - 255, 80)), CodeDocument{ text: text }, '', false)
-	return panel(frame, children)
+	return app.debug_memory_contents(frame)
 }

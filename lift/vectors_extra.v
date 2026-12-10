@@ -54,7 +54,7 @@ fn extra_bits(ins &x86.Instruction) int {
 		return 0
 	}
 	bits := ins.operands[0].reg.width()
-	return if bits in [128, 256] { bits } else { 0 }
+	return if bits in [128, 256] || (bits == 512 && ins.encoding == .evex) { bits } else { 0 }
 }
 
 fn extra_binary_shape(ins &x86.Instruction, trailing int) bool {
@@ -69,7 +69,7 @@ fn extra_immediate(ins &x86.Instruction) bool {
 
 fn extra_write(mut f ir.Function, block int, ins &x86.Instruction, values &[]int, element_bits int) {
 	lanes := join_vector_elements(mut f, block, values, element_bits, ins.address)
-	write_vector(mut f, block, &ins.operands[0], &lanes, extra_bits(ins), ins.encoding == .vex, ins.address)
+	write_vector(mut f, block, &ins.operands[0], &lanes, extra_bits(ins), ins.encoding != .legacy, ins.address)
 }
 
 // Small memory operands must read exactly their encoded width: a PMOVSXBW m64

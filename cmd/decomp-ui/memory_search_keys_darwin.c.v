@@ -1,7 +1,7 @@
 module main
 
-$if !ui2_custom_rendering ? {
-	import ui2
+$if !ui_custom_rendering ? {
+	import ui
 
 	#include "@VMODROOT/cmd/decomp-ui/memory_search_keys_darwin.h"
 
@@ -13,19 +13,19 @@ $if !ui2_custom_rendering ? {
 
 	fn dispatch_appkit_memory_search_key(key int, repeating int) int {
 		code := match key {
-			1 { ui2.KeyCode.s }
-			36 { ui2.KeyCode.enter }
-			49 { ui2.KeyCode.space }
-			76 { ui2.KeyCode.kp_enter }
-			115 { ui2.KeyCode.home }
-			116 { ui2.KeyCode.page_up }
-			119 { ui2.KeyCode.end }
-			121 { ui2.KeyCode.page_down }
-			125 { ui2.KeyCode.down }
-			126 { ui2.KeyCode.up }
+			1 { ui.KeyCode.s }
+			36 { ui.KeyCode.enter }
+			49 { ui.KeyCode.space }
+			76 { ui.KeyCode.kp_enter }
+			115 { ui.KeyCode.home }
+			116 { ui.KeyCode.page_up }
+			119 { ui.KeyCode.end }
+			121 { ui.KeyCode.page_down }
+			125 { ui.KeyCode.down }
+			126 { ui.KeyCode.up }
 			else { return 0 }
 		}
 		mut app := unsafe { workbench }
-		return int(app.handle_memory_search_key(ui2.KeyEvent{ code: code, repeat: repeating != 0 }))
+		return int(app.handle_memory_search_key(ui.KeyEvent{ code: code, repeat: repeating != 0 }))
 	}
 }

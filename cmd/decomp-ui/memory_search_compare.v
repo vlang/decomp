@@ -3,7 +3,7 @@ module main
 import encoding.csv
 import os
 import strconv
-import ui2
+import ui
 
 const memory_compare_list_id = 'memory-search-comparison-rows'
 const memory_compare_select_prefix = 'memory-search-compare-row:'
@@ -18,10 +18,10 @@ mut:
 }
 
 fn (mut app Workbench) choose_memory_compare_target() {
-	if app.format == '' || !app.memory_search.has_selectable_matches() || !ui2.file_dialog_supported() {
+	if app.format == '' || !app.memory_search.has_selectable_matches() || !ui.file_dialog_supported() {
 		return
 	}
-	paths := ui2.open_file_dialog(title: 'Compare memory matches to an executable')
+	paths := ui.open_file_dialog(title: 'Compare memory matches to an executable')
 	if paths.len > 0 { app.compare_memory_to(paths[0]) }
 }
 
@@ -49,11 +49,11 @@ fn (mut app Workbench) handle_memory_comparison_event(event string) bool {
 			}
 		}
 		'memory-search-compare-export' {
-			if comparison.rows.len > 0 && ui2.file_dialog_supported() {
-				paths := ui2.save_file_dialog(
+			if comparison.rows.len > 0 && ui.file_dialog_supported() {
+				paths := ui.save_file_dialog(
 					title:    'Export Memory Comparison'
 					filename: os.file_name(comparison.target) + '-memory-comparison.csv'
-					filters:  [ui2.FileDialogFilter{ name: 'CSV', extensions: ['csv'] }]
+					filters:  [ui.FileDialogFilter{ name: 'CSV', extensions: ['csv'] }]
 				)
 				if paths.len > 0 {
 					app.export_memory_comparison(paths[0])

@@ -1,27 +1,27 @@
 module main
 
 import math
-import ui2
+import ui
 
-fn scalar_field(id string, title string, value string, frame ui2.Rect, ready bool) ui2.Element {
-	return ui2.Element{
-		...ui2.text_field_with_change_and_submit(id, 'scalar-search', '', value, frame,
-			ui2.BoxStyle{ bg: header_bg, radius: 5 }, ui2.TextStyle{ color: text_fg, size: 13 },
-			ui2.keyboard_default)
+fn scalar_field(id string, title string, value string, frame ui.Rect, ready bool) ui.Element {
+	return ui.Element{
+		...ui.text_field_with_change_and_submit(id, 'scalar-search', '', value, frame,
+			ui.BoxStyle{ bg: header_bg, radius: 5 }, ui.TextStyle{ color: text_fg, size: 13 },
+			ui.keyboard_default)
 		enabled:             ready
 		autocorrect:         false
 		accessibility_label: title
 	}
 }
 
-fn (view &ScalarSearchView) scalar_results(frame ui2.Rect) ui2.Element {
+fn (view &ScalarSearchView) scalar_results(frame ui.Rect) ui.Element {
 	item_height := 58.0
 	row_width := frame.width - if f64(view.result.matches.len) * item_height > frame.height {
 		18
 	} else {
 		0
 	}
-	mut rows := []ui2.Element{cap: view.result.matches.len}
+	mut rows := []ui.Element{cap: view.result.matches.len}
 	for index, hit in view.result.matches {
 		is_data := hit.data_address != ''
 		location := if is_data {
@@ -37,9 +37,9 @@ fn (view &ScalarSearchView) scalar_results(frame ui2.Rect) ui2.Element {
 		}
 		body_width := if is_data { row_width } else { row_width - 59 }
 		mut actions := [
-			ui2.Element{
-				...ui2.button_view('scalar-hit:${index}', ui2.rect(0, 0, body_width, item_height),
-					ui2.BoxStyle{ bg: if index % 2 == 0 { workspace_bg } else { panel_bg } }, [
+			ui.Element{
+				...ui.button_view('scalar-hit:${index}', ui.rect(0, 0, body_width, item_height),
+					ui.BoxStyle{ bg: if index % 2 == 0 { workspace_bg } else { panel_bg } }, [
 						label(location, 9, 0, body_width - 18, 18, 11, accent, true),
 						label(hit.text, 9, 17, body_width - 18, 21, 13, text_fg, false),
 						label(value, 9, 37, body_width - 18, 19, 11, muted, false),
@@ -51,25 +51,25 @@ fn (view &ScalarSearchView) scalar_results(frame ui2.Rect) ui2.Element {
 		]
 		if !is_data {
 			actions << workspace_button('scalar-info:${index}', 'Info',
-				ui2.rect(row_width - 53, 15, 46, 27), false, !view.busy)
+				ui.rect(row_width - 53, 15, 46, 27), false, !view.busy)
 		}
-		rows << panel(ui2.rect(0, f64(index) * item_height, row_width, item_height), actions)
+		rows << panel(ui.rect(0, f64(index) * item_height, row_width, item_height), actions)
 	}
-	return ui2.scroll_persistent(scalar_rows_id, frame, workspace_bg, rows)
+	return ui.scroll_persistent(scalar_rows_id, frame, workspace_bg, rows)
 }
 
-fn (app &Workbench) scalar_search_panel(frame ui2.Rect) ui2.Element {
+fn (app &Workbench) scalar_search_panel(frame ui.Rect) ui.Element {
 	narrow := frame.width < 480
 	minimum := if narrow { 390.0 } else { 316.0 }
 	if frame.height < minimum {
-		return ui2.scroll_with_mode('scalar-panel-scroll', frame, workspace_bg, .vertical_only, [
-			app.scalar_search_contents(ui2.rect(0, 0, frame.width, minimum), narrow),
+		return ui.scroll_with_mode('scalar-panel-scroll', frame, workspace_bg, .vertical_only, [
+			app.scalar_search_contents(ui.rect(0, 0, frame.width, minimum), narrow),
 		])
 	}
 	return app.scalar_search_contents(frame, narrow)
 }
 
-fn (app &Workbench) scalar_search_contents(frame ui2.Rect, narrow bool) ui2.Element {
+fn (app &Workbench) scalar_search_contents(frame ui.Rect, narrow bool) ui.Element {
 	view := &app.scalars
 	ready := app.format != '' && !view.busy
 	can_submit := ready && view.minimum.trim_space() != '' && (!view.function_only || app.selected >= 0)
@@ -95,40 +95,40 @@ fn (app &Workbench) scalar_search_contents(frame ui2.Rect, narrow bool) ui2.Elem
 	mut children := [
 		label('Scalar Search', 12, 6, frame.width - 24, 27, 15, text_fg, true),
 		label('Exact value or minimum', 12, 35, field_width, 19, 12, muted, false),
-		scalar_field(scalar_min_id, 'Exact value or minimum', view.minimum, ui2.rect(12, 55, field_width, 32), ready),
+		scalar_field(scalar_min_id, 'Exact value or minimum', view.minimum, ui.rect(12, 55, field_width, 32), ready),
 		label('Maximum (optional)', max_x, max_y - 20, field_width, 19, 12, muted, false),
-		scalar_field(scalar_max_id, 'Maximum (optional)', view.maximum, ui2.rect(max_x, max_y, field_width, 32), ready),
-		workspace_button('scalar-search', 'Search', ui2.rect(frame.width - 78, max_y, 66, 32), true,
+		scalar_field(scalar_max_id, 'Maximum (optional)', view.maximum, ui.rect(max_x, max_y, field_width, 32), ready),
+		workspace_button('scalar-search', 'Search', ui.rect(frame.width - 78, max_y, 66, 32), true,
 			can_submit),
-		workspace_button('scalar-unsigned', 'Unsigned', ui2.rect(12, option_y, 76, 26), !view.signed, ready),
-		workspace_button('scalar-signed', 'Signed', ui2.rect(93, option_y, 61, 26), view.signed, ready),
-		diff_option('scalar-function', 'Current function', view.function_only, ui2.rect(164, option_y, 134, 26),
+		workspace_button('scalar-unsigned', 'Unsigned', ui.rect(12, option_y, 76, 26), !view.signed, ready),
+		workspace_button('scalar-signed', 'Signed', ui.rect(93, option_y, 61, 26), view.signed, ready),
+		diff_option('scalar-function', 'Current function', view.function_only, ui.rect(164, option_y, 134, 26),
 			ready && view.category != 'data' && (app.selected >= 0 || view.function_only)),
-		workspace_button('scalar-category:', 'All', ui2.rect(12, category_y, 39, 26),
+		workspace_button('scalar-category:', 'All', ui.rect(12, category_y, 39, 26),
 			view.category == '', ready),
-		workspace_button('scalar-category:instructions', 'Instructions', ui2.rect(56, category_y, 88, 26),
+		workspace_button('scalar-category:instructions', 'Instructions', ui.rect(56, category_y, 88, 26),
 			view.category == 'instructions', ready),
-		workspace_button('scalar-category:data', 'Defined data', ui2.rect(149, category_y, 90, 26),
+		workspace_button('scalar-category:data', 'Defined data', ui.rect(149, category_y, 90, 26),
 			view.category == 'data', ready),
 	]
 	mut x := 12.0
 	for bits in [0, 8, 16, 32, 64] {
 		title := if bits == 0 { 'Any width' } else { '${bits}-bit' }
 		button_width := if bits == 0 { 72.0 } else { 50.0 }
-		children << workspace_button('scalar-width:${bits}', title, ui2.rect(x, width_y, button_width, 26),
+		children << workspace_button('scalar-width:${bits}', title, ui.rect(x, width_y, button_width, 26),
 			view.width == bits, ready)
 		x += button_width + 5
 	}
 	if paged {
-		children << workspace_button('scalar-previous', 'Previous', ui2.rect(frame.width - 132, status_y, 66, 26),
+		children << workspace_button('scalar-previous', 'Previous', ui.rect(frame.width - 132, status_y, 66, 26),
 			false, ready && view.cursor > 0)
-		children << workspace_button('scalar-next', 'Next', ui2.rect(frame.width - 60, status_y, 48, 26),
+		children << workspace_button('scalar-next', 'Next', ui.rect(frame.width - 60, status_y, 48, 26),
 			false, ready && view.cursor + count < view.result.total)
 	}
 	children << label(note, 12, status_y, frame.width - if paged { 152 } else { 24 }, 26, 12, muted, false)
 	if count > 0 {
 		list_y := status_y + 32
-		children << view.scalar_results(ui2.rect(12, list_y, frame.width - 24, math.max(frame.height - list_y - 12, 1)))
+		children << view.scalar_results(ui.rect(12, list_y, frame.width - 24, math.max(frame.height - list_y - 12, 1)))
 	}
 	return panel(frame, children)
 }

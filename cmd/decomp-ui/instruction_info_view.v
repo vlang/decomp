@@ -1,6 +1,6 @@
 module main
 
-import ui2
+import ui
 
 struct InstructionAction {
 	id      string
@@ -75,18 +75,18 @@ fn (details &InstructionDetails) effect_text() string {
 	return lines.join('\n')
 }
 
-fn (app &Workbench) instruction_info_panel(frame ui2.Rect) ui2.Element {
+fn (app &Workbench) instruction_info_panel(frame ui.Rect) ui.Element {
 	wide := frame.width >= 780
 	minimum := if wide { 350.0 } else { 590.0 }
 	if frame.height < minimum {
-		return ui2.scroll_with_mode('instruction-info-scroll', frame, workspace_bg, .vertical_only, [
-			app.instruction_info_contents(ui2.rect(0, 0, frame.width, minimum), wide),
+		return ui.scroll_with_mode('instruction-info-scroll', frame, workspace_bg, .vertical_only, [
+			app.instruction_info_contents(ui.rect(0, 0, frame.width, minimum), wide),
 		])
 	}
 	return app.instruction_info_contents(frame, wide)
 }
 
-fn (app &Workbench) instruction_info_contents(frame ui2.Rect, wide bool) ui2.Element {
+fn (app &Workbench) instruction_info_contents(frame ui.Rect, wide bool) ui.Element {
 	view := &app.instruction_info
 	data := &view.details
 	loaded := data.address != ''
@@ -98,17 +98,17 @@ fn (app &Workbench) instruction_info_contents(frame ui2.Rect, wide bool) ui2.Ele
 	if !loaded {
 		note := if view.note == '' { 'Reading instruction…' } else { view.note }
 		children << label(note, 12, 66, frame.width - 24, 27, 13, muted, false)
-		children << workspace_button('instruction-info-code', 'Open Code', ui2.rect(12, 100, 91, 28),
+		children << workspace_button('instruction-info-code', 'Open Code', ui.rect(12, 100, 91, 28),
 			false, view.address != '')
 		if view.note != '' {
-			children << workspace_button('instruction-info-retry', 'Retry', ui2.rect(109, 100, 64, 28), false, true)
+			children << workspace_button('instruction-info-retry', 'Retry', ui.rect(109, 100, 64, 28), false, true)
 		}
 		return panel(frame, children)
 	}
-	children << memory_mono(data.text, ui2.rect(12, 64, frame.width - 24, 24), text_fg, .left, true)
+	children << memory_mono(data.text, ui.rect(12, 64, frame.width - 24, 24), text_fg, .left, true)
 	unit := if data.length == 1 { 'byte' } else { 'bytes' }
 	children << memory_mono('${memory_search_preview(data.hex)}  ·  ${data.length} ${unit}',
-		ui2.rect(12, 91, frame.width - 24, 23), accent, .left, false)
+		ui.rect(12, 91, frame.width - 24, 23), accent, .left, false)
 	actions := [
 		InstructionAction{ id: 'previous', title: 'Previous', width: 77, enabled: data.previous != '' },
 		InstructionAction{ id: 'next', title: 'Next', width: 60, enabled: data.next != '' },
@@ -125,7 +125,7 @@ fn (app &Workbench) instruction_info_contents(frame ui2.Rect, wide bool) ui2.Ele
 			y += 33
 		}
 		children << workspace_button('instruction-info-${action.id}', action.title,
-			ui2.rect(x, y, action.width, 28), false, action.enabled)
+			ui.rect(x, y, action.width, 28), false, action.enabled)
 		x += action.width + 6
 	}
 	y += 37
@@ -138,12 +138,12 @@ fn (app &Workbench) instruction_info_contents(frame ui2.Rect, wide bool) ui2.Ele
 	height := frame.height - y - 12
 	operands_height := if wide { height } else { (height - 9) * 0.48 }
 	effects := if wide {
-		ui2.rect(width + 21, y, frame.width - width - 33, height)
+		ui.rect(width + 21, y, frame.width - width - 33, height)
 	} else {
-		ui2.rect(12, y + operands_height + 9, width, height - operands_height - 9)
+		ui.rect(12, y + operands_height + 9, width, height - operands_height - 9)
 	}
 	id := 'instruction-${app.generation}-${data.address}'
-	children << code_panel('${id}-operands', 'Operands', ui2.rect(12, y, width, operands_height),
+	children << code_panel('${id}-operands', 'Operands', ui.rect(12, y, width, operands_height),
 		CodeDocument{ text: data.operand_text() }, if data.operands.len == 0 {
 			'No decoded operands.'
 		} else {

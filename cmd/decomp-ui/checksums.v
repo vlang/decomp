@@ -1,6 +1,6 @@
 module main
 
-import ui2
+import ui
 
 const checksum_start_id = 'checksum-start'
 const checksum_end_id = 'checksum-end'
@@ -98,8 +98,8 @@ fn (mut app Workbench) handle_checksum_event(event string) bool {
 	view := &app.checksums
 	if view.busy { return true }
 	match event {
-		checksum_start_id { app.set_checksum_bounds(ui2.text(checksum_start_id), view.end) }
-		checksum_end_id { app.set_checksum_bounds(view.start, ui2.text(checksum_end_id)) }
+		checksum_start_id { app.set_checksum_bounds(ui.text(checksum_start_id), view.end) }
+		checksum_end_id { app.set_checksum_bounds(view.start, ui.text(checksum_end_id)) }
 		'checksum-use-range' { app.checksum_use_memory_range() }
 		'checksum-whole' { app.set_checksum_bounds('', '') }
 		'checksum-run' { app.request_checksums() }
@@ -107,7 +107,7 @@ fn (mut app Workbench) handle_checksum_event(event string) bool {
 			if view.report.start != '' { app.open_memory_at(view.report.start) }
 		}
 		'checksum-copy' {
-			if view.report.values.len > 0 && ui2.set_clipboard_text(view.checksum_text()) {
+			if view.report.values.len > 0 && ui.set_clipboard_text(view.checksum_text()) {
 				app.checksums.note = 'Copied checksums.'
 			}
 		}

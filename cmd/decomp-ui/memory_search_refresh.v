@@ -1,7 +1,7 @@
 module main
 
 import math
-import ui2
+import ui
 
 enum MemoryScanMode {
 	refresh
@@ -159,7 +159,7 @@ fn (mut app Workbench) receive_memory_refresh(update Update) {
 	}
 	if update.memory_comparison.target != '' {
 		view.comparison = update.memory_comparison
-		ui2.scroll_to_offset(memory_compare_list_id, 0)
+		ui.scroll_to_offset(memory_compare_list_id, 0)
 		return
 	}
 	rows := update.memory_search.matches
@@ -181,7 +181,7 @@ fn (mut app Workbench) receive_memory_refresh(update Update) {
 	view.show_all_memory_matches()
 	changed := rows.filter(it.changed).len
 	view.scan.note = '${rows.len} ${if rows.len == 1 { 'match' } else { 'matches' }} · ${changed} changed'
-	ui2.scroll_to_offset(memory_search_list_id, 0)
+	ui.scroll_to_offset(memory_search_list_id, 0)
 }
 
 fn (mut app Workbench) handle_memory_refresh(event string) bool {

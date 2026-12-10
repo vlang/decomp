@@ -1,273 +1,194 @@
+// vtest vflags: -ownership
 module ir
 
-fn emulation_arithmetic() Function {
+fn emulation_add_function() Function {
 	mut f := new_function('add', 0x1000, .sysv)
 	b := f.add_block(0x1000)
-	x := f.append(b, Inst{ op: .get_reg, reg: 7, address: 0x1000 })
-	c := f.append(b, Inst{ op: .constant, imm: 7, address: 0x1000 })
-	v := f.append(b, Inst{ op: .add, a: x, b: c, address: 0x1000 })
-	f.append(b, Inst{ op: .set_reg, reg: 0, a: v, address: 0x1000 })
-	f.set_term(b, Term{ kind: .ret, address: 0x1004 })
+	a := f.append(b, Inst{ op: .get_reg, reg: 7, address: 0x1000 })
+	x := f.append(b, Inst{ op: .constant, imm: 3, address: 0x1001 })
+	r := f.append(b, Inst{ op: .add, a: a, b: x, address: 0x1002 })
+	f.set_term(b, Term{ kind: .ret, value: r, address: 0x1003 })
 	return f
 }
 
-fn test_emulator_steps_edits_restores_and_matches_reference_evaluation() {
-	f := emulation_arithmetic()
-	for input in [u64(0), 1, 42, ~u64(0)] {
-		mut emu := new_emulator(&f, &{
-			7: input
-		}, &[]EmulationRegion{}) or { panic(err) }
-		emu.step_instruction() or { panic(err) }
-		assert emu.address() == 0x1004
-		assert emu.state.registers[0] == input + 7
-		assert !emu.state.finished
-		emu.step() or { panic(err) }
-		assert emu.state.finished
-		assert emu.state.result or { panic('missing return') } == input + 7
-		mut registers := []u64{len: register_count}
-		registers[7] = input
-		oracle := evaluate(&f, &registers, &map[u64]u8{}, 100) or { panic(err) }
-		assert emu.state.result or { panic('missing return') } == oracle.return_value
-		emu.restore(1) or { panic(err) }
-		emu.set_register(7, 100) or { panic(err) }
-		emu.run(100) or { panic(err) }
-		assert emu.state.result or { panic('missing return') } == 107
+fn test_emulation_matches_strict_interpreter_and_rewinds_return() {
+	f := emulation_add_function()
+	regions := []EmulationRegion{}
+	mut e := new_emulator(&f, &regions)!
+	e.set_register(7, 39)!
+	e.set_register(4, 0x7000)!
+	e.breakpoint(0x1002, true)
+	e.run(100)!
+	assert e.status().reason == 'breakpoint'
+	assert e.address() == 0x1002
+	e.run(100)!
+	assert e.status().halted
+	assert e.status().return_value == '0x2a'
+	mut registers := []u64{len: register_count}
+	registers[7] = 39
+	memory := map[u64]u8{}
+	result := evaluate(&f, &registers, &memory, 100)!
+	assert e.result == result.return_value
+	e.rewind()!
+	assert !e.status().halted
+	assert e.address() == 0x1003
+	e.step()!
+	assert e.result == 42
+}
+
+fn test_emulation_unknown_inputs_and_calls_are_never_guessed() {
+	f := emulation_add_function()
+	regions := []EmulationRegion{}
+	mut e := new_emulator(&f, &regions)!
+	if _ := e.run(100) {
+		assert false
 	}
+	assert e.status().reason.contains('undefined')
+	assert !e.status().halted
+	mut called := new_function('caller', 0x2000, .sysv)
+	b := called.add_block(0x2000)
+	called.calls << CallSite{ target: 0x3000, writes: [0], effects_known: true }
+	r := called.append(b, Inst{ op: .call, imm: 0, address: 0x2000 })
+	called.set_term(b, Term{ kind: .ret, value: r, address: 0x2005 })
+	mut c := new_emulator(&called, &regions)!
+	if _ := c.step() {
+		assert false
+	}
+	assert c.status().reason.contains('explicit model')
+	assert c.status().steps == 0
+	c.model(EmulationModel{ target: 0x3000, value: 97 })!
+	c.run(10)!
+	assert c.result == 97
+	assert c.status().modeled_calls == 1
+	c.rewind()!
+	c.rewind()!
+	assert c.status().modeled_calls == 0
+	assert !c.known[0]
 }
 
-fn test_emulator_never_invents_missing_inputs_and_breakpoints_do_not_execute() {
-	f := emulation_arithmetic()
-	mut emu := new_emulator(&f, &map[int]u64{}, &[]EmulationRegion{}) or { panic(err) }
-	emu.breakpoints[0x1000] = true
-	emu.run(100) or { panic(err) }
-	assert emu.state.steps == 0
-	assert emu.state.reason == 'breakpoint'
-	emu.breakpoints.clear()
-	mut rejected := false
-	emu.run(100) or { rejected = true }
-	assert rejected
-	assert !emu.state.finished
-	assert emu.state.reason.contains('unspecified')
-	emu.restore(1) or { panic(err) }
-	emu.set_register(7, 5) or { panic(err) }
-	emu.run(100) or { panic(err) }
-	assert emu.state.result or { panic('missing return') } == 12
-}
-
-fn test_emulator_memory_store_is_atomic_and_analyst_edits_are_reversible() {
-	f := emulation_arithmetic()
+fn test_emulation_permissions_atomic_edits_and_bounded_history() {
+	f := emulation_add_function()
 	regions := [
-		EmulationRegion{ address: 0x2000, size: 4, data: [u8(1), 2], writable: true },
-		EmulationRegion{ address: 0x2004, size: 4, data: [u8(9)], writable: false },
+		EmulationRegion{ name: 'ram', address: 0x4000, size: 4, writable: true, zero_fill: true },
+		EmulationRegion{ name: 'rom', address: 0x4004, size: 4, data: [u8(1), 2, 3, 4] },
 	]
-	mut emu := new_emulator(&f, &{
-		7: u64(0)
-	}, &regions) or { panic(err) }
-	assert emu.read_memory(0x2000, 8) or { panic(err) } == [u8(1), 2, 0, 0, 9, 0, 0, 0]
-	mut rejected := false
-	emu.write_bytes(0x2002, &[u8(8), 8, 8], false) or { rejected = true }
-	assert rejected
-	assert emu.state.memory.len == 0
-	emu.write_memory(0x2004, &[u8(5)]) or { panic(err) }
-	assert emu.read_memory(0x2004, 1) or { panic(err) } == [u8(5)]
-	emu.restore(1) or { panic(err) }
-	assert emu.read_memory(0x2004, 1) or { panic(err) } == [u8(9)]
-	rejected = false
-	emu.write_memory(0x2007, &[u8(7), 8]) or { rejected = true }
-	assert rejected
-	assert emu.state.memory.len == 0
-	if _ := emu.read_memory(~u64(0), 2) {
+	mut e := new_emulator(&f, &regions)!
+	bytes := [u8(0xaa), 0xbb]
+	if _ := e.write_memory(0x4003, &bytes) {
+		assert false
+	}
+	assert e.read_memory(0x4003, 2)! == [u8(0), 1]
+	assert e.status().history == 0
+	e.write_memory(0x4001, &bytes)!
+	assert e.read_memory(0x4000, 4)! == [u8(0), 0xaa, 0xbb, 0]
+	e.rewind()!
+	assert e.read_memory(0x4000, 4)! == [u8(0), 0, 0, 0]
+	if _ := e.read_memory(~u64(0), 2) {
+		assert false
+	}
+	if _ := e.read_memory(0x5000, 1) {
+		assert false
+	}
+	if _ := e.set_register(58, 1) {
+		assert false, '80-bit x87 state cannot be initialized from a scalar'
+	}
+	if _ := e.set_register(69, 1) {
+		assert false, 'opaque AVX-512 state cannot be initialized from a scalar'
+	}
+	for i in 0 .. 300 { e.set_register(7, u64(i))! }
+	assert e.status().history == 256
+	assert e.status().history_bytes <= 8 * 1024 * 1024
+}
+
+fn test_emulation_memcpy_model_checks_permissions_before_effects() {
+	mut f := new_function('copy', 0x1000, .sysv)
+	b := f.add_block(0x1000)
+	f.calls << CallSite{ target: 0x9000 }
+	r := f.append(b, Inst{ op: .call, imm: 0 })
+	f.set_term(b, Term{ kind: .ret, value: r })
+	regions := [
+		EmulationRegion{ address: 0x4000, size: 8, data: [u8(1), 2, 3, 4, 5, 6, 7, 8] },
+		EmulationRegion{ address: 0x5000, size: 4, writable: true, zero_fill: true },
+	]
+	mut e := new_emulator(&f, &regions)!
+	e.set_register(7, 0x5000)!
+	e.set_register(6, 0x4000)!
+	e.set_register(2, 8)!
+	e.model(EmulationModel{ target: 0x9000, kind: .memcpy })!
+	if _ := e.step() {
+		assert false
+	}
+	assert e.read_memory(0x5000, 4)! == [u8(0), 0, 0, 0]
+	assert e.known[7]
+	assert e.modeled_calls == 0
+	e.set_register(2, 4)!
+	e.step()!
+	assert e.read_memory(0x5000, 4)! == [u8(1), 2, 3, 4]
+	assert !e.known[7]
+	e.rewind()!
+	assert e.read_memory(0x5000, 4)! == [u8(0), 0, 0, 0]
+	assert e.known[7]
+}
+
+fn test_emulation_loader_unknown_bytes_require_explicit_initialization() {
+	f := emulation_add_function()
+	regions := [EmulationRegion{ address: 0x4000, size: 8, data: [u8(9), 0, 0, 0, 0, 0, 0, 0], undefined: [EmulationRange{ address: 0x4000, size: 8 }] }]
+	mut e := new_emulator(&f, &regions)!
+	if _ := e.read_memory(0x4000, 1) {
+		assert false
+	}
+	bytes := [u8(1), 2, 3, 4, 5, 6, 7, 8]
+	e.initialize_memory(0x4000, &bytes)!
+	assert e.read_memory(0x4000, 8)! == bytes
+	if _ := e.write_memory(0x4000, &bytes) {
+		assert false
+	}
+	e.rewind()!
+	if _ := e.read_memory(0x4000, 1) {
 		assert false
 	}
 }
 
-fn test_emulator_models_only_explicit_calls_and_invalidates_volatile_registers() {
-	mut f := new_function('caller', 0x3000, .sysv)
-	b := f.add_block(0x3000)
-	arg := f.append(b, Inst{ op: .get_reg, reg: 7, address: 0x3000 })
-	site := f.add_call(CallSite{ target: 0x9000, name: 'external', args: [arg], arg_regs: [7] })
-	call := f.append(b, Inst{ op: .call, imm: u64(site), address: 0x3000 })
-	f.set_term(b, Term{ kind: .ret, value: call, address: 0x3005 })
-	mut emu := new_emulator(&f, &{
-		7: u64(123)
-		1: u64(12)
-	}, &[]EmulationRegion{}) or { panic(err) }
-	mut rejected := false
-	emu.run(100) or { rejected = true }
-	assert rejected
-	assert emu.state.position == 1
-	assert emu.state.register_known[1]
-	emu.add_model(EmulationCallModel{ target: 0x9000, kind: .identity }) or { panic(err) }
-	emu.run(100) or { panic(err) }
-	assert emu.state.result or { panic('missing result') } == 123
-	assert !emu.state.register_known[1]
-}
-
-fn test_emulator_unknown_effect_is_a_recoverable_stop() {
-	mut f := new_function('opaque', 0x1000, .sysv)
+fn test_emulation_import_models_use_distinct_slots_and_abi_argument_roots() {
+	mut f := new_function('imports', 0x1000, .sysv)
 	b := f.add_block(0x1000)
-	site := f.add_effect(EffectSite{ name: 'unimplemented', writes_memory: true })
-	f.append(b, Inst{ op: .unknown, imm: u64(site), bits: 0, address: 0x1000 })
-	f.set_term(b, Term{ kind: .ret, address: 0x1001 })
-	mut emu := new_emulator(&f, &{
-		0: u64(42)
-	}, &[]EmulationRegion{}) or { panic(err) }
-	mut rejected := false
-	emu.run(100) or { rejected = true }
-	assert rejected
-	assert emu.state.steps == 0
-	assert emu.state.position == 0
-	assert emu.state.reason.contains('unsupported instruction effect')
-	assert emu.state.registers[0] == 42
-}
-
-fn test_emulator_return_at_budget_boundary_is_not_a_limit_and_models_resolve_storage() {
-	mut f := new_function('call', 0x1000, .sysv)
-	b := f.add_block(0x1000)
-	first := f.append(b, Inst{ op: .constant, imm: 99 })
-	second := f.append(b, Inst{ op: .constant, imm: 42 })
-	// A target/flow assertion does not imply an asserted parameter signature.
-	site := f.add_call(CallSite{ target: 0x2000, args: [first, second], arg_regs: [6, 7], asserted: true })
-	value := f.append(b, Inst{ op: .call, imm: u64(site) })
-	f.set_term(b, Term{ kind: .ret, value: value })
-	mut emu := new_emulator(&f, &map[int]u64{}, &[]EmulationRegion{}) or { panic(err) }
-	emu.add_model(EmulationCallModel{ target: 0x2000, kind: .identity }) or { panic(err) }
-	emu.run(4) or { panic(err) }
-	assert emu.state.finished
-	assert emu.state.reason == 'returned'
-	assert emu.state.result or { panic('missing return') } == 42
-}
-
-fn test_emulator_asserted_parameter_order_preserves_stack_positions() {
-	mut f := new_function('custom_parameters', 0x1000, .sysv)
-	b := f.add_block(0x1000)
-	low := f.append(b, Inst{ op: .constant, imm: 30 })
-	high := f.append(b, Inst{ op: .constant, imm: 100 })
-	site := f.add_call(CallSite{
-		target:             0x2000
-		args:               [low, high]
-		arg_regs:           [3, 10]
-		parameter_regs:     [10, -1, 3]
-		signature_asserted: true
-		stack_params:       [StackParameter{ offset: 8, bits: 64 }]
-		asserted:           true
-		effects_known:      true
-		writes:             [11]
-		result_reg:         11
-	})
-	value := f.append(b, Inst{ op: .call, imm: u64(site) })
-	f.set_term(b, Term{ kind: .ret, value: value })
-	for argument, expected in [u64(100), 0, 30] {
-		mut emu := new_emulator(&f, &map[int]u64{}, &[]EmulationRegion{}) or { panic(err) }
-		emu.add_model(EmulationCallModel{ target: 0x2000, kind: .identity, argument: argument }) or { panic(err) }
-		if argument == 1 {
-			mut rejected := false
-			emu.run(100) or {
-				assert err.msg().contains('stack argument')
-				rejected = true
-			}
-			assert rejected && emu.state.position == 2
-			assert !emu.state.register_known[11]
-		} else {
-			emu.run(100) or { panic(err) }
-			assert emu.state.result or { panic('missing return') } == expected
-		}
+	count := f.append(b, Inst{ op: .constant, imm: 4 })
+	source := f.append(b, Inst{ op: .constant, imm: 0x4000 })
+	destination := f.append(b, Inst{ op: .constant, imm: 0x5000 })
+	f.calls << CallSite{
+		slot:     0x9000
+		args:     [count, source, destination]
+		arg_regs: [
+			2,
+			6,
+			7,
+		]
 	}
-	mut malformed := f.clone()
-	malformed.calls[site].parameter_regs = [9, -1, 3]
-	mut rejected := false
-	new_emulator(&malformed, &map[int]u64{}, &[]EmulationRegion{}) or { rejected = true }
-	assert rejected
-}
-
-fn test_emulator_call_projection_preserves_known_and_unknown_unchanged_registers() {
-	mut f := new_function('preserve_all', 0x1000, .sysv)
-	b := f.add_block(0x1000)
-	site := f.add_call(CallSite{ target: 0x2000, effects_known: true })
-	value := f.append(b, Inst{ op: .call, imm: u64(site) })
-	// An inferred preserve-all contract retains the lifter's ordinary projection.
-	f.append(b, Inst{ op: .set_reg, reg: 0, a: value })
-	f.set_term(b, Term{ kind: .ret })
-	mut emu := new_emulator(&f, &{
-		0: u64(7)
-	}, &[]EmulationRegion{}) or { panic(err) }
-	emu.add_model(EmulationCallModel{ target: 0x2000, kind: .constant, value: 42 }) or { panic(err) }
-	emu.run(100) or { panic(err) }
-	assert emu.state.result or { panic('missing return') } == 7
-	assert emu.state.registers[0] == 7
-	mut unknown := new_emulator(&f, &map[int]u64{}, &[]EmulationRegion{}) or { panic(err) }
-	unknown.add_model(EmulationCallModel{ target: 0x2000, kind: .constant, value: 42 }) or { panic(err) }
-	mut rejected := false
-	unknown.run(100) or { rejected = true }
-	assert rejected && unknown.state.poison[value]
-	assert !unknown.state.register_known[0] && !unknown.state.finished
-}
-
-fn test_emulator_void_calls_preserve_or_clobber_without_inventing_results() {
-	for clobber in [false, true] {
-		mut f := new_function('void_call', 0x1000, .sysv)
-		b := f.add_block(0x1000)
-		site := f.add_call(CallSite{
-			target:             0x2000
-			asserted:           true
-			signature_asserted: true
-			effects_known:      true
-			clobbers:           if clobber { [0] } else { []int{} }
-		})
-		f.set_term(b, Term{ kind: .tail_call, site: site, target_address: 0x2000 })
-		mut emu := new_emulator(&f, &{
-			0: u64(7)
-		}, &[]EmulationRegion{}) or { panic(err) }
-		emu.add_model(EmulationCallModel{ target: 0x2000, kind: .constant, value: 42 }) or { panic(err) }
-		emu.run(1) or { panic(err) }
-		assert emu.state.finished
-		assert emu.state.result == none
-		assert emu.state.registers[0] == 7
-		assert emu.state.register_known[0] == !clobber
+	r := f.append(b, Inst{ op: .call, imm: 0 })
+	f.set_term(b, Term{ kind: .ret, value: r })
+	regions := [EmulationRegion{ address: 0x4000, size: 4, data: [u8(1), 2, 3, 4] },
+		EmulationRegion{ address: 0x5000, size: 4, writable: true, zero_fill: true }]
+	mut e := new_emulator(&f, &regions)!
+	e.model(EmulationModel{ target: 0x9001, kind: .memset })!
+	if _ := e.run(100) {
+		assert false
 	}
+	assert e.modeled_calls == 0
+	assert e.read_memory(0x5000, 4)! == [u8(0), 0, 0, 0]
+	e.model(EmulationModel{ target: 0x9000, kind: .memcpy })!
+	e.run(100)!
+	assert e.result == 0x5000
+	assert e.read_memory(0x5000, 4)! == [u8(1), 2, 3, 4]
 }
 
-fn test_emulator_unknown_preserved_tail_result_stops_before_model_memory_effects() {
-	mut f := new_function('tail_fill', 0x1000, .sysv)
-	b := f.add_block(0x1000)
-	destination := f.append(b, Inst{ op: .constant, imm: 0x3000 })
-	value := f.append(b, Inst{ op: .constant, imm: 42 })
-	length := f.append(b, Inst{ op: .constant, imm: 1 })
-	site := f.add_call(CallSite{
-		target:        0x2000
-		args:          [destination, value, length]
-		arg_regs:      [7, 6, 2]
-		effects_known: true
-		clobbers:      [1]
-	})
-	f.set_term(b, Term{ kind: .tail_call, site: site, target_address: 0x2000 })
-	regions := [EmulationRegion{ address: 0x3000, size: 1, data: [u8(9)], writable: true }]
-	mut emu := new_emulator(&f, &{
-		1: u64(7)
-	}, &regions) or { panic(err) }
-	emu.add_model(EmulationCallModel{ target: 0x2000, kind: .memset }) or { panic(err) }
-	mut rejected := false
-	emu.run(100) or {
-		assert err.msg().contains('return register is unspecified')
-		rejected = true
-	}
-	assert rejected && !emu.state.finished
-	assert emu.state.memory.len == 0
-	assert emu.state.register_known[1] && emu.state.registers[1] == 7
-	assert emu.read_memory(0x3000, 1) or { panic(err) } == [u8(9)]
-}
-
-fn test_emulator_loops_obey_budget_and_retained_history_is_bounded() {
-	mut f := new_function('loop', 0x1000, .sysv)
-	b := f.add_block(0x1000)
-	f.set_term(b, Term{ kind: .jump, target: b, address: 0x1000 })
-	mut emu := new_emulator(&f, &map[int]u64{}, &[]EmulationRegion{}) or { panic(err) }
-	emu.run(10) or { panic(err) }
-	assert emu.state.steps == 10
-	assert emu.state.reason == 'step limit'
-	for _ in 0 .. 150 { emu.step_instruction() or { panic(err) } }
-	assert emu.history.len <= 128
-	mut rejected := false
-	emu.restore(1) or { rejected = true }
-	assert rejected
+fn test_emulation_breakpoint_continues_past_all_micro_ops_at_one_address() {
+	mut f := emulation_add_function()
+	f.insts[1].address = 0x1000
+	f.insts[2].address = 0x1000
+	regions := []EmulationRegion{}
+	mut e := new_emulator(&f, &regions)!
+	e.set_register(7, 9)!
+	e.breakpoint(0x1000, true)
+	e.run(100)!
+	assert e.halted && e.result == 12
 }

@@ -214,6 +214,9 @@ fn sound_relevance(f &ir.Function, cfg &ir.Cfg, ctx &InterfaceContext, frame &Fr
 			for reg in exits.writes.registers() {
 				marks.returned(f, cfg, snapshot_value(state, reg), reg)
 			}
+			for reg in f.observed_returns {
+				marks.push(snapshot_value(state, reg), relevant_sound, 64)
+			}
 			// Hand-built IR may return a value without an architectural write.
 			if snapshot_value(state, ir.result_register(f.abi)) < 0 {
 				marks.push(t.value, relevant_sound, 64)

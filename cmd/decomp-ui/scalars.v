@@ -1,6 +1,6 @@
 module main
 
-import ui2
+import ui
 
 const scalar_min_id = 'scalar-minimum'
 const scalar_max_id = 'scalar-maximum'
@@ -72,15 +72,15 @@ fn (mut app Workbench) receive_scalars(update Update) {
 	app.scalars.result = update.scalars
 	app.scalars.cursor = update.cursor
 	if update.scalars.total == 0 { app.scalars.note = 'No matching scalars.' }
-	ui2.scroll_to_offset(scalar_rows_id, 0)
+	ui.scroll_to_offset(scalar_rows_id, 0)
 }
 
 fn (mut app Workbench) handle_scalar_event(event string) bool {
 	if event == 'workspace-scalars' {
 		app.page = .scalars
-		ui2.after(0.015, fn () {
+		ui.after(0.015, fn () {
 			if workbench.page == .scalars && !workbench.scalars.busy && !workbench.go_to.open {
-				ui2.focus(scalar_min_id)
+				ui.focus(scalar_min_id)
 			}
 		})
 		return true
@@ -89,8 +89,8 @@ fn (mut app Workbench) handle_scalar_event(event string) bool {
 	if app.scalars.busy { return true }
 	match event {
 		scalar_min_id, scalar_max_id {
-			minimum := ui2.text(scalar_min_id)
-			maximum := ui2.text(scalar_max_id)
+			minimum := ui.text(scalar_min_id)
+			maximum := ui.text(scalar_max_id)
 			if minimum != app.scalars.minimum || maximum != app.scalars.maximum {
 				app.scalars.minimum = minimum
 				app.scalars.maximum = maximum

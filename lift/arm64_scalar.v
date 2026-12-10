@@ -32,7 +32,9 @@ fn lift_arm64_instruction(mut f ir.Function, block int, ins &x86.Instruction) bo
 		emit_intrinsic(mut f, block, 'arm64_${*name}', args, [], false, address)
 		return true
 	}
+	if lift_arm64_pointer_authentication(mut f, block, ins) { return true }
 	if arm64_system_register(mut f, block, ins) { return true }
+	if lift_arm64_atomic(mut f, block, ins) { return true }
 	if lift_arm64_memory(mut f, block, ins) { return true }
 	if lift_arm64_float(mut f, block, ins) { return true }
 	if lift_arm64_vector(mut f, block, ins) { return true }

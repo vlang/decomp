@@ -3,7 +3,7 @@ module main
 import json2
 import os
 import os.filelock
-import ui2
+import ui
 
 const memory_column_preset_file = 'memory-search-column-presets.json'
 const memory_column_preset_name_id = 'memory-search-rule-preset-name'
@@ -112,11 +112,11 @@ fn (mut app Workbench) handle_memory_column_presets(event string) bool {
 	if !editor.presets.open { return false }
 	match event {
 		memory_column_preset_name_id {
-			editor.presets.name = ui2.text(event)
+			editor.presets.name = ui.text(event)
 			editor.presets.note = ''
 		}
 		memory_column_preset_picker_id {
-			editor.presets.selected = ui2.text(event)
+			editor.presets.selected = ui.text(event)
 			editor.presets.note = ''
 		}
 		'memory-search-rule-preset-load' {

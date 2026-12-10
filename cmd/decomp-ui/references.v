@@ -1,6 +1,6 @@
 module main
 
-import ui2
+import ui
 
 const reference_page_size = 200
 const reference_address_id = 'reference-address'
@@ -44,7 +44,7 @@ mut:
 	note              string
 	scroll            f64
 	viewport          f64
-	visible           ui2.VirtualListRange
+	visible           ui.VirtualListRange
 }
 
 fn (mut app Workbench) show_references() {
@@ -86,7 +86,7 @@ fn (mut app Workbench) clear_reference_page() {
 	app.references.selected = -1
 	app.references.scroll = 0
 	app.references.note = ''
-	ui2.scroll_to_offset(reference_list_id, 0)
+	ui.scroll_to_offset(reference_list_id, 0)
 }
 
 fn (mut app Workbench) request_reference_sites(cursor int) {
@@ -180,7 +180,7 @@ fn (mut app Workbench) handle_reference_event(event string) bool {
 		'references-selection' { app.references_for_selection() }
 		reference_address_id {
 			if !app.references.busy {
-				app.references.address = ui2.text(reference_address_id)
+				app.references.address = ui.text(reference_address_id)
 				app.clear_reference_page()
 			}
 		}
@@ -253,12 +253,12 @@ fn (mut app Workbench) handle_reference_event(event string) bool {
 
 // The listing includes block headers and CFG arrows as well as instructions.
 // Match an instruction's complete address column before selecting its line.
-fn listing_reference_range(text string, address string) ?(int, ui2.TextSelection) {
+fn listing_reference_range(text string, address string) ?(int, ui.TextSelection) {
 	mut offset := 0
 	for number, line in text.split('\n') {
 		count := line.runes().len
 		if line.starts_with('  ${address}  ') {
-			return number, ui2.TextSelection{ anchor: offset + 2, caret: offset + count }
+			return number, ui.TextSelection{ anchor: offset + 2, caret: offset + count }
 		}
 		offset += count + 1
 	}
@@ -271,11 +271,11 @@ fn (mut app Workbench) schedule_listing_reveal(id string) {
 	}
 	app.reveal_listing_site = false
 	line, selection := listing_reference_range(app.listing.text, app.listing_site) or { return }
-	location, length := ui2.code_editor_selection_to_native(app.listing.text, selection)
-	metrics := ui2.code_editor_metrics(ui2.CodeEditorConfig{ font_size: code_font_size })
+	location, length := ui.code_editor_selection_to_native(app.listing.text, selection)
+	metrics := ui.code_editor_metrics(ui.CodeEditorConfig{ font_size: code_font_size })
 	offset := if line > 2 { f64(line - 2) * metrics.line_height } else { 0.0 }
-	ui2.after(0.015, fn [id, offset, location, length] () {
-		ui2.scroll_to_offset(ui2.code_editor_scroll_id(id), offset)
-		ui2.text_area_set_selection(ui2.code_editor_text_id(id), location, length)
+	ui.after(0.015, fn [id, offset, location, length] () {
+		ui.scroll_to_offset(ui.code_editor_scroll_id(id), offset)
+		ui.text_area_set_selection(ui.code_editor_text_id(id), location, length)
 	})
 }

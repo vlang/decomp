@@ -7,18 +7,9 @@ import discover
 import ir
 import x86
 
-fn vector_number(reg x86.Register) int {
-	r := int(reg)
-	if r >= int(x86.Register.xmm0) && r <= int(x86.Register.xmm15) {
-		return r - int(x86.Register.xmm0)
-	}
-	if r >= int(x86.Register.ymm0) && r <= int(x86.Register.ymm15) {
-		return r - int(x86.Register.ymm0)
-	}
-	return -1
-}
+fn vector_number(reg x86.Register) int { return reg.vector_number() }
 
-fn lane_root(number int, lane int) int { return 70 + number * 4 + lane }
+fn lane_root(number int, lane int) int { return x86.vector_lane(number, lane) }
 
 // Unknown effects must invalidate the same lanes that known vector operations use.
 fn expand_vector_roots(roots []int) []int {
@@ -85,16 +76,17 @@ fn read_vector_scalar(mut f ir.Function, block int, op &x86.Operand, bits int, a
 	return read_operand(mut f, block, op, bits, address)
 }
 
-fn write_vector(mut f ir.Function, block int, op &x86.Operand, lanes &[]int, bits int, vex bool, address u64) {
+fn write_vector(mut f ir.Function, block int, op &x86.Operand, lanes &[]int, bits int, clear_upper bool, address u64) {
 	if op.kind == .reg {
 		number := vector_number(op.reg)
 		for lane, value in *lanes {
 			set_root(mut f, block, lane_root(number, lane), value, 64, address)
 		}
-		if vex && bits == 128 {
+		if clear_upper && bits < 512 {
 			zero := constant(mut f, block, 0, 64, address)
-			set_root(mut f, block, lane_root(number, 2), zero, 64, address)
-			set_root(mut f, block, lane_root(number, 3), zero, 64, address)
+			for lane in bits / 64 .. 8 {
+				set_root(mut f, block, lane_root(number, lane), zero, 64, address)
+			}
 		}
 	} else {
 		base := memory_address(mut f, block, op, address)
@@ -134,7 +126,10 @@ fn join_vector_elements(mut f ir.Function, block int, values &[]int, bits int, a
 }
 
 fn lift_vector(mut f ir.Function, block int, ins &x86.Instruction) bool {
-	if ins.encoding !in [.legacy, .vex] || ins.locked || ins.rep || ins.repne { return false }
+	if ins.locked || ins.rep || ins.repne { return false }
+	if ins.encoding == .evex { return lift_evex(mut f, block, ins) }
+	if ins.encoding !in [.legacy, .vex] { return false }
+	if lift_vector_mask(mut f, block, ins) { return true }
 	if lift_vector_intrinsic(mut f, block, ins) { return true }
 	if lift_vector_extra(mut f, block, ins) { return true }
 	name := if ins.encoding == .vex && ins.mnemonic.starts_with('v') {
@@ -145,7 +140,7 @@ fn lift_vector(mut f ir.Function, block int, ins &x86.Instruction) bool {
 	if name in ['zeroupper', 'zeroall'] {
 		zero := constant(mut f, block, 0, 64, ins.address)
 		for number in 0 .. 16 {
-			for lane in (if name == 'zeroall' { 0 } else { 2 }) .. 4 {
+			for lane in (if name == 'zeroall' { 0 } else { 2 }) .. 8 {
 				set_root(mut f, block, lane_root(number, lane), zero, 64, ins.address)
 			}
 		}
@@ -187,14 +182,15 @@ fn lift_vector(mut f ir.Function, block int, ins &x86.Instruction) bool {
 }
 
 fn lift_vector_move(mut f ir.Function, block int, ins &x86.Instruction, name &string) bool {
-	if ins.visible_count != 2 { return false }
+	source_index := 1 + vector_mask_operands(ins)
+	if ins.visible_count != source_index + 1 { return false }
 	dst := &ins.operands[0]
-	src := &ins.operands[1]
+	src := &ins.operands[source_index]
 	bits := if dst.kind == .reg { dst.reg.width() } else { dst.width }
-	if bits !in [128, 256] || !vector_operand(dst, bits) || !vector_operand(src, bits) {
+	if bits !in [128, 256, 512] || !vector_operand(dst, bits) || !vector_operand(src, bits) {
 		return false
 	}
-	if *name in ['movaps', 'movapd', 'movdqa'] {
+	if *name in ['movaps', 'movapd', 'movdqa', 'movdqa32', 'movdqa64'] {
 		for op in [*dst, *src] {
 			if op.kind == .memory {
 				pointer := memory_address(mut f, block, &op, ins.address)
@@ -205,8 +201,17 @@ fn lift_vector_move(mut f ir.Function, block int, ins &x86.Instruction, name &st
 			}
 		}
 	}
-	values := read_vector(mut f, block, src, bits, ins.address)
-	write_vector(mut f, block, dst, &values, bits, ins.encoding == .vex, ins.address)
+	mut values := read_vector(mut f, block, src, bits, ins.address)
+	if evex_has_mask(ins) {
+		element := match *name {
+			'movdqu8' { 8 }
+			'movdqu16' { 16 }
+			'movupd', 'movapd', 'movdqa64', 'movdqu64' { 64 }
+			else { 32 }
+		}
+		values = evex_mask_lanes(mut f, block, ins, &values, element)
+	}
+	write_vector(mut f, block, dst, &values, bits, ins.encoding != .legacy, ins.address)
 	return true
 }
 
@@ -270,7 +275,8 @@ fn lift_vector_scalar_move(mut f ir.Function, block int, ins &x86.Instruction, n
 }
 
 fn vector_sources(ins &x86.Instruction) (int, int) {
-	return if ins.encoding == .vex { 1, 2 } else { 0, 1 }
+	first := if ins.encoding == .legacy { 0 } else { 1 + vector_mask_operands(ins) }
+	return first, first + 1
 }
 
 fn lift_vector_bitwise(mut f ir.Function, block int, ins &x86.Instruction, name &string) bool {
@@ -332,14 +338,15 @@ fn lift_vector_float(mut f ir.Function, block int, ins &x86.Instruction, name &s
 	scalar := name.ends_with('ss') || name.ends_with('sd')
 	element_bits := if name.ends_with('ss') || name.ends_with('ps') { 32 } else { 64 }
 	unary_op := name.starts_with('sqrt') && !scalar
-	count := if ins.encoding == .vex && !unary_op { 3 } else { 2 }
+	mask_operands := vector_mask_operands(ins)
+	count := mask_operands + if ins.encoding != .legacy && !unary_op { 3 } else { 2 }
 	if ins.visible_count != count { return false }
 	dst := &ins.operands[0]
 	bits := dst.reg.width()
-	if dst.kind != .reg || !vector_operand(dst, bits) || bits !in [128, 256] || (scalar && bits != 128) {
+	if dst.kind != .reg || !vector_operand(dst, bits) || bits !in [128, 256, 512] || (scalar && bits != 128) {
 		return false
 	}
-	a_index := if ins.encoding == .vex && !unary_op { 1 } else { 0 }
+	a_index := if ins.encoding != .legacy && !unary_op { 1 + mask_operands } else { 0 }
 	b_index := count - 1
 	if !vector_operand(&ins.operands[a_index], bits) { return false }
 	if scalar {
@@ -353,10 +360,12 @@ fn lift_vector_float(mut f ir.Function, block int, ins &x86.Instruction, name &s
 		} else {
 			f.append(block, ir.Inst{ op: .insert, bits: 64, a: base[0], b: result, address: ins.address })
 		}
-		write_vector(mut f, block, dst, &base, 128, ins.encoding == .vex, ins.address)
+		write_vector(mut f, block, dst, &base, 128, ins.encoding != .legacy, ins.address)
 	} else {
-		if !vector_operand(&ins.operands[b_index], bits) { return false }
-		b := read_vector(mut f, block, &ins.operands[b_index], bits, ins.address)
+		rhs := &ins.operands[b_index]
+		broadcast := evex_broadcast(ins, rhs, element_bits)
+		if !broadcast && !vector_operand(rhs, bits) { return false }
+		b := read_vector_with_broadcast(mut f, block, rhs, bits, element_bits, broadcast, ins.address)
 		// Packed SQRT has no merge operand. Avoid a spurious dependency on the
 		// old destination, including in unoptimized argument inference.
 		a := if unary_op {
@@ -374,8 +383,9 @@ fn lift_vector_float(mut f ir.Function, block int, ins &x86.Instruction, name &s
 			}
 			values << float_result(mut f, block, name, left, right, element_bits, ins.address)
 		}
-		lanes := join_vector_elements(mut f, block, &values, element_bits, ins.address)
-		write_vector(mut f, block, dst, &lanes, bits, ins.encoding == .vex, ins.address)
+		mut lanes := join_vector_elements(mut f, block, &values, element_bits, ins.address)
+		if evex_has_mask(ins) { lanes = evex_mask_lanes(mut f, block, ins, &lanes, element_bits) }
+		write_vector(mut f, block, dst, &lanes, bits, ins.encoding != .legacy, ins.address)
 	}
 	return true
 }

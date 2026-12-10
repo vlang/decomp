@@ -1,7 +1,7 @@
 module main
 
 import strconv
-import ui2
+import ui
 
 const memory_search_pattern_id = 'memory-search-pattern'
 const memory_search_start_id = 'memory-search-start'
@@ -430,7 +430,7 @@ fn (mut app Workbench) receive_memory_search(update Update) {
 				app.memory_search.note = app.memory_search.move.miss_message(app.memory_search.find_from.trim_space())
 			} else {
 				app.memory_search.add_find_match(update.memory_search.matches[0])
-				ui2.scroll_to_offset(memory_search_list_id, 0)
+				ui.scroll_to_offset(memory_search_list_id, 0)
 			}
 			return
 		}
@@ -449,7 +449,7 @@ fn (mut app Workbench) receive_memory_search(update Update) {
 	if app.memory_search.result.matches.len == 0 {
 		app.memory_search.note = 'No matching bytes in this range.'
 	}
-	ui2.scroll_to_offset(memory_search_list_id, 0)
+	ui.scroll_to_offset(memory_search_list_id, 0)
 }
 
 fn (mut app Workbench) open_memory_search() {
@@ -499,7 +499,7 @@ fn (mut app Workbench) handle_memory_search_event(event string) bool {
 			&& !app.memory_search.table.refresh_pending
 			&& (!app.memory_search.busy || app.memory_search.table.loading) {
 			app.edit_memory_match_filter(if event == memory_search_filter_id {
-				ui2.text(event)
+				ui.text(event)
 			} else {
 				''
 			})
@@ -521,7 +521,7 @@ fn (mut app Workbench) handle_memory_search_event(event string) bool {
 	}
 	if app.memory_search.busy { return true }
 	if event == memory_search_match_limit_id {
-		app.edit_memory_match_limit(ui2.text(event))
+		app.edit_memory_match_limit(ui.text(event))
 		return true
 	}
 	if app.handle_memory_column_filter(event) { return true }
@@ -549,10 +549,10 @@ fn (mut app Workbench) handle_memory_search_event(event string) bool {
 		'memory-search-regex',
 		'memory-search-little', 'memory-search-big', 'memory-search-unsigned' {
 			match event {
-				memory_search_pattern_id { app.memory_search.pattern = ui2.text(event) }
-				memory_search_start_id { app.memory_search.start = ui2.text(event) }
-				memory_search_end_id { app.memory_search.end = ui2.text(event) }
-				memory_search_alignment_id { app.memory_search.alignment = ui2.text(event) }
+				memory_search_pattern_id { app.memory_search.pattern = ui.text(event) }
+				memory_search_start_id { app.memory_search.start = ui.text(event) }
+				memory_search_end_id { app.memory_search.end = ui.text(event) }
+				memory_search_alignment_id { app.memory_search.alignment = ui.text(event) }
 				'memory-search-hex' { app.memory_search.encoding = .hex }
 				'memory-search-binary' { app.memory_search.encoding = .binary }
 				'memory-search-text' {
@@ -596,7 +596,7 @@ fn (mut app Workbench) handle_memory_search_event(event string) bool {
 		'memory-search-run' { app.request_memory_search(.first) }
 		'memory-search-prev' { app.request_memory_search(.previous) }
 		'memory-search-next' { app.request_memory_search(.next) }
-		memory_search_find_from_id { app.memory_search.set_find_origin(ui2.text(event)) }
+		memory_search_find_from_id { app.memory_search.set_find_origin(ui.text(event)) }
 		'memory-search-find-previous' { app.request_memory_search(.find_previous) }
 		'memory-search-find-next' { app.request_memory_search(.find_next) }
 		'memory-search-make-selection' { app.select_memory_matches() }
@@ -644,7 +644,7 @@ fn (mut app Workbench) handle_memory_search_event(event string) bool {
 			if event.starts_with('memory-search-recent:') {
 				index := strconv.atoi(event.all_after(':')) or { return true }
 				if app.memory_search.recall_search(index) {
-					ui2.after(0.015, fn () { ui2.focus(memory_search_pattern_id) })
+					ui.after(0.015, fn () { ui.focus(memory_search_pattern_id) })
 				}
 				return true
 			}

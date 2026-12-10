@@ -1,6 +1,6 @@
 module main
 
-import ui2
+import ui
 
 const program_text_input_id = 'program-text-query'
 const program_text_list_id = 'program-text-results'
@@ -64,7 +64,7 @@ fn (mut app Workbench) receive_program_text(update Update) {
 	if update.program_text.total == 0 {
 		app.program_text.note = 'No matching text.'
 	}
-	ui2.scroll_to_offset(program_text_list_id, 0)
+	ui.scroll_to_offset(program_text_list_id, 0)
 }
 
 fn (mut app Workbench) open_program_text_hit(hit ProgramTextHit) {
@@ -83,11 +83,11 @@ fn (mut app Workbench) open_program_text_hit(hit ProgramTextHit) {
 
 fn (mut app Workbench) show_program_text() {
 	app.page = .program_text
-	app.account_picker = ui2.SelectState{}
-	app.model_picker = ui2.SelectState{}
-	ui2.after(0.015, fn () {
+	app.account_picker = ui.SelectState{}
+	app.model_picker = ui.SelectState{}
+	ui.after(0.015, fn () {
 		if workbench.page == .program_text && !workbench.program_text.busy && !workbench.go_to.open {
-			ui2.focus(program_text_input_id)
+			ui.focus(program_text_input_id)
 		}
 	})
 }
@@ -101,7 +101,7 @@ fn (mut app Workbench) handle_program_text_event(event string) bool {
 	if app.program_text.busy { return true }
 	match event {
 		program_text_input_id {
-			query := ui2.text(program_text_input_id)
+			query := ui.text(program_text_input_id)
 			if query != app.program_text.query {
 				app.program_text.query = query
 				app.program_text.clear_results()

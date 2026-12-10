@@ -50,7 +50,8 @@ fn presentation_inline(f &Function, shown &Presentation) []bool {
 			}
 			if depths[operand] + 1 > depth { depth = depths[operand] + 1 }
 		}
-		result[id] = inst.op == .constant || (inst.op.is_pure() && inst.op != .undef && !inst.op.may_trap() && uses[id] == 1 && depth <= 24)
+		result[id] = id !in shown.value_names && (inst.op == .constant
+			|| (inst.op.is_pure() && inst.op != .undef && !inst.op.may_trap() && uses[id] == 1 && depth <= 24))
 		depths[id] = if result[id] { depth } else { 0 }
 	}
 	inline_virtual_loads(f, shown, mut result)

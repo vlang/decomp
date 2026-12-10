@@ -1,7 +1,6 @@
 module main
 
 import crypto.sha256
-import image
 import json2
 import os
 import pipeline
@@ -27,14 +26,16 @@ fn run_transfer(a &Args) ! {
 	if os.real_path(source) == os.real_path(destination) {
 		return error('transfer requires distinct project directories')
 	}
-	before_bytes := before.img.source_bytes()
-	after_bytes := after.img.source_bytes()
-	image.verify_project_loader(source.clone(), &before.img)!
-	image.verify_project_loader(destination.clone(), &after.img)!
-	from := project.load(&source, &before_bytes, false)!
+	before_source := before.img.source_bytes()
+	after_source := after.img.source_bytes()
+	from := project.load(&source, &before_source, false)!
+	before_identity := before.img.input_identity()
+	from.validate_input_identity(&before_identity, before.img.requires_input_identity())!
 	mut guard := project.lock_edits(&destination, !a.has('apply'))!
 	defer { guard.release() }
-	mut to := project.load(&destination, &after_bytes, false)!
+	mut to := project.load(&destination, &after_source, false)!
+	after_identity := after.img.input_identity()
+	to.validate_input_identity(&after_identity, after.img.requires_input_identity())!
 	mut plan := pipeline.transfer_annotations(&before, &after, &from, &to)!
 	// Hash the records and merged header as well as the visible rows so the
 	// revision also covers differences in provenance and dependent types.

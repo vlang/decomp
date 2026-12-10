@@ -103,7 +103,6 @@ fn test_asserted_call_storage_changes_machine_effects_and_preserves_default_resu
 		}
 		apply_asserted_calls(mut f, &ctx)!
 		assert f.calls[0].arg_regs == [arg]
-		assert f.calls[0].parameter_regs == [arg] && f.calls[0].signature_asserted
 		assert f.insts[f.calls[0].args[0]].bits == 8
 		assert f.calls[0].writes == [result_reg]
 		assert f.calls[0].asserted
@@ -371,7 +370,6 @@ fn test_asserted_stack_extents_survive_frame_analysis_and_mixed_abi_shadow_space
 			}
 		}
 		apply_asserted_calls(mut f, &ctx)!
-		assert f.calls[site].signature_asserted && f.calls[site].parameter_regs == [-1]
 		before := f.clone()
 		mut frame := analyze_stack(mut f, &StackContext{})!
 		assert f.insts[store].op == .store
@@ -452,85 +450,4 @@ fn test_callsite_types_follow_custom_result_and_do_not_reuse_target_types() {
 	assert types.value(input).evidence == .asserted
 	assert types.value(f.insts[loaded].a).kind == .pointer
 	assert types.value(f.insts[loaded].a).evidence == .asserted
-}
-
-fn test_asserted_parameter_order_drives_emulated_custom_memcpy_calls() {
-	for abi in [ir.Abi.sysv, .aapcs64] {
-		destination_reg := if abi.is_arm64() { 153 } else { 10 }
-		source_reg := if abi.is_arm64() { 154 } else { 3 }
-		length_reg := if abi.is_arm64() { 135 } else { 8 }
-		result_reg := if abi.is_arm64() { 145 } else { 11 }
-		default_result := ir.result_register(abi)
-		mut f := ir.new_function('custom_copy', 0x1000, abi)
-		b := f.add_block(0x1000)
-		site := f.add_call(ir.CallSite{ target: 0x4000 })
-		call := f.append(b, ir.Inst{ op: .call, imm: u64(site), address: 0x1004 })
-		f.append(b, ir.Inst{ op: .set_reg, reg: default_result, a: call })
-		result := f.append(b, ir.Inst{ op: .get_reg, reg: result_reg })
-		f.set_term(b, ir.Term{ kind: .ret, value: result })
-		proto := Prototype{
-			abi:      abi
-			has_abi:  true
-			asserted: true
-			lifted:   true
-			params:   [
-				ProtoParam{ loc: Location{ reg: destination_reg }, class: .pointer },
-				ProtoParam{ loc: Location{ reg: source_reg }, class: .pointer },
-				ProtoParam{ loc: Location{ reg: length_reg } },
-			]
-			reads:    asserted_registers([destination_reg, source_reg, length_reg])
-			writes:   asserted_registers([result_reg])
-			result:   ResultShape{ kind: .value, reg: result_reg, bits: 64 }
-		}
-		ctx := InterfaceContext{
-			prototypes: {
-				u64(0x4000): proto
-			}
-		}
-		apply_asserted_calls(mut f, &ctx)!
-		assert f.calls[site].signature_asserted
-		assert f.calls[site].parameter_regs == [destination_reg, source_reg, length_reg]
-		assert f.calls[site].arg_regs != f.calls[site].parameter_regs
-		registers := {
-			destination_reg: u64(0x2000)
-			source_reg:      u64(0x3000)
-			length_reg:      u64(4)
-			default_result:  u64(77)
-		}
-		regions := [
-			ir.EmulationRegion{ address: 0x2000, size: 4, writable: true },
-			ir.EmulationRegion{ address: 0x3000, size: 4, data: [u8(1), 2, 3, 4] },
-		]
-		mut emu := ir.new_emulator(&f, &registers, &regions)!
-		emu.add_model(ir.EmulationCallModel{ target: 0x4000, kind: .memcpy })!
-		emu.run(100)!
-		assert emu.state.result or { panic('missing copy result') } == 0x2000
-		assert emu.read_memory(0x2000, 4)! == [u8(1), 2, 3, 4]
-		assert emu.state.register_known[default_result]
-		assert emu.state.registers[default_result] == 77
-	}
-}
-
-fn test_asserted_void_call_keeps_the_emulated_default_result_register() {
-	mut f := ir.new_function('void_preserves', 0x1000, .sysv)
-	b := f.add_block(0x1000)
-	site := f.add_call(ir.CallSite{ target: 0x2000 })
-	call := f.append(b, ir.Inst{ op: .call, imm: u64(site), address: 0x1004 })
-	f.append(b, ir.Inst{ op: .set_reg, reg: 0, a: call })
-	result := f.append(b, ir.Inst{ op: .get_reg, reg: 0 })
-	f.set_term(b, ir.Term{ kind: .ret, value: result })
-	proto := Prototype{ asserted: true, lifted: true, result: ResultShape{ kind: .void_ } }
-	ctx := InterfaceContext{
-		prototypes: {
-			u64(0x2000): proto
-		}
-	}
-	apply_asserted_calls(mut f, &ctx)!
-	assert f.calls[site].signature_asserted && f.calls[site].parameter_regs.len == 0
-	mut emu := ir.new_emulator(&f, &{
-		0: u64(7)
-	}, &[]ir.EmulationRegion{})!
-	emu.add_model(ir.EmulationCallModel{ target: 0x2000, kind: .constant, value: 42 })!
-	emu.run(100)!
-	assert emu.state.result or { panic('missing preserved result') } == 7
 }

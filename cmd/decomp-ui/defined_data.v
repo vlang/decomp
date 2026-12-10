@@ -1,7 +1,7 @@
 module main
 
 import math
-import ui2
+import ui
 
 const defined_data_query_id = 'defined-data-query'
 const defined_data_list_id = 'defined-data-results'
@@ -63,7 +63,7 @@ mut:
 	detail_note      string
 	scroll           f64
 	viewport         f64
-	visible          ui2.VirtualListRange
+	visible          ui.VirtualListRange
 }
 
 fn (app &Workbench) selected_defined_data() ?DefinedDataRow {
@@ -124,7 +124,7 @@ fn (mut app Workbench) receive_defined_data(update Update) {
 	app.defined_data.details = DefinedDataDetails{}
 	app.defined_data.detail_note = ''
 	app.defined_data.scroll = 0
-	ui2.scroll_to_offset(defined_data_list_id, 0)
+	ui.scroll_to_offset(defined_data_list_id, 0)
 	app.restore_result_selection(.defined_data)
 	if app.defined_data.selected < 0 && update.defined_data.rows.len > 0 {
 		app.select_defined_data(0)
@@ -160,7 +160,7 @@ fn (mut app Workbench) handle_defined_data_event(event string) bool {
 	view := &app.defined_data
 	if view.busy { return true }
 	match event {
-		defined_data_query_id { app.defined_data.query = ui2.text(defined_data_query_id) }
+		defined_data_query_id { app.defined_data.query = ui.text(defined_data_query_id) }
 		'defined-data-search' { app.request_defined_data(0) }
 		'defined-data-prev' {
 			if view.cursor > 0 {

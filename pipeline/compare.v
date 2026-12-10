@@ -6,7 +6,6 @@ import discover
 import encoding.binary
 import image
 import libid
-import project
 
 pub struct ComparedFunction implements IClone {
 	va u64 @[skip]
@@ -42,7 +41,6 @@ enum ComparisonEvidence {
 	symbol
 	exact_bytes
 	masked_signature
-	analyst
 }
 
 struct ComparisonKey implements IClone {
@@ -57,7 +55,6 @@ fn (k &ComparisonKey) at(evidence ComparisonEvidence) string {
 		.symbol { k.symbol.clone() }
 		.exact_bytes { k.raw.clone() }
 		.masked_signature { k.masked.clone() }
-		.analyst { '' }
 	}
 }
 
@@ -158,7 +155,7 @@ fn comparison_index(keys &[]ComparisonKey, used &[]bool, evidence ComparisonEvid
 }
 
 fn comparison_matches(before &[]ComparisonKey, after &[]ComparisonKey, evidence ComparisonEvidence,
-	rejected &map[string]bool, mut pairs []ComparisonPair, mut before_used []bool, mut after_used []bool) {
+	mut pairs []ComparisonPair, mut before_used []bool, mut after_used []bool) {
 	left := comparison_index(before, &before_used, evidence)
 	right := comparison_index(after, &after_used, evidence)
 	for i, key in *before {
@@ -167,7 +164,6 @@ fn comparison_matches(before &[]ComparisonKey, after &[]ComparisonKey, evidence 
 		if left[anchor].count != 1 { continue }
 		choice := right[anchor]
 		if choice.count != 1 { continue }
-		if '${i}:${choice.index}' in *rejected { continue }
 		pairs[i] = ComparisonPair{ other: choice.index, evidence: evidence }
 		before_used[i] = true
 		after_used[choice.index] = true
@@ -175,19 +171,13 @@ fn comparison_matches(before &[]ComparisonKey, after &[]ComparisonKey, evidence 
 }
 
 fn comparison_ambiguities(keys &[]ComparisonKey, used &[]bool, other &[]ComparisonKey,
-	other_used &[]bool, rejected &map[int][]int) []ComparisonAmbiguity {
+	other_used &[]bool) []ComparisonAmbiguity {
 	mut ambiguity := []ComparisonAmbiguity{len: keys.len}
 	for evidence in [ComparisonEvidence.symbol, .exact_bytes, .masked_signature] {
 		candidates := comparison_index(other, other_used, evidence)
 		for i, key in *keys {
 			if used[i] || ambiguity[i].count > 0 { continue }
-			anchor := key.at(evidence)
-			mut count := candidates[anchor].count
-			for other_index in (*rejected)[i] {
-				if !(*other_used)[other_index] && (*other)[other_index].at(evidence) == anchor {
-					count--
-				}
-			}
+			count := candidates[key.at(evidence)].count
 			if count > 0 { ambiguity[i] = ComparisonAmbiguity{ evidence: evidence, count: count } }
 		}
 	}
@@ -214,23 +204,6 @@ fn comparison_code(before &ComparisonKey, after &ComparisonKey) string {
 // Compare discovered functions without decompiling them. Matching is one-to-one
 // and uses unique anchors among the functions remaining in each pass.
 pub fn compare(before &Session, after &Session) !ProgramComparison {
-	return compare_decisions(before, after, &project.MatchDecisions{})
-}
-
-pub fn comparison_identity(before &Session, after &Session) project.MatchDecisions {
-	return project.MatchDecisions{
-		before_sha256: sha256.sum(before.img.source_bytes()).hex()
-		after_sha256:  sha256.sum(after.img.source_bytes()).hex()
-		before_loader: before.img.load_spec.clone()
-		after_loader:  after.img.load_spec.clone()
-		architecture:  before.img.arch.str()
-		abi:           image_abi(&before.img).str()
-	}
-}
-
-// Explicit decisions are resolved first; rejected pairs never become automatic
-// matches. The code identity still comes from bytes, never from the analyst.
-pub fn compare_decisions(before &Session, after &Session, decisions &project.MatchDecisions) !ProgramComparison {
 	abi := image_abi(&before.img)
 	if before.img.arch != after.img.arch || abi != image_abi(&after.img) {
 		return error('compare requires matching architectures and calling conventions')
@@ -240,42 +213,11 @@ pub fn compare_decisions(before &Session, after &Session, decisions &project.Mat
 	mut pairs := []ComparisonPair{len: left.len, init: ComparisonPair{}}
 	mut before_used := []bool{len: left.len}
 	mut after_used := []bool{len: right.len}
-	mut rejected := map[string]bool{}
-	mut rejected_left := map[int][]int{}
-	mut rejected_right := map[int][]int{}
-	if decisions.before_sha256.len > 0 || decisions.after_sha256.len > 0 || decisions.entries.len > 0 {
-		decisions.validate()!
-		identity := comparison_identity(before, after)
-		if identity.before_sha256 != decisions.before_sha256 || identity.after_sha256 != decisions.after_sha256
-			|| identity.before_loader != decisions.before_loader || identity.after_loader != decisions.after_loader
-			|| identity.architecture != decisions.architecture || identity.abi != decisions.abi {
-			return error('match decisions belong to different binaries, loader configurations, architecture, or ABI')
-		}
-		for entry in decisions.entries {
-			from := project.parse_address(&entry.before)!
-			to := project.parse_address(&entry.after)!
-			i := before.program.function_at(from) or { return error('match source ${entry.before} is not a function entry') }
-			j := after.program.function_at(to) or { return error('match destination ${entry.after} is not a function entry') }
-			if entry.decision == 'accept' {
-				pairs[i] = ComparisonPair{ other: j, evidence: .analyst }
-				before_used[i] = true
-				after_used[j] = true
-			} else {
-				rejected['${i}:${j}'] = true
-				mut left_rejections := rejected_left[i].clone()
-				left_rejections << j
-				rejected_left[i] = left_rejections
-				mut right_rejections := rejected_right[j].clone()
-				right_rejections << i
-				rejected_right[j] = right_rejections
-			}
-		}
-	}
 	for evidence in [ComparisonEvidence.symbol, .exact_bytes, .masked_signature] {
-		comparison_matches(&left, &right, evidence, &rejected, mut pairs, mut before_used, mut after_used)
+		comparison_matches(&left, &right, evidence, mut pairs, mut before_used, mut after_used)
 	}
-	left_ambiguity := comparison_ambiguities(&left, &before_used, &right, &after_used, &rejected_left)
-	right_ambiguity := comparison_ambiguities(&right, &after_used, &left, &before_used, &rejected_right)
+	left_ambiguity := comparison_ambiguities(&left, &before_used, &right, &after_used)
+	right_ambiguity := comparison_ambiguities(&right, &after_used, &left, &before_used)
 	mut rows := []FunctionComparison{cap: left.len + right.len}
 	for i, function in before.program.functions {
 		pair := pairs[i]

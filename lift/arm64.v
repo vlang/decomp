@@ -67,9 +67,14 @@ fn arm64_function(img &image.Image, program &discover.Program, graph &discover.F
 			continue
 		}
 		last := &graph.instructions[block.instructions.last()]
+		// Resolved transfers still authenticate the original pointer.
+		if arm64_authenticated_transfer(last) && block.end in [.ret, .jump] {
+			arm64_authentication(mut f, bi, last, false)
+		}
 		match block.end {
 			.ret {
 				// RET reads the link register; it does not pop or adjust SP.
+				record_return_parts(mut f, bi, last.address, &options.result_parts)
 				value := read_root(mut f, bi, result_root, 64, last.address)
 				f.set_term(bi, ir.Term{ kind: .ret, value: value, address: last.address })
 			}
@@ -98,7 +103,9 @@ fn arm64_function(img &image.Image, program &discover.Program, graph &discover.F
 				}
 			}
 			.indirect_jump {
-				value := if last.visible_count > 0 {
+				value := if arm64_authenticated_transfer(last) {
+					arm64_authentication(mut f, bi, last, true)
+				} else if last.visible_count > 0 {
 					arm64_read_operand(mut f, bi, &last.operands[0], 64, last.address)
 				} else {
 					-1
@@ -162,7 +169,10 @@ fn arm64_call(mut f ir.Function, block int, img &image.Image, program &discover.
 		ins.constant_memory_address() or { recovered_slot }
 	}
 	name := callee_name(program, img, target, slot)
-	indirect := if !ins.has_target && target == 0 && name.len == 0 && ins.visible_count > 0 {
+	has_indirect_target := !ins.has_target && target == 0 && name.len == 0 && ins.visible_count > 0
+	indirect := if arm64_authenticated_transfer(ins) {
+		arm64_authentication(mut f, block, ins, has_indirect_target)
+	} else if has_indirect_target {
 		arm64_read_operand(mut f, block, &ins.operands[0], 64, ins.address)
 	} else {
 		-1

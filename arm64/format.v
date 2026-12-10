@@ -57,6 +57,10 @@ fn display_operands(d &Decoded) []string {
 		return parts
 	}
 	bits := if d.word & 0x40000000 != 0 { 128 } else { 64 }
+	if d.mnemonic in ['addv', 'saddlv', 'uaddlv', 'sminv', 'smaxv', 'uminv', 'umaxv'] {
+		element := 8 << int((d.word >> 22) & 3)
+		return [register_text(d.operands[0].reg), arranged_register(d.operands[1].reg, bits, element)]
+	}
 	if d.mnemonic in ['tbl', 'tbx'] {
 		parts << arranged_register(d.operands[0].reg, bits, 8)
 		mut tables := []string{}

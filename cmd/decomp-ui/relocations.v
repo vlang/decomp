@@ -1,6 +1,6 @@
 module main
 
-import ui2
+import ui
 
 const relocations_query_id = 'relocations-query'
 const relocations_list_id = 'relocations-results'
@@ -44,7 +44,7 @@ mut:
 	note             string
 	scroll           f64
 	viewport         f64
-	visible          ui2.VirtualListRange
+	visible          ui.VirtualListRange
 }
 
 fn (app &Workbench) selected_relocation() ?RelocationRow {
@@ -80,7 +80,7 @@ fn (mut app Workbench) receive_relocations(update Update) {
 	app.relocations.cursor = update.cursor
 	app.relocations.selected = if update.relocations.rows.len > 0 { 0 } else { -1 }
 	app.relocations.scroll = 0
-	ui2.scroll_to_offset(relocations_list_id, 0)
+	ui.scroll_to_offset(relocations_list_id, 0)
 	app.restore_result_selection(.relocations)
 }
 
@@ -98,7 +98,7 @@ fn (mut app Workbench) handle_relocations_event(event string) bool {
 	view := &app.relocations
 	if view.busy { return true }
 	match event {
-		relocations_query_id { app.relocations.query = ui2.text(relocations_query_id) }
+		relocations_query_id { app.relocations.query = ui.text(relocations_query_id) }
 		'relocations-search' { app.request_relocations(0) }
 		'relocations-prev' {
 			if view.cursor > 0 { app.request_relocations(view.cursor - relocation_page_size) }

@@ -16,7 +16,8 @@ import strings
 
 pub struct Options implements IClone {
 pub:
-	load            image.LoadOptions
+	input           image.LoadOptions
+	extensions      Extensions
 	project_dir     string
 	no_project      bool
 	force           bool
@@ -93,7 +94,7 @@ pub:
 }
 
 pub fn open(path &string, options &Options) !Session {
-	mut img := image.open_with_options(path.clone(), &options.load)!
+	mut img := load_image(path, options)!
 	debug := if options.no_debug {
 		debuginfo.Info{}
 	} else {
@@ -112,9 +113,10 @@ pub fn open(path &string, options &Options) !Session {
 	mut p := project.Project{}
 	mut has_project := false
 	if !options.no_project && os.is_dir(project_dir) {
-		image.verify_project_loader(project_dir.clone(), &img)!
 		source_bytes := img.source_bytes()
 		p = project.load(&project_dir, &source_bytes, options.force)!
+		input_identity := img.input_identity()
+		p.validate_input_identity(&input_identity, img.requires_input_identity())!
 		has_project = true
 	}
 	if options.analysis_snapshot {
@@ -126,7 +128,7 @@ pub fn open(path &string, options &Options) !Session {
 	}
 	analysis_rules := p.effective_analysis()
 	discovery_rules := analysis_discovery_overrides(&analysis_rules)!
-	library := if img.abi == .darwin && img.arch == .x86_64 {
+	library := if img.format == .macho && img.arch == .x86_64 {
 		libdata.Catalogue{ abi: .sysv_amd64 }
 	} else {
 		libdata.builtin(image_library_abi(&img))!

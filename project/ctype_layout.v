@@ -153,7 +153,7 @@ fn (lib &TypeLibrary) collect_leaves(id int, offset u64, path string, depth int,
 		for i in i64(0) .. typ.count {
 			lib.collect_leaves(typ.target, offset + u64(i) * size, '${path}[${i}]', depth + 1, mut leaves)
 		}
-	} else if typ.kind in [.integer, .floating, .boolean, .pointer, .enumeration] {
+	} else if typ.kind in [.integer, .floating, .boolean, .pointer, .enumeration, .vector] {
 		size, _ := lib.size_align(id) or { return }
 		leaves << TypeLeaf{ offset: offset, bits: int(size * 8), path: path, type_id: id, kind: typ.kind }
 	}
@@ -194,6 +194,9 @@ fn (lib &TypeLibrary) storage_declaration(id int, name string, depth int) !strin
 				else { 'long double' }
 			}
 			return type_name + ' ' + name
+		}
+		.vector {
+			return 'uint8_t ${name}[${typ.bits / 8}]'
 		}
 		.enumeration {
 			return lib.storage_declaration(lib.enums[typ.record].underlying, name, depth + 1)

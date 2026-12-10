@@ -1,322 +1,497 @@
 // SPDX-License-Identifier: MIT
-// Resumable analyst execution of register-form IR. No oracle/synthetic effects.
+// Interactive, strict register-IR execution. Scalar semantics are shared with
+// the verification interpreter; its synthetic oracle is deliberately not used.
 module ir
 
 pub struct EmulationRegion implements IClone {
 pub:
+	name      string
+	address   u64
+	size      u64
+	data      []u8
+	readable  bool = true
+	writable  bool
+	zero_fill bool
+	undefined []EmulationRange
+}
+
+pub struct EmulationRange {
+pub:
 	address u64
 	size    u64
-	data    []u8
-	// Initial sparse bytes, indexed by region offset (e.g. BSS relocations).
-	patches  map[u64]u8
-	readable bool = true
-	writable bool
 }
 
 pub enum EmulationModelKind {
 	constant
 	identity
-	memcpy
 	memset
+	memcpy
+	strlen
 }
 
-// A model is an explicit analyst assumption. It is never inferred from a name.
-pub struct EmulationCallModel implements IClone {
+pub struct EmulationModel implements IClone {
 pub:
 	target    u64
-	name      string
 	kind      EmulationModelKind
 	value     u64
-	argument  int
-	max_bytes int = 65536
+	limit     int = 65536
+	arguments []int
 }
 
-pub struct EmulationState implements IClone {
-pub mut:
-	block          int
-	position       int
-	steps          u64
-	finished       bool
-	reason         string
-	result         ?u64
-	registers      []u64
-	register_known []bool
-	initial        []u64
-	initial_known  []bool
-	values         []u64
-	defined        []bool
-	poison         []bool
-	intrinsics     [][]u64
-	memory         map[u64]u8
-}
-
-pub struct EmulationCheckpoint implements IClone {
+pub struct EmulationRegister {
 pub:
-	id      u64
-	label   string
+	index   int
+	name    string
+	value   string
+	defined bool
+}
+
+pub struct EmulationStatus {
+pub:
+	address       string
+	block         int
+	instruction   int
+	steps         int
+	halted        bool
+	reason        string
+	return_value  string
+	registers     []EmulationRegister
+	history       int
+	history_bytes int
+	modeled_calls int
+}
+
+struct EmulationByteBefore {
 	address u64
-	state   EmulationState
+	value   u8
+	existed bool
 }
 
-pub struct Emulator {
-pub:
-	function Function
-	regions  []EmulationRegion
-pub mut:
-	state       EmulationState
-	models      []EmulationCallModel
-	breakpoints map[u64]bool
-	history     []EmulationCheckpoint
+struct EmulationUndo implements IClone {
 mut:
-	next_checkpoint u64
+	block         int
+	cursor        int
+	steps         int
+	halted        bool
+	reason        string
+	result        u64
+	modeled_calls int
+	registers     []u64
+	known         []bool
+	value_id      int = -1
+	value         u64
+	defined       bool
+	poison        bool
+	intrinsic     []u64
+	bytes         []EmulationByteBefore
 }
 
-const emulation_memory_limit = 1024 * 1024
-const emulation_history_limit = 64 * 1024 * 1024
+// Undo is bounded by both count and bytes. Large memory-model operations do not
+// allow a long-running session to accumulate an unbounded trace.
+pub struct Emulator {
+mut:
+	function      Function
+	regions       []EmulationRegion
+	registers     []u64
+	known         []bool
+	values        []u64
+	defined       []bool
+	poison        []bool
+	intrinsics    [][]u64
+	memory        map[u64]u8
+	models        map[u64]EmulationModel
+	breakpoints   map[u64]bool
+	block         int
+	cursor        int
+	steps         int
+	halted        bool
+	reason        string
+	result        u64
+	modeled_calls int
+	history       []EmulationUndo
+	history_bytes int
+}
 
-pub fn new_emulator(f &Function, registers &map[int]u64, regions &[]EmulationRegion) !Emulator {
+pub fn new_emulator(f &Function, regions &[]EmulationRegion) !Emulator {
 	verify(f)!
-	if f.form != .registers { return error('interactive emulation requires register-form IR') }
-	if f.insts.len > 100000 { return error('interactive emulation is limited to 100000 IR values') }
-	if regions.len > 4096 { return error('too many emulation memory regions') }
-	mut sorted := regions.clone()
-	sorted.sort(a.address < b.address)
-	mut total := u64(0)
-	for index, region in sorted {
+	if f.form != .registers {
+		return error('interactive emulation requires lifted register-form IR')
+	}
+	if f.insts.len > 1000000 {
+		return error('emulation function exceeds one million IR instructions')
+	}
+	mut maps := (*regions).clone()
+	maps.sort(a.address < b.address)
+	mut end := u64(0)
+	for region in maps {
 		if region.size == 0 || region.size > ~u64(0) - region.address || u64(region.data.len) > region.size {
-			return error('invalid emulation memory range')
+			return error('invalid emulation memory region ${region.name}')
 		}
-		if index > 0 && sorted[index - 1].address + sorted[index - 1].size > region.address {
-			return error('overlapping emulation memory ranges')
+		if region.address < end { return error('overlapping emulation memory regions') }
+		for unknown in region.undefined {
+			if unknown.address < region.address || unknown.size > region.size || unknown.address - region.address > region.size - unknown.size {
+				return error('undefined memory range is outside its region')
+			}
 		}
-		total += u64(region.data.len)
-		for offset, _ in region.patches {
-			if offset >= region.size { return error('initial patch is outside emulation memory') }
-		}
-		total += u64(region.patches.len) * 64
-		if total > 256 * 1024 * 1024 { return error('emulation image exceeds 256 MiB') }
+		end = region.address + region.size
 	}
-	mut state := EmulationState{
-		block:          f.entry
-		registers:      []u64{len: register_count}
-		register_known: []bool{len: register_count}
-		values:         []u64{len: f.insts.len}
-		defined:        []bool{len: f.insts.len}
-		poison:         []bool{len: f.insts.len}
-		intrinsics:     [][]u64{len: f.insts.len}
+	return Emulator{
+		function:   f.clone()
+		regions:    maps
+		registers:  []u64{len: register_count}
+		known:      []bool{len: register_count}
+		values:     []u64{len: f.insts.len}
+		defined:    []bool{len: f.insts.len}
+		poison:     []bool{len: f.insts.len}
+		intrinsics: [][]u64{len: f.insts.len}
+		block:      f.entry
+		reason:     'ready'
 	}
-	for reg, value in *registers {
-		if reg < 0 || reg >= register_count { return error('invalid emulation register ${reg}') }
-		state.registers[reg] = value & width_mask(register_bits(reg))
-		state.register_known[reg] = true
-	}
-	state.initial = state.registers.clone()
-	state.initial_known = state.register_known.clone()
-	mut emulator := Emulator{ function: f.clone(), regions: sorted, state: state }
-	emulator.checkpoint('initial')
-	return emulator
 }
 
-pub fn (emu &Emulator) address() u64 {
-	block := &emu.function.blocks[emu.state.block]
-	if emu.state.position < block.instructions.len {
-		return emu.function.insts[block.instructions[emu.state.position]].address
-	}
-	return block.term.address
-}
-
-pub fn (mut emu Emulator) checkpoint(label string) u64 {
-	// Estimate retained heap use conservatively, including map entries and arrays.
-	per_state := 8192 + emu.state.values.len * 64 + emu.state.memory.len * 64
-	limit := if per_state > 0 { emulation_history_limit / per_state } else { 1 }
-	keep := if limit < 1 {
-		1
-	} else if limit > 128 {
-		128
+pub fn (e &Emulator) address() u64 {
+	b := &e.function.blocks[e.block]
+	return if e.cursor < b.instructions.len {
+		e.function.insts[b.instructions[e.cursor]].address
 	} else {
-		limit
+		b.term.address
 	}
-	for emu.history.len >= keep { emu.history.delete(0) }
-	emu.next_checkpoint++
-	id := emu.next_checkpoint
-	emu.history << EmulationCheckpoint{
-		id:      id
-		label:   if label.len <= 1024 {
-			label.clone()
+}
+
+pub fn (e &Emulator) status() EmulationStatus {
+	mut registers := []EmulationRegister{}
+	for reg in 0 .. register_count {
+		if !valid_effect_register(reg, e.function.abi.is_arm64()) && reg != stack_register(e.function.abi) {
+			continue
+		}
+		registers << EmulationRegister{ index: reg, name: register_name(reg), value: '0x${e.registers[reg]:x}', defined: e.known[reg] }
+	}
+	return EmulationStatus{ address: '0x${e.address():x}', block: e.block, instruction: e.cursor, steps: e.steps, halted: e.halted, reason: e.reason.clone(), return_value: '0x${e.result:x}', registers: registers, history: e.history.len, history_bytes: e.history_bytes, modeled_calls: e.modeled_calls }
+}
+
+fn (e &Emulator) undo_state(id int) EmulationUndo {
+	return EmulationUndo{
+		block:         e.block
+		cursor:        e.cursor
+		steps:         e.steps
+		halted:        e.halted
+		reason:        e.reason.clone()
+		result:        e.result
+		modeled_calls: e.modeled_calls
+		registers:     e.registers.clone()
+		known:         e.known.clone()
+		value_id:      id
+		value:         if id >= 0 {
+			e.values[id]
 		} else {
-			'label omitted: exceeds 1024 bytes'
+			0
 		}
-		address: emu.address()
-		state:   emu.state.clone()
-	}
-	return id
-}
-
-pub fn (mut emu Emulator) restore(id u64) ! {
-	for index, checkpoint in emu.history {
-		if checkpoint.id == id {
-			emu.state = checkpoint.state.clone()
-			emu.history.trim(index + 1)
-			return
+		defined:       id >= 0 && e.defined[id]
+		poison:        id >= 0 && e.poison[id]
+		intrinsic:     if id >= 0 {
+			e.intrinsics[id].clone()
+		} else {
+			[]u64{}
 		}
 	}
-	return error('checkpoint ${id} is not retained')
 }
 
-pub fn (mut emu Emulator) set_register(reg int, value u64) ! {
-	if reg < 0 || reg >= register_count { return error('invalid emulation register') }
-	emu.checkpoint('before register edit')
-	emu.state.registers[reg] = value & width_mask(register_bits(reg))
-	emu.state.register_known[reg] = true
-	if emu.state.steps == 0 {
-		emu.state.initial[reg] = emu.state.registers[reg]
-		emu.state.initial_known[reg] = true
+fn (u &EmulationUndo) cost() int {
+	return 256 + u.registers.len * 9 + u.intrinsic.len * 8 + u.bytes.len * 24 + u.reason.len
+}
+
+fn (mut e Emulator) remember(undo EmulationUndo) {
+	cost := undo.cost()
+	for e.history.len > 0 && (e.history.len >= 256 || e.history_bytes + cost > 8 * 1024 * 1024) {
+		e.history_bytes -= e.history[0].cost()
+		e.history.delete(0)
 	}
-	emu.state.reason = ''
-}
-
-fn validate_emulation_model(model &EmulationCallModel) ! {
-	if model.name.len > 1024 { return error('call model name exceeds 1024 bytes') }
-	if model.target == 0 && model.name == '' { return error('a call model needs a target or name') }
-	if model.argument < 0 || model.argument > 63 || model.max_bytes < 0 || model.max_bytes > 65536 {
-		return error('invalid call model argument or byte limit')
+	if cost <= 8 * 1024 * 1024 {
+		e.history_bytes += cost
+		e.history << undo
 	}
 }
 
-pub fn (mut emu Emulator) add_model(model EmulationCallModel) ! {
-	validate_emulation_model(&model)!
-	for existing in emu.models {
-		if (model.target != 0 && existing.target == model.target) || (model.name != '' && existing.name == model.name) {
-			return error('a model already exists for this target or name')
+pub fn (mut e Emulator) rewind() ! {
+	if e.history.len == 0 { return error('no retained emulation history') }
+	u := e.history.pop()
+	e.history_bytes -= u.cost()
+	e.block = u.block
+	e.cursor = u.cursor
+	e.steps = u.steps
+	e.halted = u.halted
+	e.reason = u.reason.clone()
+	e.result = u.result
+	e.modeled_calls = u.modeled_calls
+	e.registers = u.registers.clone()
+	e.known = u.known.clone()
+	if u.value_id >= 0 {
+		e.values[u.value_id] = u.value
+		e.defined[u.value_id] = u.defined
+		e.poison[u.value_id] = u.poison
+		e.intrinsics[u.value_id] = u.intrinsic.clone()
+	}
+	for byte in u.bytes {
+		if byte.existed {
+			e.memory[byte.address] = byte.value
+		} else {
+			e.memory.delete(byte.address)
 		}
 	}
-	if emu.models.len >= 4096 { return error('too many call models') }
-	emu.models << model
 }
 
-// Model assumptions are session-wide, independent of machine checkpoints.
-// Replacement requires the same complete target/name key to avoid ambiguity.
-pub fn (mut emu Emulator) replace_model(model EmulationCallModel) ! {
-	validate_emulation_model(&model)!
-	for index, existing in emu.models {
-		if existing.target == model.target && existing.name == model.name {
-			emu.models[index] = model
-			emu.state.reason = ''
-			return
+pub fn (mut e Emulator) set_register(reg int, value u64) ! {
+	if !valid_effect_register(reg, e.function.abi.is_arm64()) && reg != stack_register(e.function.abi) {
+		return error('invalid emulation register')
+	}
+	if register_bits(reg) > 64 {
+		return error('emulation can initialize only scalar registers and vector lanes up to 64 bits')
+	}
+	u := e.undo_state(-1)
+	e.registers[reg] = value & width_mask(register_bits(reg))
+	e.known[reg] = true
+	e.reason = 'register edited'
+	e.remember(u)
+}
+
+pub fn (mut e Emulator) model(model EmulationModel) ! {
+	if model.limit < 1 || model.limit > 65536 { return error('model limit must be 1..65536') }
+	if model.arguments.len > 8 {
+		return error('model supports at most eight explicit argument registers')
+	}
+	for reg in model.arguments {
+		if !valid_storage_register(reg, e.function.abi.is_arm64()) {
+			return error('model argument register is invalid')
 		}
 	}
-	return error('no model with this target/name identity; add it first')
+	e.models[model.target] = model
 }
 
-pub fn (mut emu Emulator) remove_model(target u64, name string) ! {
-	if target == 0 && name == '' { return error('a call model needs a target or name') }
-	for index, existing in emu.models {
-		if existing.target == target && existing.name == name {
-			emu.models.delete(index)
-			emu.state.reason = ''
-			return
+pub fn (mut e Emulator) breakpoint(address u64, enabled bool) {
+	if enabled { e.breakpoints[address] = true } else { e.breakpoints.delete(address) }
+}
+
+fn (e &Emulator) region_at(address u64, write bool) !int {
+	for index, region in e.regions {
+		if address >= region.address && address - region.address < region.size {
+			if write && !region.writable {
+				return error('write to read-only memory at 0x${address:x}')
+			}
+			if !write && !region.readable {
+				return error('read from inaccessible memory at 0x${address:x}')
+			}
+			return index
 		}
 	}
-	return error('no model with this target/name identity')
+	return error('unmapped ${if write { 'write' } else { 'read' }} at 0x${address:x}')
 }
 
-fn (emu &Emulator) operand(id int) !(u64, bool) {
+pub fn (e &Emulator) read_memory(address u64, length int) ![]u8 {
+	if length < 0 || length > 65536 || u64(length) > ~u64(0) - address {
+		return error('invalid emulation memory range (maximum 65536 bytes)')
+	}
+	mut bytes := []u8{cap: length}
+	for i in 0 .. length {
+		at := address + u64(i)
+		index := e.region_at(at, false)!
+		region := &e.regions[index]
+		if byte := e.memory[at] {
+			bytes << byte
+		} else {
+			for unknown in region.undefined {
+				if at >= unknown.address && at - unknown.address < unknown.size {
+					return error('unresolved loader state at 0x${at:x}; initialize it explicitly')
+				}
+			}
+			if at - region.address < u64(region.data.len) {
+				bytes << region.data[int(at - region.address)]
+			} else if region.zero_fill {
+				bytes << u8(0)
+			} else {
+				return error('uninitialized memory at 0x${at:x}')
+			}
+		}
+	}
+	return bytes
+}
+
+fn (mut e Emulator) store_bytes(address u64, bytes &[]u8, enforce_write bool, mut undo EmulationUndo) ! {
+	if bytes.len > 65536 || u64(bytes.len) > ~u64(0) - address {
+		return error('invalid emulation write range')
+	}
+	// Check the complete write before changing even one byte.
+	for i in 0 .. bytes.len { _ = e.region_at(address + u64(i), enforce_write)! }
+	if e.memory.len + bytes.len > 16 * 1024 * 1024 {
+		return error('emulation modified memory exceeds 16 MiB')
+	}
+	for i, byte in *bytes {
+		at := address + u64(i)
+		undo.bytes << EmulationByteBefore{ address: at, value: e.memory[at], existed: at in e.memory }
+		e.memory[at] = byte
+	}
+}
+
+pub fn (mut e Emulator) write_memory(address u64, bytes &[]u8) ! {
+	mut undo := e.undo_state(-1)
+	e.store_bytes(address, bytes, true, mut undo)!
+	e.reason = 'memory edited'
+	e.remember(undo)
+}
+
+// Analyst initialization may define a captured value in read-only memory. This
+// never changes mapping permissions for instructions executed afterwards.
+pub fn (mut e Emulator) initialize_memory(address u64, bytes &[]u8) ! {
+	mut undo := e.undo_state(-1)
+	e.store_bytes(address, bytes, false, mut undo)!
+	e.reason = 'memory initialized by analyst'
+	e.remember(undo)
+}
+
+fn (e &Emulator) operand(id int) !(u64, bool) {
 	if id < 0 { return u64(0), false }
-	if id >= emu.state.values.len || !emu.state.defined[id] {
-		return error('value v${id} is undefined on this path')
-	}
-	return emu.state.values[id], emu.state.poison[id]
+	if !e.defined[id] { return error('IR value ${id} is undefined on this path') }
+	return e.values[id], e.poison[id]
 }
 
-fn (emu &Emulator) known_value(id int) !u64 {
-	value, poison := emu.operand(id)!
-	if poison { return error('v${id} consumes an unspecified register or undefined value') }
-	return value
+fn (e &Emulator) call_argument(site &CallSite, model &EmulationModel, position int) !u64 {
+	args := if model.arguments.len > 0 {
+		model.arguments.clone()
+	} else {
+		argument_registers(site.effective_abi(e.function.abi))
+	}
+	if position >= args.len {
+		return error('model argument ${position + 1} has no register binding')
+	}
+	reg := args[position]
+	mut snapshot := site.arg_regs.index(reg)
+	if site.arg_regs.len == 0 && site.args.len > 0 { snapshot = position }
+	if snapshot >= 0 && snapshot < site.args.len {
+		value, poison := e.operand(site.args[snapshot])!
+		if poison { return error('model argument ${position + 1} is undefined') }
+		return value
+	}
+	if site.arg_regs.len > 0 && model.arguments.len == 0 {
+		return error('call storage does not match the model ABI; supply explicit model arguments')
+	}
+	if !e.known[reg] { return error('model argument ${position + 1} is undefined') }
+	return e.registers[reg]
 }
 
-// One IR operation or terminator. A rejected operation leaves the cursor at the
-// failing operation so an analyst can supply state or an explicit call model.
-pub fn (mut emu Emulator) step() ! {
-	if emu.state.finished {
-		return error('emulation has finished; restore a checkpoint to continue')
+fn (mut e Emulator) execute_model(site &CallSite, mut undo EmulationUndo) !u64 {
+	mut target := site.target
+	if site.indirect >= 0 {
+		value, poison := e.operand(site.indirect)!
+		if poison { return error('indirect call target is undefined') }
+		target = value
 	}
-	emu.state.reason = ''
-	emu.execute_step() or {
-		emu.state.reason = err.msg()
-		return err
+	if target == 0 && site.slot != 0 { target = site.slot }
+	if target == 0 { return error('call has no unambiguous model address or import slot') }
+	model := (e.models[target] or { return error('call at 0x${target:x} needs an explicit model') }).clone()
+	if site.no_return { return error('cannot apply a returning model to a noreturn call') }
+	mut result := model.value
+	match model.kind {
+		.constant {}
+		.identity { result = e.call_argument(site, &model, 0)! }
+		.memset, .memcpy {
+			destination := e.call_argument(site, &model, 0)!
+			source := e.call_argument(site, &model, 1)!
+			count := e.call_argument(site, &model, 2)!
+			if count > u64(model.limit) {
+				return error('modeled memory operation exceeds its limit')
+			}
+			if count > ~u64(0) - destination || (model.kind == .memcpy && count > ~u64(0) - source) {
+				return error('modeled memory range overflows')
+			}
+			if model.kind == .memcpy && count > 0 && destination < source + count && source < destination + count {
+				return error('memcpy model refuses overlapping ranges')
+			}
+			bytes := if model.kind == .memcpy {
+				e.read_memory(source, int(count))!
+			} else {
+				[]u8{len: int(count), init: u8(source)}
+			}
+			e.store_bytes(destination, &bytes, true, mut undo)!
+			result = destination
+		}
+		.strlen {
+			address := e.call_argument(site, &model, 0)!
+			mut found := false
+			for i in 0 .. model.limit {
+				if u64(i) > ~u64(0) - address { return error('strlen model address overflows') }
+				bytes := e.read_memory(address + u64(i), 1)!
+				if bytes[0] == 0 {
+					result = u64(i)
+					found = true
+					break
+				}
+			}
+			if !found { return error('strlen model reached its limit without a terminator') }
+		}
 	}
-	emu.state.steps++
+	for reg in site.written_registers(e.function.abi) { e.known[reg] = false }
+	reg := site.effective_result_register(e.function.abi)
+	e.registers[reg] = result & width_mask(register_bits(reg))
+	e.known[reg] = true
+	e.modeled_calls++
+	return result
 }
 
-fn (mut emu Emulator) execute_step() ! {
-	block := &emu.function.blocks[emu.state.block]
-	if emu.state.position >= block.instructions.len {
-		emu.terminate_step(&block.term)!
-		return
-	}
-	id := block.instructions[emu.state.position]
-	inst := emu.function.insts[id]
-	for i in 0 .. inst.op.arity() { _, _ = emu.operand(inst.operand(i))! }
-	a, pa := emu.operand(inst.a)!
-	b, pb := emu.operand(inst.b)!
-	c, pc := emu.operand(inst.c)!
+fn (mut e Emulator) execute_instruction(id int, mut undo EmulationUndo) ! {
+	inst := e.function.insts[id]
+	a, pa := e.operand(inst.a)!
+	b, pb := e.operand(inst.b)!
+	c, pc := e.operand(inst.c)!
 	mut value := u64(0)
 	mut poison := false
 	match inst.op {
 		.nop {}
 		.constant { value = inst.imm & width_mask(inst.bits) }
-		.undef { poison = true }
-		.entry_reg {
-			value = emu.state.initial[inst.reg] & width_mask(inst.bits)
-			poison = !emu.state.initial_known[inst.reg]
-		}
 		.get_reg {
-			value = emu.state.registers[inst.reg] & width_mask(inst.bits)
-			poison = !emu.state.register_known[inst.reg]
+			value = e.registers[inst.reg] & width_mask(inst.bits)
+			poison = !e.known[inst.reg]
 		}
 		.set_reg {
-			emu.state.registers[inst.reg] = a & width_mask(inst.bits)
-			emu.state.register_known[inst.reg] = !pa
+			e.registers[inst.reg] = a & width_mask(inst.bits)
+			e.known[inst.reg] = !pa
 		}
+		.undef { poison = true }
 		.load {
-			if pa { return error('load uses an unspecified address') }
-			bytes := emu.read_memory(a, (inst.bits + 7) / 8)!
-			for index, byte in bytes { value |= u64(byte) << (8 * index) }
+			if pa { return error('undefined load address') }
+			bytes := e.read_memory(a, (inst.bits + 7) / 8)!
+			for i, byte in bytes { value |= u64(byte) << (8 * i) }
 			value &= width_mask(inst.bits)
 		}
 		.store {
-			if pa || pb { return error('store consumes an unspecified address or value') }
-			mut bytes := []u8{len: (inst.bits + 7) / 8}
-			for index in 0 .. bytes.len { bytes[index] = u8(b >> (8 * index)) }
-			emu.write_bytes(a, &bytes, false)!
+			if pa || pb { return error('undefined value used by a store') }
+			bytes := []u8{len: (inst.bits + 7) / 8, init: u8(b >> (8 * index))}
+			e.store_bytes(a, &bytes, true, mut undo)!
 		}
 		.trap_if {
-			if pa { return error('trap condition is unspecified') }
-			if a != 0 { return error('explicit trap at 0x${inst.address:x}') }
-		}
-		.unknown {
-			return error('unsupported instruction effect: ${emu.function.effects[int(inst.imm)].name}')
+			if pa || a != 0 { return error('undefined or raised trap at 0x${inst.address:x}') }
 		}
 		.call {
-			returned, unspecified := emu.execute_call(&emu.function.calls[int(inst.imm)], false)!
-			value = returned & width_mask(inst.bits)
-			poison = unspecified
+			value = e.execute_model(&e.function.calls[int(inst.imm)], mut undo)! & width_mask(inst.bits)
 		}
+		.unknown { return error('unknown effect: ${e.function.effects[int(inst.imm)].name}') }
 		.intrinsic {
-			site := &emu.function.intrinsics[int(inst.imm)]
+			site := &e.function.intrinsics[int(inst.imm)]
 			mut args := []u64{}
-			for argument in site.args { args << emu.known_value(argument)! }
+			for arg in site.args {
+				v, p := e.operand(arg)!
+				if p { return error('intrinsic argument is undefined') }
+				args << v
+			}
 			mut trace := EvalTrace{}
-			emu.state.intrinsics[id] = intrinsic_values(site, &args, inst.address, EvalOptions{}, mut trace)!
+			e.intrinsics[id] = intrinsic_values(site, &args, inst.address, EvalOptions{}, mut trace)!
 		}
 		.intrinsic_result {
-			if int(inst.imm) >= emu.state.intrinsics[inst.a].len {
+			if int(inst.imm) >= e.intrinsics[inst.a].len {
 				return error('intrinsic result is unavailable')
 			}
-			value = emu.state.intrinsics[inst.a][int(inst.imm)] & width_mask(inst.bits)
+			value = e.intrinsics[inst.a][int(inst.imm)] & width_mask(inst.bits)
 		}
-		.phi, .copy_in, .copy_out {
-			return error('SSA/local operations are not supported in register-form emulation')
+		.phi, .entry_reg, .copy_in, .copy_out {
+			return error('SSA operations require register-form lifting')
 		}
 		else {
 			poison = if inst.op == .select {
@@ -325,83 +500,115 @@ fn (mut emu Emulator) execute_step() ! {
 				pa || pb || pc
 			}
 			if poison && inst.op.may_trap() {
-				return error('arithmetic trap depends on an unspecified operand')
+				return error('undefined operand may cause an arithmetic trap')
 			}
 			if !poison {
-				a_bits := if inst.a >= 0 { emu.function.insts[inst.a].bits } else { inst.bits }
-				b_bits := if inst.b >= 0 { emu.function.insts[inst.b].bits } else { inst.bits }
-				value = eval_scalar(inst.op, inst.bits, a, b, c, a_bits, b_bits, inst.imm)!
+				value = eval_scalar(inst.op, inst.bits, a, b, c, if inst.a >= 0 {
+					e.function.insts[inst.a].bits
+				} else {
+					inst.bits
+				}, if inst.b >= 0 { e.function.insts[inst.b].bits } else { inst.bits }, inst.imm)!
 			}
 		}
 	}
-	emu.state.values[id] = value
-	emu.state.poison[id] = poison
-	emu.state.defined[id] = inst.op.has_value()
-	emu.state.position++
+	e.values[id] = value
+	e.defined[id] = inst.op.has_value()
+	e.poison[id] = poison
+	e.cursor++
 }
 
-fn (mut emu Emulator) terminate_step(term &Term) ! {
-	match term.kind {
-		.jump { emu.state.block = term.target }
+fn (mut e Emulator) execute_terminator(mut undo EmulationUndo) ! {
+	t := e.function.blocks[e.block].term
+	match t.kind {
+		.jump {
+			e.block = t.target
+			e.cursor = 0
+		}
 		.branch {
-			condition := emu.known_value(term.cond)!
-			emu.state.block = if condition & 1 != 0 { term.target } else { term.other }
+			condition, poison := e.operand(t.cond)!
+			if poison { return error('branch consumes an undefined value') }
+			e.block = if condition & 1 != 0 { t.target } else { t.other }
+			e.cursor = 0
 		}
 		.ret {
-			value := if term.value >= 0 {
-				emu.known_value(term.value)!
+			if t.value >= 0 {
+				value, poison := e.operand(t.value)!
+				if poison { return error('return consumes an undefined value') }
+				e.result = value
 			} else {
-				reg := result_register(emu.function.abi)
-				if !emu.state.register_known[reg] { return error('return register is unspecified') }
-				emu.state.registers[reg]
+				reg := result_register(e.function.abi)
+				if !e.known[reg] { return error('return register is undefined') }
+				e.result = e.registers[reg]
 			}
-			emu.state.result = value
-			emu.state.finished = true
-			emu.state.reason = 'returned'
-			return
+			e.halted = true
+			e.reason = 'returned'
 		}
 		.tail_call {
-			if term.site < 0 { return error('tail call has no modeled call site') }
-			site := &emu.function.calls[term.site]
-			void_result := site.signature_asserted && site.result_reg < 0
-			value, _ := emu.execute_call(site, true)!
-			emu.state.result = if void_result {
-				none
-			} else {
-				value
+			if t.site < 0 { return error('tail call has no callable interface') }
+			e.result = e.execute_model(&e.function.calls[t.site], mut undo)!
+			e.halted = true
+			e.reason = 'modeled tail call'
+		}
+		.indirect_jump {
+			value, poison := e.operand(t.value)!
+			if poison { return error('indirect jump target is undefined') }
+			mut target := -1
+			for index, block in e.function.blocks {
+				if block.address == value {
+					target = index
+					break
+				}
 			}
-			emu.state.finished = true
-			emu.state.reason = 'modeled tail call returned'
-			return
+			if target < 0 { return error('indirect jump leaves the lifted function') }
+			e.block = target
+			e.cursor = 0
 		}
-		else { return error('cannot execute ${term.kind} at 0x${term.address:x}') }
+		else { return error('cannot execute ${t.kind} terminator') }
 	}
-	emu.state.position = 0
 }
 
-// Step all IR at the current machine address, including its terminator, stopping
-// at a back edge even when it targets the same machine address.
-pub fn (mut emu Emulator) step_instruction() ! {
-	emu.checkpoint('instruction')
-	start := emu.address()
-	for _ in 0 .. 100000 {
-		at_end := emu.state.position >= emu.function.blocks[emu.state.block].instructions.len
-		emu.step()!
-		if emu.state.finished || at_end || emu.address() != start { return }
+// One step is one IR instruction or block terminator. A fault keeps the cursor
+// on the failing operation so editing missing state permits a deliberate retry.
+pub fn (mut e Emulator) step() ! {
+	if e.halted { return error('emulation has returned; rewind or start a new session') }
+	b := &e.function.blocks[e.block]
+	id := if e.cursor < b.instructions.len { b.instructions[e.cursor] } else { -1 }
+	mut undo := e.undo_state(id)
+	e.reason = 'stepped'
+	if id >= 0 {
+		e.execute_instruction(id, mut undo) or {
+			e.reason = err.msg()
+			return err
+		}
+	} else {
+		e.execute_terminator(mut undo) or {
+			e.reason = err.msg()
+			return err
+		}
 	}
-	return error('machine instruction exceeds IR step limit')
+	e.steps++
+	e.remember(undo)
 }
 
-pub fn (mut emu Emulator) run(limit int) ! {
-	if limit < 1 || limit > 1000000 { return error('run limit must be 1..1000000 IR operations') }
-	emu.checkpoint('before run')
-	for _ in 0 .. limit {
-		if emu.state.finished { return }
-		if emu.address() in emu.breakpoints {
-			emu.state.reason = 'breakpoint'
+// Continuing from a breakpoint executes that position once before checking the
+// next position. The budget makes infinite loops an inspectable paused state.
+pub fn (mut e Emulator) run(budget int) ! {
+	if budget < 1 || budget > 1000000 {
+		return error('emulation budget must be 1..1000000 IR steps')
+	}
+	for i in 0 .. budget {
+		if e.halted { return }
+		if i > 0 && e.instruction_start() && e.address() in e.breakpoints {
+			e.reason = 'breakpoint'
 			return
 		}
-		emu.step()!
+		e.step()!
 	}
-	if !emu.state.finished { emu.state.reason = 'step limit' }
+	if !e.halted { e.reason = 'step budget reached' }
+}
+
+fn (e &Emulator) instruction_start() bool {
+	if e.cursor == 0 { return true }
+	block := &e.function.blocks[e.block]
+	return e.function.insts[block.instructions[e.cursor - 1]].address != e.address()
 }

@@ -2,7 +2,7 @@ module main
 
 import json2
 import os
-import ui2
+import ui
 
 const memory_search_column_order = [MemorySearchColumn.address, .bytes, .value, .label, .unit]
 const memory_search_column_preference = 'memory-search-columns.json'
@@ -95,7 +95,7 @@ fn (mut app Workbench) handle_memory_columns(event string) bool {
 			view.columns.order[index], view.columns.order[target] = view.columns.order[target], view.columns.order[index]
 		}
 	}
-	ui2.scroll_to_offset(memory_search_list_id, 0)
+	ui.scroll_to_offset(memory_search_list_id, 0)
 	app.save_memory_search_columns() or {
 		view.note = 'Could not save result column settings.'
 	}

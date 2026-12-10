@@ -79,6 +79,11 @@ fn new_context(img &image.Image, options &Options) DiscoveryContext {
 		if h.frame_depth != unknown_depth && h.prologue_offset > 0 && u64(h.prologue_offset) <= ~u64(0) - h.address {
 			ctx.anchors[h.address + u64(h.prologue_offset)] = h.frame_depth
 		}
+		if img.abi == .windows_arm64 && h.source == 'pdata' {
+			for address, depth in img.arm64_unwind_epilogue_depths(h.address) {
+				if img.is_executable(address) { ctx.anchors[address] = depth }
+			}
+		}
 	}
 	for s in img.sections {
 		if s.name in ['.plt', '.plt.got', '.plt.sec', '.plt.bnd', '__stubs', '__stub_helper'] && s.size <= ~u64(0) - s.address {

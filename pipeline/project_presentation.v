@@ -59,15 +59,31 @@ fn placed_hint(types &project.TypeLibrary, parameter &PlacedParam) ir.TypeHint {
 	base := types.strip(parameter.type_id)
 	if base < 0 { return ir.TypeHint{ bits: 64 } }
 	typ := &types.types[base]
+	if typ.kind == .vector {
+		return if parameter.indirect {
+			ir.TypeHint{ kind: .pointer, bits: 64 }
+		} else {
+			ir.TypeHint{ bits: 64 }
+		}
+	}
 	if parameter.indirect {
 		return ir.TypeHint{ kind: .pointer, bits: 64, spelling: types.spell(parameter.type_id) + ' *' }
 	}
 	if typ.kind == .record {
 		// Aggregates retain their ABI pieces rather than a fictional scalar.
 		part := if parameter.part >= 0 { parameter.part } else { 0 }
-		for leaf in types.leaves(typ.record) {
-			if leaf.offset == u64(part * 8) && leaf.bits in [8, 16, 32, 64] {
-				if parameter.loc.kind == .register && ir.is_vector_register(parameter.loc.reg) && leaf.kind == .floating {
+		reg := parameter.loc.reg
+		if parameter.loc.kind == .register && ir.is_vector_register(reg) {
+			_, bits := if reg >= 170 && reg < 234 {
+				arm64_hfa(types, base)
+			} else {
+				(0), 64
+			}
+			if bits in [32, 64] {
+				for leaf in types.leaves(typ.record) {
+					if leaf.offset != u64(part * (bits / 8)) || leaf.bits != bits || leaf.kind != .floating {
+						continue
+					}
 					return asserted_hint(types, leaf.type_id, ir.TypeHint{ bits: leaf.bits })
 				}
 			}
@@ -75,6 +91,12 @@ fn placed_hint(types &project.TypeLibrary, parameter &PlacedParam) ir.TypeHint {
 		return ir.TypeHint{ bits: 64 }
 	}
 	return asserted_hint(types, parameter.type_id, ir.TypeHint{ bits: 64 })
+}
+
+fn (s &Session) project_signature_at(address u64) ?project.Signature {
+	annotation := s.annotations['func:0x${address:x}'].clone()
+	if annotation.sig.len == 0 { return none }
+	return project.validate_signature(&annotation.sig, &s.types) or { return none }
 }
 
 fn (s &Session) apply_project_presentation(f &ir.Function, facts &analysis.Facts, mut shown ir.Presentation) ! {
@@ -94,16 +116,23 @@ fn (s &Session) apply_project_presentation(f &ir.Function, facts &analysis.Facts
 		placed := place_signature(&signature.types, &signature, f.abi)
 		shown.params.clear()
 		shown.parameter_names.clear()
+		shown.result_regs.clear()
 		shown.variadic = signature.variadic
 		if placed.hidden_result {
-			reg := ir.argument_registers(f.abi)[0]
+			abi := if declared := signature.calling_convention {
+				signature_abi(declared)
+			} else {
+				f.abi
+			}
+			reg := if abi.is_arm64() { 142 } else { ir.argument_registers(abi)[0] }
 			hint := ir.TypeHint{ kind: .pointer, bits: 64, spelling: signature.types.spell(signature.return_type_id) + ' *' }
 			shown.params << ir.PresentedParameter{ reg: reg, name: 'result_storage', typ: hint.clone() }
-			shown.result = hint
-			shown.result_reg = 0
+			shown.result = if abi.is_arm64() { ir.TypeHint{ kind: .void_ } } else { hint }
+			shown.result_reg = if abi.is_arm64() { -1 } else { ir.result_register(abi) }
 		} else if result := placed.result {
 			shown.result = placed_hint(&signature.types, &PlacedParam{ loc: analysis.Location{ reg: result.reg }, type_id: result.type_id })
 			shown.result_reg = result.reg
+			if placed.result_regs.len > 1 { shown.result_regs = placed.result_regs.clone() }
 		} else {
 			shown.result = ir.TypeHint{ kind: .void_ }
 			shown.result_reg = -1

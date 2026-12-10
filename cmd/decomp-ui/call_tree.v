@@ -1,6 +1,6 @@
 module main
 
-import ui2
+import ui
 
 const call_tree_scopes = ['incoming', 'outgoing']
 const call_tree_page_size = 200
@@ -55,7 +55,7 @@ mut:
 	rows     []CallTreeRow
 	scroll   f64
 	viewport f64
-	visible  ui2.VirtualListRange
+	visible  ui.VirtualListRange
 }
 
 struct CallTreeView {
@@ -147,7 +147,7 @@ fn (mut app Workbench) ensure_call_tree() {
 			pane.expanded.clear()
 			pane.selected = ''
 			pane.scroll = 0
-			ui2.scroll_to_offset(call_tree_list_id(side), 0)
+			ui.scroll_to_offset(call_tree_list_id(side), 0)
 		}
 		if root != '' && root !in pane.branches {
 			app.request_call_branch(side, root)

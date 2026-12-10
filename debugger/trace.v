@@ -4,23 +4,36 @@ module debugger
 import crypto.sha256
 import json2
 import os
-import time
+import rand
 
-pub const trace_bytes_limit = 32 * 1024 * 1024
-pub const snapshot_bytes_limit = 256 * 1024
+const trace_byte_limit = 64 * 1024 * 1024
+
+// These are explicit stopped-state captures, not reverse execution or a record
+// of every instruction. Only bytes actually read by the analyst are retained.
+pub struct TraceRecord {
+pub:
+	snapshot     Snapshot
+	runtime_base ?u64
+	static_base  ?u64
+	address      u64
+	bytes        []u8
+	stop_points  []StopPoint
+	capabilities Capabilities
+}
 
 pub struct Trace {
 pub:
 	version       int = 1
-	program       string
+	binary        string
 	binary_sha256 string
-	mapping       ?AddressMap
 pub mut:
-	snapshots []Snapshot
-	dropped   u64
+	records []TraceRecord
+mut:
+	record_sizes   []int @[skip]
+	retained_bytes int   @[skip]
 }
 
-pub fn fingerprint(path string) !string {
+fn binary_hash(path string) !string {
 	mut file := os.open(path)!
 	defer { file.close() }
 	mut digest := sha256.new()
@@ -36,127 +49,102 @@ pub fn fingerprint(path string) !string {
 	return digest.sum([]).hex()
 }
 
-pub fn new_trace(program string, mapping ?AddressMap) !Trace {
-	return Trace{ program: program, binary_sha256: fingerprint(program)!, mapping: mapping }
+pub fn new_trace(binary string) !Trace {
+	return Trace{ binary: os.real_path(binary), binary_sha256: binary_hash(binary)! }
 }
 
-fn validate_snapshot(snapshot &Snapshot) ! {
-	if snapshot.stop_id == 0 || snapshot.threads.len > item_limit || snapshot.frames.len > 64 || snapshot.groups.len > 144 || snapshot.memory.len > 16 {
-		return error('Invalid or oversized debugger snapshot.')
+pub fn (mut trace Trace) append(record TraceRecord) !int {
+	size := json2.encode(record).len
+	if size > trace_byte_limit / 2 {
+		return error('A single stopped-state capture exceeds 32 MiB.')
 	}
-	for group in snapshot.groups {
-		if group.variables.len > item_limit {
-			return error('Too many variables in the debugger snapshot.')
+	// Reserve room for the JSON envelope and cap resident captures as well as
+	// the saved file. Restore size accounting for a caller-provided trace.
+	if trace.record_sizes.len != trace.records.len {
+		trace.record_sizes = []
+		trace.retained_bytes = 0
+		for item in trace.records {
+			item_size := json2.encode(item).len
+			trace.record_sizes << item_size
+			trace.retained_bytes += item_size
 		}
 	}
-	for memory in snapshot.memory {
-		if memory.bytes.len > memory_limit || u64(memory.bytes.len) > ~u64(0) - memory.address {
-			return error('Invalid memory range in the debugger snapshot.')
+	mut removed := 0
+	for trace.records.len > 0 && (trace.records.len >= trace_record_limit || trace.retained_bytes + size > trace_byte_limit - 65536) {
+		trace.retained_bytes -= trace.record_sizes[0]
+		trace.record_sizes.delete(0)
+		trace.records.delete(0)
+		removed++
+	}
+	trace.records << record
+	trace.record_sizes << size
+	trace.retained_bytes += size
+	return removed
+}
+
+fn (trace &Trace) validate() ! {
+	if trace.version != 1 { return error('Unsupported debugger trace version ${trace.version}.') }
+	if trace.binary_sha256.len != 64 || !trace.binary_sha256.bytes().all(it.is_hex_digit()) {
+		return error('Invalid debugger trace binary fingerprint.')
+	}
+	if trace.records.len > trace_record_limit {
+		return error('Debugger trace exceeds ${trace_record_limit} snapshots.')
+	}
+	for record in trace.records {
+		if record.bytes.len > memory_limit {
+			return error('Trace memory capture exceeds ${memory_limit} bytes.')
 		}
-	}
-	if json2.encode(snapshot).len > snapshot_bytes_limit {
-		return error('Debugger snapshot exceeds 256 KiB.')
-	}
-}
-
-// Each stop is one historical state. Refreshing or selecting another thread
-// updates that stop, retaining its explicitly read memory without duplicating
-// the stop history. The oldest stop is evicted at a fixed bound.
-pub fn (mut trace Trace) record(snapshot &Snapshot) ! {
-	validate_snapshot(snapshot)!
-	if trace.snapshots.len > 0 && trace.snapshots.last().stop_id == snapshot.stop_id {
-		memory := trace.snapshots[trace.snapshots.len - 1].memory.clone()
-		owned_snapshot := snapshot.clone()
-		combined := Snapshot{ ...owned_snapshot, memory: memory }
-		validate_snapshot(&combined)!
-		trace.snapshots[trace.snapshots.len - 1] = combined
-		return
-	}
-	if trace.snapshots.len > 0 && trace.snapshots.last().stop_id >= snapshot.stop_id {
-		return error('Debugger stop numbers must increase.')
-	}
-	if trace.snapshots.len == snapshot_limit {
-		trace.snapshots.delete(0)
-		trace.dropped++
-	}
-	trace.snapshots << snapshot.clone()
-}
-
-pub fn (mut trace Trace) record_memory(stop_id u64, memory &Memory) ! {
-	if trace.snapshots.len == 0 || trace.snapshots.last().stop_id != stop_id {
-		return error('The memory read does not belong to the current stop.')
-	}
-	last := trace.snapshots[trace.snapshots.len - 1].clone()
-	mut ranges := last.memory.clone()
-	mut replaced := false
-	for i, range in ranges {
-		if range.address == memory.address {
-			ranges[i] = Memory{ address: memory.address, bytes: memory.bytes.clone() }
-			replaced = true
-			break
+		if record.bytes.len > 0 { validate_memory(record.address, record.bytes.len)! }
+		if record.snapshot.threads.len > 256 || record.snapshot.frames.len > 128 || record.snapshot.groups.len > 32 {
+			return error('Trace state exceeds the inspection limits.')
 		}
-	}
-	if !replaced {
-		if ranges.len == 16 { ranges.delete(0) }
-		ranges << Memory{ address: memory.address, bytes: memory.bytes.clone() }
-	}
-	updated := Snapshot{ ...last, memory: ranges }
-	validate_snapshot(&updated)!
-	trace.snapshots[trace.snapshots.len - 1] = updated
-}
-
-pub fn (mut trace Trace) invalidate_memory(stop_id u64) {
-	if trace.snapshots.len == 0 || trace.snapshots.last().stop_id != stop_id { return }
-	last := trace.snapshots[trace.snapshots.len - 1].clone()
-	trace.snapshots[trace.snapshots.len - 1] = Snapshot{ ...last, memory: [] }
-}
-
-pub fn (trace &Trace) validate() ! {
-	if trace.version != 1 { return error('Unsupported debugger trace version.') }
-	if trace.binary_sha256.len != 64 || trace.binary_sha256.bytes().any(!it.is_hex_digit()) {
-		return error('Invalid debugger trace image fingerprint.')
-	}
-	if trace.snapshots.len > snapshot_limit { return error('Too many debugger snapshots.') }
-	mut previous := u64(0)
-	for snapshot in trace.snapshots {
-		validate_snapshot(&snapshot)!
-		if snapshot.stop_id <= previous { return error('Debugger stop numbers must increase.') }
-		previous = snapshot.stop_id
-	}
-	if mapping := trace.mapping {
-		if mapping.length == 0 || mapping.length - 1 > ~u64(0) - mapping.static_base || mapping.length - 1 > ~u64(0) - mapping.runtime_base {
-			return error('Invalid debugger trace image mapping.')
+		if record.stop_points.len > 288 {
+			return error('Trace stop-point list exceeds the debugger limits.')
+		}
+		for group in record.snapshot.groups {
+			if group.variables.len > 256 {
+				return error('Trace variable group exceeds 256 values.')
+			}
 		}
 	}
 }
 
-pub fn (trace &Trace) save(path string) ! {
+// A staged replacement preserves the previous trace if writing or renaming
+// fails. It never silently truncates history to meet the on-disk size limit.
+pub fn save_trace(path string, trace &Trace) ! {
 	trace.validate()!
-	text := json2.encode(trace)
-	if text.len > trace_bytes_limit { return error('Debugger trace exceeds 32 MiB.') }
-	if os.is_link(path) || (os.exists(path) && !os.is_file(path)) {
-		return error('Choose a regular trace file.')
+	if path == '' || os.is_link(path) || (os.exists(path) && !os.is_file(path)) {
+		return error('Choose a regular file for the debugger trace.')
 	}
-	directory := os.join_path(os.dir(path), '.decomp-trace-${os.getpid()}-${time.now().unix_nano()}')
-	os.mkdir(directory, mode: 0o700)!
-	defer { os.rmdir_all(directory) or {} }
-	staged := os.join_path(directory, 'trace.json')
+	if os.real_path(path) == trace.binary {
+		return error('The trace path cannot replace the executable.')
+	}
+	text := json2.encode(*trace)
+	if text.len > trace_byte_limit {
+		return error('Trace exceeds 64 MiB; start a new capture before saving.')
+	}
+	staged := '${path}.tmp-${rand.uuid_v4()}'
+	defer { os.rm(staged) or {} }
 	os.write_file(staged, text)!
-	$if !windows {
-		os.chmod(staged, 0o600)!
-	}
 	os.rename(staged, path)!
 }
 
-pub fn load_trace(path string, program string) !Trace {
+pub fn load_trace(path string, binary string) !Trace {
+	if !os.is_file(path) || os.file_size(path) > trace_byte_limit {
+		return error('Expected a debugger trace file of at most 64 MiB.')
+	}
 	mut file := os.open(path)!
 	defer { file.close() }
-	bytes := file.read_bytes(trace_bytes_limit + 1)
-	if bytes.len > trace_bytes_limit { return error('Debugger trace exceeds 32 MiB.') }
-	trace := json2.decode[Trace](bytes.bytestr(), strict: true)!
+	// Bound the read as well as checking the pre-open size, including if another
+	// process replaces or grows the file while it is being inspected.
+	data := file.read_bytes(trace_byte_limit + 1)
+	if data.len > trace_byte_limit { return error('Debugger trace exceeds 64 MiB.') }
+	trace := json2.decode[Trace](data.bytestr())!
 	trace.validate()!
-	if trace.binary_sha256 != fingerprint(program)! {
-		return error('The debugger trace belongs to a different executable image.')
+	if trace.binary_sha256 != binary_hash(binary)! {
+		return error('This trace was captured from a different executable image.')
 	}
-	return trace
+	// Rebind the write guard to the actual image opened by this frontend. A
+	// matching executable may have moved since the capture was created.
+	return Trace{ ...trace, binary: os.real_path(binary) }
 }

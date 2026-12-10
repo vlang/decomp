@@ -22,16 +22,25 @@ pub:
 	// The static pipeline can use the same immutable-image premise as load folding.
 	immutable_tables bool
 	// Debug metadata or an analyst signature can identify scalar result storage.
-	result_reg int = -1
+	result_reg   int = -1
+	result_parts []int
+}
+
+fn record_return_parts(mut f ir.Function, block int, address u64, regs &[]int) {
+	for reg in regs {
+		if reg >= 0 && reg < ir.register_count && ir.register_bits(reg) == 64 {
+			_ = read_root(mut f, block, reg, 64, address)
+		}
+	}
 }
 
 // A function's entry convention does not determine its unknown callees.
 // Outgoing calls begin with the image convention and are refined per call.
 fn image_call_abi(img &image.Image) ir.Abi {
 	if img.arch != .aarch64 { return if img.abi == .win64 { .win64 } else { .sysv } }
-	return if img.abi == .darwin_arm64 || img.format == .macho {
+	return if img.abi == .darwin_arm64 {
 		.darwin_arm64
-	} else if img.abi in [.windows_arm64, .win64] || img.format == .pe {
+	} else if img.abi in [.windows_arm64, .win64] {
 		.windows_arm64
 	} else {
 		.aapcs64
@@ -116,6 +125,7 @@ pub fn function_with(img &image.Image, program &discover.Program, graph &discove
 				size := constant(mut f, current, adjustment, 64, last.address)
 				next_sp := binary(mut f, current, .add, sp, size, 64, last.address)
 				set_root(mut f, current, 4, next_sp, 64, last.address)
+				record_return_parts(mut f, current, last.address, &options.result_parts)
 				result := read_root(mut f, current, result_root, 64, last.address)
 				f.set_term(current, ir.Term{ kind: .ret, value: result, address: last.address })
 			}

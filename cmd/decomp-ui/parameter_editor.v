@@ -1,6 +1,6 @@
 module main
 
-import ui2
+import ui
 
 const parameter_name_id = 'parameter-name'
 const parameter_type_id = 'parameter-type'
@@ -66,8 +66,8 @@ fn (mut app Workbench) handle_parameter_event(event string) bool {
 		parameter_name_id, parameter_type_id, 'annotation-parameter-save' {
 			param := app.selected_parameter() or { return true }
 			if !app.parameter_ready(param) { return true }
-			name := ui2.text(parameter_name_id)
-			typ := ui2.text(parameter_type_id)
+			name := ui.text(parameter_name_id)
+			typ := ui.text(parameter_type_id)
 			changes := parameter_changes(param, name, typ)
 			app.annotations.parameter.name = name
 			app.annotations.parameter.typ = typ

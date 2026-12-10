@@ -16,6 +16,9 @@ typedef struct { uint64_t words[2]; } uint80_t;
 typedef struct { uint64_t words[2]; } uint128_t;
 typedef struct { uint64_t words[8]; } uint512_t;
 typedef struct { uint64_t integer, vector; } fd_result;
+typedef struct { uint64_t lanes[3]; } fd_result3;
+typedef struct { uint64_t lanes[4]; } fd_result4;
+typedef struct { uint64_t lanes[8]; } fd_result8;
 static inline fd_result fd_make_result(uint64_t integer, uint64_t vector) {
     return (fd_result){ integer, vector };
 }

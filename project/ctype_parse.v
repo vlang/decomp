@@ -79,7 +79,13 @@ pub fn parse_types_for_target(text &string, abi TargetAbi) !TypeLibrary {
 }
 
 pub fn validate_signature(text &string, types &TypeLibrary) !Signature {
-	mut parser := CTypeParser{ tokens: ctype_lex(text)!, lib: types.clone() }
+	directives := signature_directives(text)!
+	if abi := directives.abi {
+		if abi.is_arm64() != types.target_abi.is_arm64() {
+			return error('calling convention is for a different architecture')
+		}
+	}
+	mut parser := CTypeParser{ tokens: ctype_lex(&directives.declaration)!, lib: types.clone() }
 	spec := parser.specifiers(0)!
 	if spec.is_typedef { return parser.failure('a signature cannot be a typedef') }
 	decl := parser.declarator(false, 0)!
@@ -107,7 +113,24 @@ pub fn validate_signature(text &string, types &TypeLibrary) !Signature {
 		}
 		params << CParameter{ name: name, type_name: parser.lib.spell(param_id), type_id: param_id }
 	}
-	return Signature{ name: decl.name.clone(), return_type: return_type, return_type_id: ret, params: params, variadic: variadic, types: parser.lib }
+	mut locations := []ParameterStorage{}
+	mut result_register := -1
+	if storage := directives.storage {
+		abi := directives.abi or { types.target_abi }
+		locations, result_register = explicit_signature_storage(&storage, abi, &parser.lib, &params, ret, variadic)!
+	}
+	return Signature{
+		name:               decl.name.clone()
+		return_type:        return_type
+		return_type_id:     ret
+		params:             params
+		variadic:           variadic
+		calling_convention: directives.abi
+		has_storage:        directives.storage != none
+		parameter_storage:  locations
+		result_register:    result_register
+		types:              parser.lib
+	}
 }
 
 // parse_type reads an abstract C type, such as `struct Item *` or `int[8]`.

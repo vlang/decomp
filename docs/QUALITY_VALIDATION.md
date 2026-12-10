@@ -72,7 +72,7 @@ The fixes add a type declaration and conservative CFG normalization; they do
 not rewrite emitted function bodies or implement unknown effects. High-level
 switch/default metadata is retained separately from raw machine CFG edges.
 
-## Current-main Decomp build blocker
+## Decomp build blocker observed during this run
 
 The repository-pinned V revision
 `bcc7f9b287e07a8f2dbaaeed4b01c659445840a4` failed compiling the current CLI with
@@ -87,6 +87,13 @@ skipped. The runner returned **exit status 1** because `--require-comparison`
 correctly rejected the missing Decomp workflows. The independent behavior gate
 passed for the executed Ghidra subset. This failed comparison gate is expected
 evidence of the build limitation, not a passing parity claim.
+
+Subsequent platform work supplies a checked-in, fingerprint-verified compiler
+[compatibility patch](OWNERSHIP.md#compiler-compatibility-patch) for that map
+metadata allocation path, and the complete CLI builds with ownership enabled
+under the prepared compiler. That later build does not change any measurement
+or skipped execution recorded in this report; a new comparison run is required
+to obtain Decomp quality evidence for the updated revision.
 
 The new CI workflow tests the harness independently on both Linux host
 architectures. Its manual comparison job retains the pinned compiler and

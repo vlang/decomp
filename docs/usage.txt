@@ -15,6 +15,8 @@ Commands:
   cfg           Export a function's control-flow graph as DOT or --json (--calls includes resolved calls)
   ir            Print the IR (--stage lifted|opt); source addresses are retained
   decompile     Print C-like pseudocode (--function NAME or --address VA, --json)
+  emulate       Execute a function's lifted IR (--function NAME or --address VA)
+                [--state SETUP.json] [--steps N] [--script REQUESTS.jsonl|-]
   export        Write all functions (--out PATH, --single-file, --name FILTER)
   strings       List UTF-8/UTF-16 strings and references (--grep SUBSTRING, --json)
   globals       List recovered data objects (--name SUBSTRING, --json)
@@ -28,14 +30,14 @@ Commands:
   bench         Time whole-program decompilation
   selfcheck     Check IR structure and bounded execution comparisons
   serve         Resident JSON-lines service on stdin/stdout (--read-only)
-  emulate       Interactive IR emulation (--function NAME or --address VA, --state JSON)
-  loaders       List supported loaders and source API version (--json; no FILE)
-  platform      Project revisions, merge/recovery, shared types and match decisions
-                (platform help for options)
   mcp           MCP read tools over stdin/stdout
   libsig        build|merge|info|match|archive (libsig --help for options)
   project       init|check|status|compact FILE [--dir PATH]
                 types FILE [--json] [--replace-from HEADER [--expect-types SHA256]]
+  workspace     status|snapshot|history|merge|restore|recover FILE [--project DIR]
+                types-export|types-import|index|search FILE [OPTIONS]
+                compare OLD NEW [--project DIR] [--record JSON]
+                See docs/platform-workspace.md for preview/apply and revision flags.
   analysis      FILE [--json]
                 [--record JSON | --from FILE] [--expect-analysis SHA256] [--dry-run]
   bookmark      FILE list|set|remove [--address VA] [--type TYPE] [--category NAME]
@@ -56,9 +58,9 @@ Commands:
 Common: --project DIR, --no-project, --force, --no-gap-scan, --jobs N
 Names:  --libsig FILE (repeatable), --libsig-only, --no-libsig, --no-strnames
 Debug:  --pdb FILE, --no-debug
-Loader: --loader auto|elf|pe|macho|raw|ihex|srec
-        Firmware: --arch x86_64|aarch64 [--abi ABI] [--base VA] [--entry VA]
-                  [--permissions r|rw|rx|rwx]
+Input:  --format auto|raw|ihex|srec, --arch x86_64|aarch64
+        --abi sysv|win64|darwin|aapcs64|darwin_arm64|windows_arm64
+        --base VA, --entry VA, --byte-order little
 Output: --json where listed, --addresses on decompile/export
 Checks: --verify and --seeds N on decompile/export/bench; selfcheck defaults to 4
 
@@ -107,11 +109,23 @@ disables them. Verification is conditional on these assumptions.
 Resident text pages retain the complete facts. analysis_overrides reads the log;
 analysis_override applies record/records with dry_run and expect_analysis.
 changes_since reports confirmed changed function text and removed addresses.
-refresh_stats reports prepared/decompiled/reused function counts. Comments and
-local-name edits reuse machine facts and recheck only affected output readers.
-Other edits use full preparation. project_revision returns a project state digest;
-annotate accepts expect_project to reject a stale editor under the edit lock.
-See docs/PLATFORM.md, docs/EMULATION.md and docs/EXTENSIONS.md for new workflows.
+Comment and local-name edits re-render affected functions when dependency checks
+prove analysis is unchanged. Other edits retain the full refresh path.
+resident_stats reports the most recent refresh kind and recomputed function count.
+
+Raw inputs require --arch and --base. Intel HEX and Motorola S-record inputs
+require --arch and an entry record or --entry. Sparse gaps remain unmapped.
+Firmware projects also bind the loader, processor, base, entry, and ABI.
+See docs/platform-inputs.md for the accepted format subsets and extension API.
+
+Emulation uses explicit registers, bounded mapped memory, reversible local edits,
+and analyst-selected call models. Unknown effects and unresolved loader state
+stop execution. It does not execute a guest operating system or arbitrary callees.
+Resident emulation operations: emulation_start, emulation_status, emulation_step,
+emulation_run, emulation_rewind, emulation_register, emulation_memory,
+emulation_write, emulation_initialize, emulation_model, emulation_breakpoint.
+See docs/platform.md for setup JSON, limits, and debugger/workspace documentation.
 
 Build: make (V with -ownership support and a C compiler).
 Test:  make check && make test
+Platform/desktop: make platform-test PLATFORM_ARGS=--ui

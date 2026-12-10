@@ -1,6 +1,6 @@
 module main
 
-import ui2
+import ui
 
 const symbol_query_id = 'symbol-query'
 const symbol_page_size = 200
@@ -46,7 +46,7 @@ mut:
 	note           string
 	scroll         f64
 	viewport       f64
-	visible        ui2.VirtualListRange
+	visible        ui.VirtualListRange
 }
 
 fn (row WorkbenchSymbol) location() string {
@@ -115,7 +115,7 @@ fn (mut app Workbench) receive_symbols_page(update Update) {
 	app.symbol_browser.selected = if app.symbol_browser.rows.len > 0 { 0 } else { -1 }
 	app.restore_result_selection(.symbols)
 	app.symbol_browser.scroll = 0
-	ui2.scroll_to_offset(symbol_list_id, 0)
+	ui.scroll_to_offset(symbol_list_id, 0)
 }
 
 fn (app &Workbench) selected_symbol() ?WorkbenchSymbol {
@@ -143,7 +143,7 @@ fn (mut app Workbench) handle_symbol_event(event string) bool {
 				app.request_symbols_page(0)
 			}
 		}
-		symbol_query_id { app.symbol_browser.query = ui2.text(symbol_query_id) }
+		symbol_query_id { app.symbol_browser.query = ui.text(symbol_query_id) }
 		'symbols-search' { app.request_symbols_page(0) }
 		'symbols-prev', 'symbols-next' {
 			if app.symbol_browser.query == app.symbol_browser.applied_query {

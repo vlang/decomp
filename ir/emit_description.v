@@ -9,6 +9,24 @@ pub fn effective_presentation(f &Function, supplied &Presentation) Presentation 
 	return shown.clone()
 }
 
+pub fn packed_result_type(lanes int) string {
+	return if lanes == 2 { 'fd_result' } else { 'fd_result${lanes}' }
+}
+
+fn packed_result_part(value &string, lanes int, index int) string {
+	if lanes == 2 {
+		return *value + if index == 0 { '.integer' } else { '.vector' }
+	}
+	return '${*value}.lanes[${index}]'
+}
+
+fn pack_result(values &[]string) string {
+	if values.len == 2 {
+		return 'fd_make_result(${values[0]}, ${values[1]})'
+	}
+	return '(${packed_result_type(values.len)}){ { ${values.join(', ')} } }'
+}
+
 // signature accepts an effective presentation, including sanitized names and
 // withdrawn likely choices, and returns the declaration line printed by emit.
 pub fn signature(f &Function, shown &Presentation) string {
@@ -25,7 +43,7 @@ pub fn signature(f &Function, shown &Presentation) string {
 	if shown.variadic { params << '...' }
 	param_text := if params.len == 0 { 'void' } else { params.join(', ') }
 	return_type := if shown.result_regs.len > 1 {
-		'fd_result'
+		packed_result_type(shown.result_regs.len)
 	} else if shown.result.kind == .bits && shown.result.bits == 0 {
 		c_type(f.result_bits)
 	} else {

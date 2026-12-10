@@ -80,7 +80,6 @@ fn parse_function_tag(text &string) !FunctionTag {
 }
 
 pub fn (p &Project) function_tags() ![]FunctionTag {
-	p.ensure_current_generation()!
 	path := regular_project_file(&p.path, function_tags_file)!
 	text := read_bounded(path, function_tags_limit, true)!
 	mut tags := []FunctionTag{}
@@ -93,7 +92,6 @@ pub fn (p &Project) function_tags() ![]FunctionTag {
 		tags << tag
 	}
 	tags.sort(a.name < b.name)
-	p.ensure_current_generation()!
 	return tags
 }
 

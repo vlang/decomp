@@ -7,6 +7,11 @@ fn checked_add(a u64, b u64) ?u64 {
 }
 
 fn first_range(file &[]u8, sections &map[string]Span, unit &Unit, ranges Attr) ?u64 {
+	range := first_pc_range(file, sections, unit, ranges)?
+	return range.start
+}
+
+fn first_pc_range(file &[]u8, sections &map[string]Span, unit &Unit, ranges Attr) ?PcRange {
 	if unit.version < 5 {
 		span := sections['.debug_ranges']
 		if span.start > span.end || ranges.value >= u64(span.end - span.start) { return none }
@@ -22,8 +27,7 @@ fn first_range(file &[]u8, sections &map[string]Span, unit &Unit, ranges Attr) ?
 				continue
 			}
 			if end <= begin { continue }
-			checked_add(base, end)?
-			return checked_add(base, begin)
+			return PcRange{checked_add(base, begin)?, checked_add(base, end)?}
 		}
 		return none
 	}
@@ -80,15 +84,24 @@ fn first_range(file &[]u8, sections &map[string]Span, unit &Unit, ranges Attr) ?
 			}
 			else { return none }
 		}
-		if end > begin { return begin }
+		if end > begin { return PcRange{begin, end} }
 	}
 	return none
 }
 
 fn entry_address(file &[]u8, sections &map[string]Span, unit &Unit, index int) ?u64 {
-	if low := unit.attr(index, 0x11) { return attr_address(file, sections, unit, low) }
-	ranges := unit.attr(index, 0x55)?
-	return first_range(file, sections, unit, ranges)
+	entry := unit.attr(index, 0x52) or { Attr{ kind: .unsupported } }
+	if address := attr_address(file, sections, unit, entry) { return address }
+	base := if low := unit.attr(index, 0x11) {
+		attr_address(file, sections, unit, low)?
+	} else {
+		ranges := unit.attr(index, 0x55)?
+		first_range(file, sections, unit, ranges)?
+	}
+	if entry.kind in [.number, .signed] && i64(entry.value) >= 0 {
+		return checked_add(base, entry.value)
+	}
+	return base
 }
 
 fn fixed_address(file &[]u8, sections &map[string]Span, unit &Unit, index int) ?u64 {

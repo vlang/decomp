@@ -1,18 +1,18 @@
 module main
 
-import ui2
+import ui
 import math
 
 const code_font_size = 12.0
 
 struct CodeDocument {
 	text string
-	runs []ui2.TextRun
+	runs []ui.TextRun
 }
 
-fn code_theme() ui2.CodeEditorTheme {
-	return ui2.CodeEditorTheme{
-		...ui2.code_editor_theme(true)
+fn code_theme() ui.CodeEditorTheme {
+	return ui.CodeEditorTheme{
+		...ui.code_editor_theme(true)
 		background:        panel_bg
 		foreground:        text_fg
 		gutter_background: panel_bg
@@ -27,18 +27,18 @@ fn code_theme() ui2.CodeEditorTheme {
 
 struct CodeHighlighter {
 	text    string
-	theme   ui2.CodeEditorTheme
-	base    ui2.TextStyle
+	theme   ui.CodeEditorTheme
+	base    ui.TextStyle
 	matches []MemorySelection
 mut:
-	runs  []ui2.TextRun
-	kind  ui2.CodeTokenKind
+	runs  []ui.TextRun
+	kind  ui.CodeTokenKind
 	start int
 	end   int
 }
 
 // Share a run across adjacent spans of the same token kind.
-fn (mut out CodeHighlighter) emit(end int, kind ui2.CodeTokenKind) {
+fn (mut out CodeHighlighter) emit(end int, kind ui.CodeTokenKind) {
 	if end <= out.end {
 		return
 	}
@@ -51,7 +51,7 @@ fn (mut out CodeHighlighter) emit(end int, kind ui2.CodeTokenKind) {
 
 fn (mut out CodeHighlighter) flush() {
 	if out.start < out.end {
-		out.runs << ui2.TextRun{
+		out.runs << ui.TextRun{
 			text:  out.text[out.start..out.end]
 			style: out.theme.token_style(out.kind, out.base)
 		}
@@ -69,8 +69,8 @@ fn highlight_code_with_matches(text string, kind UpdateKind, matches []MemorySel
 		text:    text
 		theme:   theme
 		matches: matches
-		base:    ui2.TextStyle{
-			...ui2.code_editor_text_style(ui2.CodeEditorConfig{ font_size: code_font_size, theme: theme })
+		base:    ui.TextStyle{
+			...ui.code_editor_text_style(ui.CodeEditorConfig{ font_size: code_font_size, theme: theme })
 			valign: .middle
 			lines:  1
 		}
@@ -157,13 +157,13 @@ fn highlight_assembly_line(text string, start int, end int, mut out CodeHighligh
 		}
 		word := text[i..word_end]
 		kind := if text[i].is_digit() {
-			if instruction { ui2.CodeTokenKind.number } else { ui2.CodeTokenKind.attribute }
+			if instruction { ui.CodeTokenKind.number } else { ui.CodeTokenKind.attribute }
 		} else if instruction {
 			assembly_operand_kind(word)
 		} else if word in ['block', 'end'] {
-			ui2.CodeTokenKind.keyword
+			ui.CodeTokenKind.keyword
 		} else {
-			ui2.CodeTokenKind.plain
+			ui.CodeTokenKind.plain
 		}
 		out.emit(word_end, kind)
 		i = word_end
@@ -183,9 +183,9 @@ fn (mut out CodeHighlighter) mark_instruction_matches(address_text string, bytes
 		end_offset := bytes_start + 2 * int(math.min(end, range.end) - address)
 		out.emit(start_offset, .comment)
 		out.flush()
-		out.runs << ui2.TextRun{
+		out.runs << ui.TextRun{
 			text:  out.text[start_offset..end_offset]
-			style: ui2.TextStyle{
+			style: ui.TextStyle{
 				...out.base
 				color:            memory_match_fg
 				background_color: memory_match_bg
@@ -196,7 +196,7 @@ fn (mut out CodeHighlighter) mark_instruction_matches(address_text string, bytes
 	}
 }
 
-fn assembly_operand_kind(word string) ui2.CodeTokenKind {
+fn assembly_operand_kind(word string) ui.CodeTokenKind {
 	if word in ['byte', 'word', 'dword', 'fword', 'qword', 'tbyte', 'xmmword', 'ymmword', 'zmmword',
 		'ptr', 'bcst', 'far', 'near'] {
 		return .type
@@ -227,7 +227,7 @@ fn highlight_c(text string, mut out CodeHighlighter) {
 		start := i
 		c := text[i]
 		next := if i + 1 < text.len { text[i + 1] } else { u8(0) }
-		mut kind := ui2.CodeTokenKind.plain
+		mut kind := ui.CodeTokenKind.plain
 		i++
 		if c == `/` && next == `/` {
 			i = text.index_after('\n', i + 1) or { text.len }
@@ -289,7 +289,7 @@ fn highlight_c(text string, mut out CodeHighlighter) {
 	}
 }
 
-fn c_word_kind(text string, start int, end int) ui2.CodeTokenKind {
+fn c_word_kind(text string, start int, end int) ui.CodeTokenKind {
 	word := text[start..end]
 	if word in ['auto', 'break', 'case', 'const', 'continue', 'default', 'do', 'else', 'enum',
 		'extern', 'for', 'goto', 'if', 'inline', 'register', 'restrict', 'return', 'sizeof', 'static',
@@ -309,10 +309,10 @@ fn c_word_kind(text string, start int, end int) ui2.CodeTokenKind {
 	return if next < text.len && text[next] == `(` { .function } else { .plain }
 }
 
-// ui2 supplies the gutter and scrolling. Its text area takes custom runs.
-fn apply_code_runs(element ui2.Element, text_id string, runs []ui2.TextRun) ui2.Element {
+// ui supplies the gutter and scrolling. Its text area takes custom runs.
+fn apply_code_runs(element ui.Element, text_id string, runs []ui.TextRun) ui.Element {
 	if element.id == text_id {
-		return ui2.Element{
+		return ui.Element{
 			...element
 			text_runs: runs
 		}
@@ -320,7 +320,7 @@ fn apply_code_runs(element ui2.Element, text_id string, runs []ui2.TextRun) ui2.
 	if element.children.len == 0 {
 		return element
 	}
-	return ui2.Element{
+	return ui.Element{
 		...element
 		children: element.children.map(apply_code_runs(it, text_id, runs))
 	}

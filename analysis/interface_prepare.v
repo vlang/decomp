@@ -26,10 +26,11 @@ fn untouched_entries(f &ir.Function, cfg &ir.Cfg) []RegisterSet {
 		for block in cfg.order {
 			mut set := out[block]
 			for id in f.blocks[block].instructions {
-				if f.insts[id].op in [.call, .unknown] {
-					for reg in 0 .. ir.register_count {
-						if effect_writes(f, f.insts[id], reg) { set.remove(reg) }
-					}
+				inst := f.insts[id]
+				if inst.op == .call {
+					for reg in f.calls[int(inst.imm)].written_registers(f.abi) { set.remove(reg) }
+				} else if inst.op == .unknown {
+					for reg in f.effects[int(inst.imm)].writes { set.remove(reg) }
 				}
 			}
 			for successor in cfg.successors[block] {

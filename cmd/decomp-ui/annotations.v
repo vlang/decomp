@@ -1,7 +1,7 @@
 module main
 
 import os
-import ui2
+import ui
 
 const annotation_name_id = 'annotation-name'
 const annotation_signature_id = 'annotation-signature'
@@ -135,7 +135,7 @@ fn annotation_changes(current ServiceAnnotationFields, draft_name string, draft_
 // AppKit reports UTF-16 positions. The comment, block, and edge rows do not
 // start with the instruction address column and cannot acquire a line comment.
 fn listing_instruction_at(text string, location int) ?string {
-	caret := ui2.code_editor_selection_from_native(text, location, 0).caret
+	caret := ui.code_editor_selection_from_native(text, location, 0).caret
 	mut offset := 0
 	for line in text.split('\n') {
 		offset += line.runes().len + 1
@@ -161,8 +161,8 @@ fn listing_instruction_at(text string, location int) ?string {
 
 fn (app &Workbench) caret_instruction() ?string {
 	if app.page != .code || app.listing.text == '' { return none }
-	id := ui2.code_editor_text_id('listing-${app.generation}-${app.selected}')
-	return listing_instruction_at(app.listing.text, ui2.text_area_caret(id))
+	id := ui.code_editor_text_id('listing-${app.generation}-${app.selected}')
+	return listing_instruction_at(app.listing.text, ui.text_area_caret(id))
 }
 
 fn (mut app Workbench) show_annotations(instruction string) {
@@ -249,14 +249,14 @@ fn (mut app Workbench) handle_annotation_event(event string) bool {
 		annotation_name_id, annotation_signature_id, annotation_type_id, annotation_comment_id {
 			if app.annotation_ready() {
 				if app.annotations.current.can_rename {
-					app.annotations.name = ui2.text(annotation_name_id)
+					app.annotations.name = ui.text(annotation_name_id)
 				}
 				if app.annotations.target.data {
-					app.annotations.typ = ui2.text(annotation_type_id)
+					app.annotations.typ = ui.text(annotation_type_id)
 				} else if !app.annotations.target.instruction {
-					app.annotations.sig = ui2.text(annotation_signature_id)
+					app.annotations.sig = ui.text(annotation_signature_id)
 				}
-				app.annotations.comment = ui2.text(annotation_comment_id)
+				app.annotations.comment = ui.text(annotation_comment_id)
 				app.annotations.note = ''
 				app.annotations.error = ''
 			}
@@ -273,8 +273,8 @@ fn (mut app Workbench) handle_annotation_event(event string) bool {
 				current := app.annotations.current
 				target := app.annotations.target
 				if target.data {
-					changes := data_annotation_changes(current, ui2.text(annotation_name_id),
-						ui2.text(annotation_type_id), ui2.text(annotation_comment_id))
+					changes := data_annotation_changes(current, ui.text(annotation_name_id),
+						ui.text(annotation_type_id), ui.text(annotation_comment_id))
 					if changes.len > 0 {
 						mut args := ['annotate', app.path, 'global', target.address]
 						args << changes
@@ -282,8 +282,8 @@ fn (mut app Workbench) handle_annotation_event(event string) bool {
 					}
 					return true
 				}
-				sig := if target.instruction { '' } else { ui2.text(annotation_signature_id) }
-				changes := annotation_changes(current, ui2.text(annotation_name_id), sig, ui2.text(annotation_comment_id))
+				sig := if target.instruction { '' } else { ui.text(annotation_signature_id) }
+				changes := annotation_changes(current, ui.text(annotation_name_id), sig, ui.text(annotation_comment_id))
 				if changes.len > 0 {
 					kind := if target.instruction { 'line' } else { 'func' }
 					mut args := ['annotate', app.path, kind, target.address]
@@ -311,11 +311,11 @@ fn (mut app Workbench) write_annotations(args []string, note string) {
 fn save_function_annotations(cli string, args []string, note string, results chan AnnotationWrite) {
 	run_parity_command(cli, args) or {
 		results <- AnnotationWrite{ error: err.msg() }
-		ui2.request_refresh()
+		ui.request_refresh()
 		return
 	}
 	results <- AnnotationWrite{ note: note }
-	ui2.request_refresh()
+	ui.request_refresh()
 }
 
 fn (mut app Workbench) collect_annotation_write() {

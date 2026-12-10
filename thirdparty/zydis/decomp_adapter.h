@@ -16,7 +16,7 @@ typedef struct fd_x86_operand {
 
 typedef struct fd_x86_instruction {
     int length, count, visible_count, category, operand_width, address_width;
-    int rep, repne, locked, encoding;
+    int rep, repne, locked, encoding, evex_sae, evex_zeroing;
     int displacement_offset, displacement_size, immediate_offset, immediate_size;
     uint32_t flags_read, flags_written, flags_undefined;
     char mnemonic[32];
@@ -41,6 +41,9 @@ static int fd_x86_decode(const uint8_t *bytes, size_t count, uint64_t address,
     out->operand_width = instruction.operand_width;
     out->address_width = instruction.address_width;
     out->encoding = instruction.encoding;
+    out->evex_sae = instruction.encoding == ZYDIS_INSTRUCTION_ENCODING_EVEX && instruction.avx.has_sae;
+    out->evex_zeroing = instruction.encoding == ZYDIS_INSTRUCTION_ENCODING_EVEX &&
+        instruction.avx.mask.mode == ZYDIS_MASK_MODE_ZEROING;
     out->displacement_offset = instruction.raw.disp.offset;
     out->displacement_size = instruction.raw.disp.size / 8;
     out->immediate_offset = instruction.raw.imm[0].offset;
@@ -88,7 +91,12 @@ static int fd_x86_decode(const uint8_t *bytes, size_t count, uint64_t address,
         dst->visible = i < instruction.operand_count_visible;
         switch (op->type) {
             case ZYDIS_OPERAND_TYPE_REGISTER:
-                dst->kind = 1; dst->reg = op->reg.value; break;
+                dst->kind = 1; dst->reg = op->reg.value;
+                /* Zydis reports the disabled EVEX writemask as a K0 operand. */
+                if (i == 1 && instruction.encoding == ZYDIS_INSTRUCTION_ENCODING_EVEX &&
+                    instruction.avx.mask.mode == ZYDIS_MASK_MODE_DISABLED &&
+                    op->reg.value == ZYDIS_REGISTER_K0) dst->read = 0;
+                break;
             case ZYDIS_OPERAND_TYPE_IMMEDIATE:
                 dst->kind = 2; dst->immediate = op->imm.value.u;
                 dst->is_signed = op->imm.is_signed; dst->is_relative = op->imm.is_relative;

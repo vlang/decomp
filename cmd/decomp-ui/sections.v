@@ -1,6 +1,6 @@
 module main
 
-import ui2
+import ui
 
 const section_query_id = 'section-query'
 const section_list_id = 'section-results'
@@ -57,7 +57,7 @@ mut:
 	note             string
 	scroll           f64
 	viewport         f64
-	visible          ui2.VirtualListRange
+	visible          ui.VirtualListRange
 }
 
 fn (app &Workbench) selected_section() ?SectionRow {
@@ -115,7 +115,7 @@ fn (mut app Workbench) receive_sections(update Update) {
 	app.sections.details = SectionDetails{}
 	app.sections.detail_note = ''
 	app.sections.scroll = 0
-	ui2.scroll_to_offset(section_list_id, 0)
+	ui.scroll_to_offset(section_list_id, 0)
 	app.restore_result_selection(.sections)
 	if app.sections.selected < 0 && update.sections.rows.len > 0 { app.select_section(0) }
 }
@@ -170,7 +170,7 @@ fn (mut app Workbench) handle_section_event(event string) bool {
 	view := &app.sections
 	if view.busy { return true }
 	match event {
-		section_query_id { app.sections.query = ui2.text(section_query_id) }
+		section_query_id { app.sections.query = ui.text(section_query_id) }
 		'section-search' { app.request_sections(0) }
 		'section-prev' {
 			if view.cursor > 0 { app.request_sections(view.cursor - section_page_size) }

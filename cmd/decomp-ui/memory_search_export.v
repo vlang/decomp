@@ -3,7 +3,7 @@ module main
 import encoding.csv
 import os
 import rand
-import ui2
+import ui
 
 fn (hit &ServiceMemoryBytes) result_cell(column MemorySearchColumn) string {
 	return match column {
@@ -55,16 +55,16 @@ fn (mut app Workbench) handle_memory_result_export(event string) bool {
 			app.status = 'Could not format the selected rows.'
 			return true
 		}
-		app.status = if ui2.set_clipboard_text(text.trim_string_right('\n')) {
+		app.status = if ui.set_clipboard_text(text.trim_string_right('\n')) {
 			'Copied ${rows.len} memory search ${if rows.len == 1 { 'row' } else { 'rows' }}.'
 		} else {
 			'Could not copy memory search rows.'
 		}
-	} else if view.has_selectable_matches() && ui2.file_dialog_supported() {
-		paths := ui2.save_file_dialog(
+	} else if view.has_selectable_matches() && ui.file_dialog_supported() {
+		paths := ui.save_file_dialog(
 			title:    'Export Memory Search Results'
 			filename: os.file_name(app.path) + '-memory-search.csv'
-			filters:  [ui2.FileDialogFilter{ name: 'CSV', extensions: ['csv'] }]
+			filters:  [ui.FileDialogFilter{ name: 'CSV', extensions: ['csv'] }]
 		)
 		if paths.len > 0 { app.start_memory_result_csv(paths[0]) }
 	}

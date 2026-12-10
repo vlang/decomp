@@ -192,12 +192,16 @@ fn (s &Session) fill_presentation(index int, analyzed &Analyzed, prepared &Prepa
 		}
 		key := if call.tail { -1 - call.block } else { call.call }
 		call_result, result_reg := call_hint(f, &call, prepared)
-		shown.calls[key] = ir.PresentedCall{ args: args, likely: call.evidence == .likely, open: call.open, result: call_result, result_reg: result_reg }
+		mut displayed := ir.PresentedCall{ args: args, likely: call.evidence == .likely, open: call.open, result: call_result, result_reg: result_reg }
+		s.apply_debug_call_types(call.target, f.abi, mut displayed, mut shown)
+		s.apply_signature_call(f, &call, mut displayed)
+		shown.calls[key] = displayed
 	}
 	s.fill_data_presentation(index, f, prepared, mut shown)
 	s.fill_virtual_presentation(f, facts, prepared, mut shown)
 	s.apply_debug_types(f, mut shown)
 	s.apply_project_presentation(f, facts, mut shown)!
+	s.apply_debug_locals(f, &facts.frame, &s.program.functions[index].instructions, &analyzed.debug_register_writes, mut shown)
 }
 
 fn call_prototype(f &ir.Function, call &analysis.CallArguments, prepared &Prepared) ?analysis.Prototype {

@@ -1,6 +1,6 @@
 module main
 
-import ui2
+import ui
 
 fn run_color(document CodeDocument, token string) u32 {
 	for run in document.runs {
@@ -53,7 +53,7 @@ uint64_t f(void) {
 	assert run_color(doc, '// final line') == theme.comment
 }
 
-fn find_code_area(element ui2.Element, id string) ?ui2.Element {
+fn find_code_area(element ui.Element, id string) ?ui.Element {
 	if element.id == id {
 		return element
 	}
@@ -67,8 +67,8 @@ fn find_code_area(element ui2.Element, id string) ?ui2.Element {
 
 fn test_code_panel_passes_highlighted_runs_to_the_read_only_editor() {
 	doc := highlight_code('return 1;', .pseudocode)
-	pane := code_panel('code', 'Decompiler', ui2.rect(0, 0, 400, 300), doc, '', true)
-	area := find_code_area(pane, ui2.code_editor_text_id('code')) or { panic('Missing text area') }
+	pane := code_panel('code', 'Decompiler', ui.rect(0, 0, 400, 300), doc, '', true)
+	area := find_code_area(pane, ui.code_editor_text_id('code')) or { panic('Missing text area') }
 	assert area.readonly
 	assert area.text == doc.text
 	assert area.text_runs == doc.runs

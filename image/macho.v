@@ -9,29 +9,29 @@ struct MachIndirect {
 	stride  u32
 }
 
+fn macho_fat_table(file &[]u8, magic u32) !(u64, u64) {
+	if magic !in [u32(0xbebafeca), 0xbfbafeca] { return error('unsupported Mach-O magic') }
+	count := u64(read_be32(file, 4)!)
+	stride := if magic == 0xbfbafeca { u64(32) } else { u64(20) }
+	if count > (u64(file.len) - 8) / stride { return error('truncated Mach-O fat header') }
+	return count, stride
+}
+
+fn macho_fat_slice(file &[]u8, p u64, stride u64) !FileSpan {
+	off := if stride == 32 { read_be64(file, p + 8)! } else { u64(read_be32(file, p + 8)!) }
+	size := if stride == 32 { read_be64(file, p + 16)! } else { u64(read_be32(file, p + 12)!) }
+	check_range(file, off, size)!
+	return FileSpan{ offset: int(off), size: int(size) }
+}
+
 fn macho_slice(img &Image) !FileSpan {
 	magic := read32(&img.data, 0)!
 	if magic == 0xfeedfacf { return FileSpan{ size: img.data.len } }
-	if magic !in [u32(0xbebafeca), 0xbfbafeca] { return error('unsupported Mach-O magic') }
-	count := u64(read_be32(&img.data, 4)!)
-	stride := if magic == 0xbfbafeca { u64(32) } else { u64(20) }
-	if count > (u64(img.data.len) - 8) / stride { return error('truncated Mach-O fat header') }
+	count, stride := macho_fat_table(&img.data, magic)!
 	for i in u64(0) .. count {
 		p := 8 + i * stride
 		cpu := read_be32(&img.data, p)!
-		if cpu !in [u32(0x0100000c), 0x01000007] { continue }
-		off := if stride == 32 {
-			read_be64(&img.data, p + 8)!
-		} else {
-			u64(read_be32(&img.data, p + 8)!)
-		}
-		size := if stride == 32 {
-			read_be64(&img.data, p + 16)!
-		} else {
-			u64(read_be32(&img.data, p + 12)!)
-		}
-		check_range(&img.data, off, size)!
-		return FileSpan{ offset: int(off), size: int(size) }
+		if cpu in [u32(0x0100000c), 0x01000007] { return macho_fat_slice(&img.data, p, stride) }
 	}
 	return error('Mach-O fat file has no supported ARM64 or x86-64 slice')
 }

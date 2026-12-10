@@ -491,6 +491,12 @@ fn remove_dead_values(mut f Function) {
 		// branch-local set_reg instructions do not keep its phi alive.
 		if block.term.kind in [.ret, .tail_call] {
 			for value in block.register_out { if value >= 0 { pending << value } }
+		} else if block.term.kind == .ret {
+			for reg in f.observed_returns {
+				if reg >= 0 && reg < block.register_out.len && block.register_out[reg] >= 0 {
+					pending << block.register_out[reg]
+				}
+			}
 		}
 		if block.term.kind == .tail_call && block.term.site >= 0 {
 			pending << f.calls[block.term.site].args

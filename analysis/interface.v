@@ -381,6 +381,11 @@ pub fn analyze_interface(mut f ir.Function, frame &FrameInfo, ctx &InterfaceCont
 			marks.push(value, relevant_result, facts.interface.result.shape.bits)
 		}
 	}
+	for reg in f.observed_returns {
+		for value in returning_values(&f, &cfg, reg) {
+			marks.push(value, relevant_result, 64)
+		}
+	}
 	marks.propagate(&f, &cfg, relevant_result)
 	record_entry_bits(&f, &marks, mut entry_bits)
 	present_call_results(&f, &cfg, ctx, &marks, mut facts.interface)
@@ -420,7 +425,8 @@ pub fn analyze_interface(mut f ir.Function, frame &FrameInfo, ctx &InterfaceCont
 		t := f.blocks[block].term
 		if t.kind == .ret {
 			for reg, value in f.blocks[block].register_out {
-				if value >= 0 && reg != ir.stack_register(f.abi) && !facts.contract.writes.contains(reg) {
+				if value >= 0 && reg != ir.stack_register(f.abi) && reg !in f.observed_returns
+					&& !facts.contract.writes.contains(reg) {
 					f.blocks[block].register_out[reg] = -1
 					facts.stats.return_operands_removed++
 				}

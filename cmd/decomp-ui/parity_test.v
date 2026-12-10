@@ -1,6 +1,6 @@
 module main
 
-import ui2
+import ui
 
 fn test_program_diff_formats_analysis_and_project_changes() {
 	report := format_diff_report('{
@@ -45,7 +45,7 @@ fn test_workspace_tabs_dispatch_and_preserve_bookmark_draft() {
 	assert app.bookmarks.comment == 'edited'
 	assert app.bookmarks.selected == 0
 	app.path = '/tmp/example'
-	view := app.bookmarks_panel(ui2.rect(0, 0, 740, 500))
+	view := app.bookmarks_panel(ui.rect(0, 0, 740, 500))
 	assert view.children.any(it.text == 'Save Changes' && it.enabled)
 	assert view.children.any(it.id == 'bookmark-address' && !it.enabled)
 	app.reset_parity_views()
@@ -68,7 +68,7 @@ fn test_instruction_comment_uses_address_column_and_utf16_offset() {
 	assert listing_instruction_at(text, 0) == none
 	for address in ['0x10', '0x11'] {
 		_, selection := listing_reference_range(text, address) or { panic('missing instruction') }
-		location, _ := ui2.code_editor_selection_to_native(text, selection)
+		location, _ := ui.code_editor_selection_to_native(text, selection)
 		assert listing_instruction_at(text, location) or { '' } == address
 	}
 	// Keep the caret at a row boundary where Unicode widths make a difference.

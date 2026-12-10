@@ -32,8 +32,11 @@ the zero register according to the encoding; writes to XZR/WZR are discarded.
 | Bit manipulation | Variable shifts/rotate; `UBFM`, `SBFM`, `BFM`, `EXTR` and aliases; `CLZ`, `CLS`, `RBIT`, `REV16`, `REV32`, `REV` |
 | Memory | Integer and FP/SIMD loads/stores of 8–128 bits, signed loads, literal loads, unsigned/scaled and unscaled offsets, register offsets with extension/shift, pre/post-index writeback, pairs and non-temporal pairs; acquire/release transfers retain sequential value effects |
 | Control flow | `B`, `BL`, `BR`, `BLR`, `RET`, conditional `B`, `CBZ`, `CBNZ`, `TBZ`, `TBNZ`; traps and unresolved transfers remain explicit |
+| Pointer authentication | `BRAA/BRAB`, `BLRAA/BLRAB` and their zero-modifier forms, `RETAA/RETAB`, instruction- and data-pointer `PAC`/`AUT` register forms and common hints, plus `XPACI`, `XPACD`, and `XPACLRI` |
+| LSE atomics | Single-register `CAS`, `SWP`, `LDADD`, `LDCLR`, `LDEOR`, `LDSET`, `LDSMIN/MAX`, and `LDUMIN/MAX` at 8/16/32/64 bits with acquire/release suffixes |
 | Scalar floating point | FP32/FP64 arithmetic, square root, absolute/negate, min/max and number variants, comparisons, select, fused multiply-add/subtract variants, `FMOV`, `SCVTF`, `UCVTF`, `FCVT`, `FCVTZS`, `FCVTZU`, and `FRINTN/M/P/Z/I/X` |
 | NEON integer and floating lanes | 64-/128-bit movement and bitwise operations; integer add/subtract/multiply, comparisons, min/max; FP32/64 arithmetic, comparisons and min/max; immediate moves and bitwise operations; immediate shifts |
+| NEON horizontal reductions | `ADDV`, `SADDLV`, `UADDLV`, `SMINV/SMAXV`, and `UMINV/UMAXV` |
 | NEON lane movement | `DUP`, `UMOV`, `SMOV`, `INS`, `EXT`, `ZIP1/2`, `UZP1/2`, `TRN1/2`, `REV16/32/64`, `CNT`, and `TBL`/`TBX` with one to four table registers |
 | System and hints | `MRS`/`MSR` NZCV; `DMB`, `DSB`, `ISB`, and `YIELD` as ordered intrinsics; `NOP` and branch-target hints |
 
@@ -57,10 +60,19 @@ The floating-point model assumes the default FP environment, as for AMD64.
 Scalar and NEON NaN results follow the
 [ARM64 rules](docs/PARITY.md#architecture-coverage) for that environment.
 FPCR/FPSR changes and unsupported system-register accesses remain opaque.
-Barriers retain ordering in the IR trace but do not simulate multicore memory
-ordering. Pointer authentication, SVE/SME, cryptographic instructions,
-exclusive/LSE atomics, FP16/FP128 arithmetic, unlisted NEON forms, `FRINTA`, and
-unimplemented rounded FP-to-integer variants remain explicit unknown effects.
+Barriers retain ordering in the IR trace. LSE operations preserve sequential
+memory and register effects with naturally aligned accesses. A failing CAS
+writes back the original value, which Arm permits. Multicore atomicity and
+memory ordering are outside the execution model.
+[Arm A64 instruction reference](https://support.arm.com/documentation/ddi0602/2024-09/Base-Instructions/CAS--CASA--CASAL--CASL--Compare-and-swap-word-or-doubleword-in-memory-)
+
+Authenticated calls, jumps, and returns participate in normal CFG recovery.
+Ordered intrinsics retain the pointer and modifier, including implicit LR, SP,
+and zero operands. Concrete execution requires a model for keys, pointer
+configuration, and authentication failures. Exclusive-monitor operations,
+pair CAS, other pointer-authentication forms, SVE/SME, cryptographic instructions,
+FP16/FP128 arithmetic, unlisted NEON forms, `FRINTA`, and unimplemented rounded
+FP-to-integer variants remain explicit unknown effects.
 Unsupported words conservatively read/write the ARM register bank and memory;
 they cannot silently disappear during optimization.
 
@@ -155,10 +167,11 @@ analysis evidence, not recovered source-language types.
 The source dispatch audit accounts for all 565 mnemonic alternatives in
 `sem_vec.rs`. The following families support legacy SSE encodings and their legal VEX forms,
 including 256-bit forms where the ISA provides them. Only XMM0–15/YMM0–15 are
-represented by these handlers. EVEX, MVEX, XOP, MMX, and x87 forms remain unknown.
+represented by these handlers. The EVEX handlers below also cover the full
+32-register ZMM bank.
 
 Vectors are represented as independent 64-bit IR values. Legacy SSE writes
-preserve the upper half of YMM; VEX.128 writes clear it. Scalar register moves,
+preserve bits above the destination; VEX and EVEX writes clear bits above the destination vector length. Scalar register moves,
 scalar memory loads, and three-operand VEX merges have separate behavior.
 
 | Family | Implemented mnemonics; `v` prefixes are accepted for the corresponding VEX forms |
@@ -193,6 +206,20 @@ scalar memory loads, and three-operand VEX merges have separate behavior.
 Aligned packed moves include an explicit alignment check. Memory accesses are
 split into scalar lanes; the interpreter provides a byte-addressed memory map,
 not virtual-memory page permissions or hardware exception restart behavior.
+
+### EVEX and opmask coverage
+
+| Family | Implemented forms |
+| --- | --- |
+| Moves | EVEX `VMOVUPS/UPD/APS/APD`, `VMOVDQA32/64`, and `VMOVDQU8/16/32/64` |
+| Floating point | Packed and scalar add, subtract, multiply, divide, min, max, and square root for FP32/FP64. Unmasked scalar compare-to-flags and FMA 132/213/231 forms |
+| Integer | Packed add/subtract at 8/16/32/64 bits, low multiply at 16/32/64 bits, and dword/qword AND, OR, and XOR |
+| Broadcast and extraction | Unmasked `VBROADCASTSS/SD`, scalar memory broadcasts on supported packed arithmetic, and unmasked `VEXTRACTF/I32X4/32X8/64X2/64X4` |
+| Opmasks | Register-only merge and zero writemasks on supported moves and packed arithmetic. `KMOV`, `KADD`, `KAND`, `KANDN`, `KOR`, `KXOR`, `KXNOR`, and `KNOT` on 8-/16-/32-/64-bit masks |
+
+Masked memory, embedded rounding/SAE, gathers/scatters, and unlisted EVEX
+operations remain explicit unknown effects. Masked memory forms require
+conditional accesses to retain fault suppression.
 
 ### Floating-point assumptions
 
@@ -241,12 +268,11 @@ transformations without inventing hardware behavior for opaque operations.
 
 ## Forms outside the upstream semantic scope
 
-x87/MMX arithmetic and stack state, EVEX/AVX-512, MVEX, XOP, mask registers,
-gathers/scatters, transactional execution, privileged state transitions,
-system calls, port I/O and unlisted operations remain explicit unknowns or
-control-transfer terminators. These were not implemented by the translated
-source semantic families. The decoder retains their available access metadata;
-unsupported x87 and AVX-512 state uses conservative opaque roots.
+x87/MMX arithmetic and stack state, unlisted EVEX and opmask instructions,
+MVEX, XOP, transactional execution, privileged state transitions, system calls,
+and port I/O remain explicit unknowns or control-transfer terminators. The
+decoder retains their available access metadata, including ZMM and opmask
+dependencies and conservative x87 stack roots.
 
 The unknown x87 fallback follows the original's coarse state contract: every
 such instruction reads and writes all eight floating registers and the
@@ -293,7 +319,10 @@ Additional focused tests cover invalid/truncated decoding, RIP-relative and SIB
 addresses, segment effects, implicit operands, call/jump targets, vector upper
 lane writes, ABI access sets, signed memory bit indices, byte-register division,
 division traps, overlapping XADD addresses, undefined double-shift results,
-NaN comparisons, and rejection of unsupported EVEX forms without partial IR.
+NaN comparisons, EVEX aliasing and writemasks, and rejection of unsupported EVEX
+forms without partial IR. The executable fixtures in
+[ARM64 extensions](tests/fixtures/arm64_extensions.s) and
+[x86-64 EVEX](tests/fixtures/x86_evex.s) check binary loading, discovery, lifting, and pseudocode emission.
 The scalar IR tests also exercise conversion boundaries and quotient overflow.
 
 ## Implementation references
@@ -311,3 +340,20 @@ The scalar IR tests also exercise conversion boundaries and quotient overflow.
 The emitted text is analysis-oriented pseudocode with explicit machine-state
 helpers. It is not a promise of recompilable C or recovery of the original
 program's types, declarations, or source structure.
+
+### Instruction coverage comparison
+
+Ghidra 12.2 and Decomp produced pseudocode at all eight ELF fixture entries.
+Decomp's reported unknown effects decreased from 16 in the pre-change build
+at `1810403` to zero. The register-indirect authenticated jump has no static
+target in either tool. Decomp displays the authentication operation and
+Ghidra recovered the call, jump and return shapes.
+
+The same comparison used four entries in the arm64e slice of macOS
+`/bin/ls` and three OpenBLAS Skylake-X routines, `saxpy_k_SKYLAKEX`,
+`daxpy_k_SKYLAKEX`, and `sdot_k_SKYLAKEX`, extracted byte-for-byte
+from the x86-64 `scipy-openblas64` 0.3.34.481.6 wheel into a small ELF.
+Both tools returned pseudocode at those seven entries. Decomp reported zero
+unknown effects after the change, down from six in the Mach-O functions and
+42 in the OpenBLAS routines.
+These counts measure coverage on selected entries.

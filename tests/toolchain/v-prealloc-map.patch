@@ -1,0 +1,40 @@
+diff --git a/vlib/builtin/map.v b/vlib/builtin/map.v
+--- a/vlib/builtin/map.v
++++ b/vlib/builtin/map.v
+@@ -635,9 +635,13 @@
+ 
+ fn (mut m map) reserve_metas(meta_bytes u32) {
+ 	unsafe {
+-		// TODO: use realloc_data here too
+-		x := v_realloc(byteptr(m.metas), int(meta_bytes))
+-		m.metas = &u32(x)
++		// Rehash rebuilds every metadata entry, so no old bytes are needed.
++		// Arena v_realloc copies the new size, which can exceed the old slab.
++		$if prealloc {
++			m.metas = &u32(malloc(int(meta_bytes)))
++		} $else {
++			m.metas = &u32(v_realloc(byteptr(m.metas), int(meta_bytes)))
++		}
+ 		vmemset(m.metas, 0, int(meta_bytes))
+ 	}
+ 	for i := 0; i < m.key_values.len; i++ {
+diff --git a/vlib/builtin/map_d_v3_backend.v b/vlib/builtin/map_d_v3_backend.v
+--- a/vlib/builtin/map_d_v3_backend.v
++++ b/vlib/builtin/map_d_v3_backend.v
+@@ -782,9 +782,13 @@
+ 
+ fn (mut m VMapData) reserve_metas(meta_bytes u32) {
+ 	unsafe {
+-		// TODO: use realloc_data here too
+-		x := v_realloc(byteptr(m.metas), int(meta_bytes))
+-		m.metas = &u32(x)
++		// Rehash rebuilds every metadata entry, so no old bytes are needed.
++		// Arena v_realloc copies the new size, which can exceed the old slab.
++		$if prealloc {
++			m.metas = &u32(malloc(int(meta_bytes)))
++		} $else {
++			m.metas = &u32(v_realloc(byteptr(m.metas), int(meta_bytes)))
++		}
+ 		vmemset(m.metas, 0, int(meta_bytes))
+ 	}
+ 	for i := 0; i < m.key_values.len; i++ {

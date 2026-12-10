@@ -3,7 +3,7 @@ module main
 import encoding.hex
 import math
 import strconv
-import ui2
+import ui
 
 const memory_page_size = 256
 const memory_address_id = 'memory-address'
@@ -84,7 +84,7 @@ mut:
 	reveal           bool
 	scroll           f64
 	viewport         f64
-	visible          ui2.VirtualListRange
+	visible          ui.VirtualListRange
 }
 
 fn (memory &MemoryView) selected_range() ?MemorySelection {
@@ -386,7 +386,7 @@ fn (mut app Workbench) handle_memory_event(event string) bool {
 		}
 		memory_address_id {
 			if !app.memory.reading {
-				app.memory.query = ui2.text(memory_address_id)
+				app.memory.query = ui.text(memory_address_id)
 			}
 		}
 		'memory-go' {

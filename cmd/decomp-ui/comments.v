@@ -1,6 +1,6 @@
 module main
 
-import ui2
+import ui
 
 const comments_query_id = 'comments-query'
 const comments_list_id = 'comments-results'
@@ -25,7 +25,7 @@ mut:
 	detail_note      string
 	scroll           f64
 	viewport         f64
-	visible          ui2.VirtualListRange
+	visible          ui.VirtualListRange
 }
 
 fn (row ProgramTextHit) comment_target() AnnotationTarget {
@@ -96,7 +96,7 @@ fn (mut app Workbench) receive_comments(update Update) {
 	app.comments.detail_text = ''
 	app.comments.detail_note = ''
 	app.comments.scroll = 0
-	ui2.scroll_to_offset(comments_list_id, 0)
+	ui.scroll_to_offset(comments_list_id, 0)
 	app.restore_result_selection(.comments)
 	if app.comments.selected < 0 && app.comments.result.matches.len > 0 {
 		app.select_comment(0)
@@ -150,7 +150,7 @@ fn (mut app Workbench) handle_comments_event(event string) bool {
 	view := &app.comments
 	if view.busy { return true }
 	match event {
-		comments_query_id { app.comments.query = ui2.text(comments_query_id) }
+		comments_query_id { app.comments.query = ui.text(comments_query_id) }
 		'comments-search' { app.request_comments(0) }
 		'comments-prev' {
 			if view.cursor > 0 { app.request_comments(view.cursor - comments_page_size) }

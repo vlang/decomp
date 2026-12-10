@@ -20,6 +20,7 @@ fn arm64_write_vector(mut f ir.Function, block int, reg x86.Register, lanes &[]i
 }
 
 fn lift_arm64_vector(mut f ir.Function, block int, ins &x86.Instruction) bool {
+	if lift_arm64_vector_reduction(mut f, block, ins) { return true }
 	if ins.word & 0x10000000 != 0 || ins.visible_count < 2 { return false }
 	if arm64_vector_immediate(mut f, block, ins) { return true }
 	if arm64_vector_permute(mut f, block, ins) { return true }
@@ -389,4 +390,28 @@ fn arm64_vector_copy(mut f ir.Function, block int, ins &x86.Instruction) bool {
 		return true
 	}
 	return false
+}
+
+fn lift_arm64_vector_reduction(mut f ir.Function, block int, ins &x86.Instruction) bool {
+	op := match ins.mnemonic {
+		'addv', 'saddlv', 'uaddlv' { ir.Op.add }
+		'sminv' { ir.Op.smin }
+		'smaxv' { ir.Op.smax }
+		'uminv' { ir.Op.umin }
+		'umaxv' { ir.Op.umax }
+		else { return false }
+	}
+	dst := &ins.operands[0]
+	src := &ins.operands[1]
+	address := ins.address
+	element := 8 << int((ins.word >> 22) & 3)
+	lanes := arm64_read_vector(mut f, block, src.reg, src.width, address)
+	signed := ins.mnemonic == 'saddlv'
+	mut result := fit(mut f, block, vector_element(mut f, block, &lanes, 0, element, address), dst.width, signed, address)
+	for i in 1 .. src.width / element {
+		value := fit(mut f, block, vector_element(mut f, block, &lanes, i, element, address), dst.width, signed, address)
+		result = binary(mut f, block, op, result, value, dst.width, address)
+	}
+	arm64_write_register(mut f, block, dst.reg, result, address)
+	return true
 }

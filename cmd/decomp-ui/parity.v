@@ -3,7 +3,7 @@ module main
 import json2
 import os
 import strconv
-import ui2
+import ui
 
 enum WorkbenchPage {
 	code
@@ -71,7 +71,7 @@ mut:
 	comment  string
 	scroll   f64
 	viewport f64
-	visible  ui2.VirtualListRange
+	visible  ui.VirtualListRange
 	results  chan BookmarkResult = chan BookmarkResult{cap: 1}
 }
 
@@ -137,7 +137,7 @@ fn (mut app Workbench) choose_diff_target() {
 	if app.path == '' || app.program_diff.busy || app.transfer.job != .idle {
 		return
 	}
-	if !ui2.file_dialog_supported() {
+	if !ui.file_dialog_supported() {
 		if app.page == .transfer {
 			app.transfer.note = 'Drop the destination executable onto this tab.'
 		} else {
@@ -150,7 +150,7 @@ fn (mut app Workbench) choose_diff_target() {
 	} else {
 		'Choose executable to compare'
 	}
-	paths := ui2.open_file_dialog(title: title)
+	paths := ui.open_file_dialog(title: title)
 	if paths.len > 0 {
 		app.set_diff_target(paths[0])
 	}
@@ -169,16 +169,16 @@ fn (mut app Workbench) compare_programs() {
 fn compare_programs_worker(cli string, args []string, results chan DiffResult) {
 	output := run_parity_command(cli, args) or {
 		results <- DiffResult{ err: err.msg() }
-		ui2.request_refresh()
+		ui.request_refresh()
 		return
 	}
 	report := format_diff_report(output) or {
 		results <- DiffResult{ err: 'Invalid Program Diff report: ${err.msg()}' }
-		ui2.request_refresh()
+		ui.request_refresh()
 		return
 	}
 	results <- DiffResult{ text: report }
-	ui2.request_refresh()
+	ui.request_refresh()
 }
 
 fn (mut app Workbench) new_bookmark() {
@@ -268,11 +268,11 @@ fn bookmark_action(cli string, path string, action string, mark Bookmark) ![]Boo
 fn bookmarks_worker(cli string, path string, action string, mark Bookmark, results chan BookmarkResult) {
 	rows := bookmark_action(cli, path, action, mark) or {
 		results <- BookmarkResult{ action: action, err: err.msg() }
-		ui2.request_refresh()
+		ui.request_refresh()
 		return
 	}
 	results <- BookmarkResult{ rows: rows, action: action, mark: mark }
-	ui2.request_refresh()
+	ui.request_refresh()
 }
 
 fn (mut app Workbench) collect_parity_updates() {
@@ -354,10 +354,10 @@ fn (mut app Workbench) handle_parity_event(event string) bool {
 		'bookmark-new' { app.new_bookmark() }
 		'bookmark-save' { app.run_bookmark_action('set') }
 		'bookmark-remove' { app.run_bookmark_action('remove') }
-		'bookmark-address' { app.bookmarks.address = ui2.text(event) }
-		'bookmark-type' { app.bookmarks.kind = ui2.text(event) }
-		'bookmark-category' { app.bookmarks.category = ui2.text(event) }
-		'bookmark-comment' { app.bookmarks.comment = ui2.text(event) }
+		'bookmark-address' { app.bookmarks.address = ui.text(event) }
+		'bookmark-type' { app.bookmarks.kind = ui.text(event) }
+		'bookmark-category' { app.bookmarks.category = ui.text(event) }
+		'bookmark-comment' { app.bookmarks.comment = ui.text(event) }
 		else {
 			if !event.starts_with('bookmark-row:') {
 				return false

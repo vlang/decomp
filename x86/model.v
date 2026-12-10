@@ -123,6 +123,8 @@ pub:
 	repne           bool
 	locked          bool
 	encoding        Encoding
+	evex_sae        bool
+	evex_zeroing    bool
 	// Offsets and encoded sizes in bytes; used to mask link-dependent fields.
 	displacement_offset int
 	displacement_size   int

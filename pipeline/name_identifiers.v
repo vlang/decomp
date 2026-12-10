@@ -37,8 +37,11 @@ fn c_name_rules_for_arch(arch image.Arch) CNameRules {
 		exact[word] = true
 	}
 	first := if arch == .aarch64 { x86.arm_x0 } else { 0 }
-	last := if arch == .aarch64 { ir.register_count } else { x86.arm_x0 }
+	last := if arch == .aarch64 { x86.arm_fpsr + 1 } else { x86.arm_x0 }
 	for reg in first .. last { exact[ir.register_name(reg)] = true }
+	if arch == .x86_64 {
+		for reg in x86.root_zmm0_upper .. x86.num_roots { exact[ir.register_name(reg)] = true }
+	}
 	for stem in ['__entry_register', '__unknown_register', '__clobbered_register', '__call_result'] {
 		exact[stem] = true
 		for bits in [80, 128, 512] { exact['${stem}${bits}'] = true }

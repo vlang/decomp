@@ -2,7 +2,7 @@ module main
 
 import os
 import time
-import ui2
+import ui
 
 const functions_id = 'function-list'
 const filter_id = 'function-filter'
@@ -34,8 +34,8 @@ mut:
 	code_note            string
 	status               string = 'Open or drop an executable to begin.'
 	scroll               f64
-	function_rows        ui2.VirtualListRange
-	function_list_frame  ui2.Rect
+	function_rows        ui.VirtualListRange
+	function_list_frame  ui.Rect
 	list_refresh_queued  bool
 	generation           int
 	requests             chan ServiceRequest = chan ServiceRequest{cap: 8}
@@ -43,10 +43,10 @@ mut:
 	cancel               chan bool           = chan bool{}
 	accounts             []TranslationAccount
 	account_id           string
-	account_picker       ui2.SelectState
+	account_picker       ui.SelectState
 	preference_dir       string
 	model_ids            map[TranslationProvider]string
-	model_picker         ui2.SelectState
+	model_picker         ui.SelectState
 	translation          TranslationView
 	page                 WorkbenchPage
 	program_diff         ProgramDiffView
@@ -88,7 +88,7 @@ mut:
 	account  string
 	note     string
 	started  time.StopWatch
-	timer    ui2.TimerId
+	timer    ui.TimerId
 	document CodeDocument
 	cancel   chan bool
 	updates  chan TranslationResult
@@ -412,15 +412,15 @@ fn (mut app Workbench) collect_updates() {
 
 fn open_picker() {
 	mut app := unsafe { workbench }
-	if !ui2.file_dialog_supported() {
+	if !ui.file_dialog_supported() {
 		app.status = 'Drop an executable onto the window or pass its path on the command line.'
-		ui2.refresh()
+		ui.refresh()
 		return
 	}
-	paths := ui2.open_file_dialog(title: 'Open executable')
+	paths := ui.open_file_dialog(title: 'Open executable')
 	if paths.len > 0 {
 		app.open(paths[0])
-		ui2.refresh()
+		ui.refresh()
 	}
 }
 
@@ -430,7 +430,7 @@ fn on_event(event string) {
 		open_picker()
 		return
 	}
-	if app.handle_workbench_event(event) { ui2.refresh() }
+	if app.handle_workbench_event(event) { ui.refresh() }
 }
 
 fn (mut app Workbench) handle_workbench_event(event string) bool {
@@ -453,17 +453,17 @@ fn (mut app Workbench) handle_workbench_event(event string) bool {
 
 fn (mut app Workbench) dispatch_event(event string) bool {
 	if app.handle_go_to_event(event) { return true }
-	if event == ui2.select_toggle_action(translation_account_id) && !app.account_picker.open {
+	if event == ui.select_toggle_action(translation_account_id) && !app.account_picker.open {
 		app.refresh_accounts()
 	}
-	if app.account_picker.open || event == ui2.select_toggle_action(translation_account_id) {
-		if step := ui2.select_update(app.translation_account_picker(ui2.bounds()), event) {
+	if app.account_picker.open || event == ui.select_toggle_action(translation_account_id) {
+		if step := ui.select_update(app.translation_account_picker(ui.bounds()), event) {
 			app.apply_account_step(step)
 			return true
 		}
 	}
-	if app.model_picker.open || event == ui2.select_toggle_action(translation_model_id) {
-		if step := ui2.select_update(app.translation_model_picker(ui2.bounds()), event) {
+	if app.model_picker.open || event == ui.select_toggle_action(translation_model_id) {
+		if step := ui.select_update(app.translation_model_picker(ui.bounds()), event) {
 			app.apply_model_step(step)
 			return true
 		}
@@ -486,8 +486,8 @@ fn (mut app Workbench) dispatch_event(event string) bool {
 	}
 	match event {
 		filter_id {
-			app.filter_functions(ui2.text(filter_id))
-			ui2.scroll_to_offset(functions_id, 0)
+			app.filter_functions(ui.text(filter_id))
+			ui.scroll_to_offset(functions_id, 0)
 		}
 		'select-first-match' {
 			if app.matches.len > 0 {
@@ -511,101 +511,101 @@ fn (mut app Workbench) dispatch_event(event string) bool {
 	return true
 }
 
-fn on_key(event ui2.KeyEvent) {
+fn on_key(event ui.KeyEvent) {
 	mut app := unsafe { workbench }
 	if app.function_tags.deleting {
-		ui2.consume_key()
-		if choice := ui2.alert_dialog_key_choice(app.tag_delete_alert(ui2.bounds()), event) {
+		ui.consume_key()
+		if choice := ui.alert_dialog_key_choice(app.tag_delete_alert(ui.bounds()), event) {
 			app.finish_tag_deletion(choice == .confirm)
-			ui2.refresh()
+			ui.refresh()
 		}
 		return
 	}
 	if event.code == .g && (event.cmd || event.ctrl) && !event.alt {
-		ui2.consume_key()
+		ui.consume_key()
 		app.handle_workbench_event(if event.shift { 'go-to-units-open' } else { 'go-to-open' })
-		ui2.refresh()
+		ui.refresh()
 		return
 	}
 	if app.go_to.open {
 		if app.handle_go_to_key(event) {
-			ui2.consume_key()
-			ui2.refresh()
+			ui.consume_key()
+			ui.refresh()
 		}
 		return
 	}
 	if event.code == .escape && app.page == .memory_search && app.memory_search.show_recent {
-		ui2.consume_key()
+		ui.consume_key()
 		app.memory_search.show_recent = false
-		ui2.refresh()
+		ui.refresh()
 		return
 	}
 	if app.page == .code && app.selected >= 0 && event.code == .i && (event.cmd || event.ctrl)
 		&& !event.shift && !event.alt {
-		ui2.consume_key()
+		ui.consume_key()
 		app.handle_workbench_event('instruction-info-open')
-		ui2.refresh()
+		ui.refresh()
 		return
 	}
 	if event.code == .f && (event.cmd || event.ctrl) && event.shift && !event.alt {
-		ui2.consume_key()
+		ui.consume_key()
 		app.handle_workbench_event('workspace-program-text')
-		ui2.refresh()
+		ui.refresh()
 		return
 	}
 	if app.account_picker.open {
-		if step := ui2.select_key(app.translation_account_picker(ui2.bounds()), event) {
+		if step := ui.select_key(app.translation_account_picker(ui.bounds()), event) {
 			app.apply_account_step(step)
-			ui2.refresh()
+			ui.refresh()
 			if !step.propagate {
-				ui2.consume_key()
+				ui.consume_key()
 				return
 			}
 		}
 	}
 	if app.model_picker.open {
-		if step := ui2.select_key(app.translation_model_picker(ui2.bounds()), event) {
+		if step := ui.select_key(app.translation_model_picker(ui.bounds()), event) {
 			app.apply_model_step(step)
-			ui2.refresh()
+			ui.refresh()
 			if !step.propagate {
-				ui2.consume_key()
+				ui.consume_key()
 				return
 			}
 		}
 	}
 	if app.handle_function_comparison_key(event) {
-		ui2.consume_key()
-		ui2.refresh()
+		ui.consume_key()
+		ui.refresh()
 		return
 	}
-	handled_memory_search := $if macos && !ui2_custom_rendering ? {
+	handled_memory_search := $if macos && !ui_custom_rendering ? {
 		// AppKit sends Command shortcuts through the window's key-equivalent path.
 		event.code in [.a, .c] && app.handle_memory_search_key(event)
 	} $else {
 		app.handle_memory_search_key(event)
 	}
 	if handled_memory_search {
-		ui2.consume_key()
+		ui.consume_key()
 		return
 	}
 	if event.code == .f3 && !event.cmd && !event.ctrl && !event.alt
 		&& !app.account_picker.open && !app.model_picker.open && app.request_memory_repeat(event.shift) {
-		ui2.consume_key()
-		ui2.refresh()
+		ui.consume_key()
+		ui.refresh()
 		return
 	}
 	if event.code == .o && (event.cmd || event.ctrl) {
-		ui2.consume_key()
+		ui.consume_key()
 		open_picker()
 	} else if event.code in [.left_bracket, .right_bracket] && (event.cmd || event.ctrl)
 		&& !event.alt && !event.shift {
-		ui2.consume_key()
+		ui.consume_key()
 		app.navigate_history(event.code == .right_bracket)
-		ui2.refresh()
+		ui.refresh()
 	}
 }
 
-fn on_drop(event ui2.DropEvent) {
+fn on_drop(event ui.DropEvent) {
 	if event.paths.len > 0 {
 		mut app := unsafe { workbench }
 		if app.page in [.program_diff, .transfer, .function_comparison] && app.path != '' {
@@ -613,7 +613,7 @@ fn on_drop(event ui2.DropEvent) {
 		} else {
 			app.open(event.paths[0])
 		}
-		ui2.refresh()
+		ui.refresh()
 	}
 }
 
@@ -627,11 +627,11 @@ fn on_scroll(id string) {
 		app.scroll_comparison_list()
 		return
 	}
-	if id == ui2.diff_body_id(function_comparison_diff_id) {
-		offset := ui2.scroll_offset(id)
+	if id == ui.diff_body_id(function_comparison_diff_id) {
+		offset := ui.scroll_offset(id)
 		if offset != app.function_comparison.diff_scroll {
 			app.function_comparison.diff_scroll = offset
-			ui2.request_refresh()
+			ui.request_refresh()
 		}
 		return
 	}
@@ -678,7 +678,7 @@ fn on_scroll(id string) {
 		return
 	}
 	if id in [memory_search_list_id, memory_compare_list_id] {
-		ui2.request_refresh()
+		ui.request_refresh()
 		return
 	}
 	if id == flow_scroll_id {
@@ -737,15 +737,15 @@ fn main() {
 		app.open(os.args[1])
 		if os.args.len == 4 && app.path != '' { app.startup_address = os.args[3] }
 	}
-	ui2.on_key_event(on_key)
-	$if macos && !ui2_custom_rendering ? {
-		ui2.on_window_ready(install_memory_search_keys)
+	ui.on_key_event(on_key)
+	$if macos && !ui_custom_rendering ? {
+		ui.on_window_ready(install_memory_search_keys)
 	}
-	ui2.on_drop(on_drop)
-	ui2.on_scroll(on_scroll)
+	ui.on_drop(on_drop)
+	ui.on_scroll(on_scroll)
 	// AppKit may terminate the process directly when the window closes.
 	at_exit(stop_workbench_on_exit) or {}
-	ui2.run_window('decomp', 1320, 810, build, on_event)
+	ui.run_window('decomp', 1320, 810, build, on_event)
 	app.clear_translation()
 	app.debug_memory.close()
 	app.cancel.close()

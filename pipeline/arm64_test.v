@@ -32,6 +32,7 @@ fn test_arm64_scalar_and_hidden_result_signature_placement() {
 fn test_arm64_hfa_and_small_integer_aggregates() {
 	hfa := arm64_placed('struct F { float a; float b; float c; float d; };', 'struct F f(struct F value, int n)', .aapcs64)
 	assert hfa.result?.reg == 170
+	assert hfa.result_regs == [170, 172, 174, 176]
 	assert hfa.params.map(it.loc.reg) == [170, 172, 174, 176, 134]
 	assert hfa.params.map(it.part) == [0, 1, 2, 3, -1]
 	mixed := arm64_placed('struct M { double value; uint64_t tag; };', 'struct M f(struct M m, double scale)', .aapcs64)

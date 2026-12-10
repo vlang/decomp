@@ -16,6 +16,26 @@ fn coalesce_root(parents &[]int, id int) int {
 	return root
 }
 
+struct LocalGroups {
+mut:
+	parents   []int
+	members   [][]u64
+	conflicts [][]u64
+}
+
+fn (mut groups LocalGroups) join(first int, second int) bool {
+	if first == second { return false }
+	for word, conflict in groups.conflicts[first] {
+		if conflict & groups.members[second][word] != 0 { return false }
+	}
+	groups.parents[second] = first
+	for i in 0 .. groups.members[first].len {
+		groups.members[first][i] |= groups.members[second][i]
+		groups.conflicts[first][i] |= groups.conflicts[second][i]
+	}
+	return true
+}
+
 pub fn coalesce_locals(mut f Function) CoalesceStats {
 	n := f.local_bits.len
 	mut stats := CoalesceStats{ candidates: n }
@@ -24,7 +44,7 @@ pub fn coalesce_locals(mut f Function) CoalesceStats {
 	cfg := control_flow(&f)
 	// The text already exposes unreachable code explicitly. Avoid joining its
 	// storage with the reachable component, whose entry initializes no locals.
-	if n > 4096 || cfg.order.len != f.blocks.len || u64(words) * u64(f.blocks.len * 4 + n) > 16777216 {
+	if n > 4096 || cfg.order.len != f.blocks.len || u64(words) * u64(f.blocks.len * 4 + n * 2) > 16777216 {
 		stats.skipped = true
 		return stats
 	}
@@ -59,7 +79,6 @@ pub fn coalesce_locals(mut f Function) CoalesceStats {
 			}
 		}
 	}
-	if candidates.len == 0 { return stats }
 	mut pending := cfg.order.clone()
 	mut queued := []bool{len: f.blocks.len, init: true}
 	budget := if f.insts.len * 32 > 65536 { f.insts.len * 32 } else { 65536 }
@@ -108,36 +127,38 @@ pub fn coalesce_locals(mut f Function) CoalesceStats {
 			}
 		}
 	}
-	mut parents := []int{len: n, init: index}
-	mut members := [][]int{len: n}
-	for i in 0 .. n { members[i] << i }
+	mut groups := LocalGroups{
+		parents:   []int{len: n, init: index}
+		members:   [][]u64{len: n, init: []u64{len: words}}
+		conflicts: interference
+	}
+	for i in 0 .. n { groups.members[i][i / 64] = u64(1) << (i % 64) }
 	for pair in candidates {
-		a := coalesce_root(&parents, pair[0])
-		b := coalesce_root(&parents, pair[1])
-		if a == b || f.local_bits[a] != f.local_bits[b] || members[a].len + members[b].len > 256 {
-			continue
-		}
-		mut conflict := false
-		for x in members[a] {
-			for y in members[b] {
-				if interference[x][y / 64] & (u64(1) << (y % 64)) != 0 {
-					conflict = true
-					break
-				}
+		a := coalesce_root(&groups.parents, pair[0])
+		b := coalesce_root(&groups.parents, pair[1])
+		if f.local_bits[a] == f.local_bits[b] && groups.join(a, b) { stats.merged++ }
+	}
+	// Prefer actual copies, then share same-width edge storage across
+	// disjoint live ranges. SSA values and their source identities stay separate.
+	mut widths := map[int][]int{}
+	for local in 0 .. n {
+		if groups.parents[local] != local { continue }
+		bits := f.local_bits[local]
+		mut reused := false
+		for other in widths[bits] {
+			if groups.join(other, local) {
+				stats.merged++
+				reused = true
+				break
 			}
-			if conflict { break }
 		}
-		if conflict { continue }
-		parents[b] = a
-		members[a] << members[b]
-		members[b].clear()
-		stats.merged++
+		if !reused { widths[bits] << local }
 	}
 	if stats.merged == 0 { return stats }
 	mut new_ids := []int{len: n, init: -1}
 	mut new_bits := []int{}
 	for local in 0 .. n {
-		root := coalesce_root(&parents, local)
+		root := coalesce_root(&groups.parents, local)
 		if new_ids[root] < 0 {
 			new_ids[root] = new_bits.len
 			new_bits << f.local_bits[root]
@@ -145,7 +166,7 @@ pub fn coalesce_locals(mut f Function) CoalesceStats {
 	}
 	for id in 0 .. f.insts.len {
 		if f.insts[id].op in [.copy_in, .copy_out] {
-			f.insts[id].imm = u64(new_ids[coalesce_root(&parents, int(f.insts[id].imm))])
+			f.insts[id].imm = u64(new_ids[coalesce_root(&groups.parents, int(f.insts[id].imm))])
 		}
 	}
 	f.local_bits = new_bits.clone()

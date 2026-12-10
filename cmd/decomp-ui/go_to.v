@@ -1,6 +1,6 @@
 module main
 
-import ui2
+import ui
 
 const go_to_input_id = 'go-to-query'
 const go_to_recent_limit = 8
@@ -52,9 +52,9 @@ fn (mut app Workbench) open_go_to() {
 		dynamic_labels: app.go_to.dynamic_labels
 		origin:         app.go_to_origin()
 	}
-	app.account_picker = ui2.SelectState{}
-	app.model_picker = ui2.SelectState{}
-	ui2.after(0.015, fn () { ui2.focus(go_to_input_id) })
+	app.account_picker = ui.SelectState{}
+	app.model_picker = ui.SelectState{}
+	ui.after(0.015, fn () { ui.focus(go_to_input_id) })
 }
 
 fn (mut app Workbench) close_go_to() {
@@ -90,7 +90,7 @@ fn (mut app Workbench) set_go_to_mode(nearby bool) {
 		origin:         origin
 		query:          if nearby { go_to_start(&origin) } else { '' }
 	}
-	ui2.after(0.015, fn () { ui2.focus(go_to_input_id) })
+	ui.after(0.015, fn () { ui.focus(go_to_input_id) })
 }
 
 fn (mut app Workbench) submit_nearby(direction string) {
@@ -129,7 +129,7 @@ fn (mut app Workbench) recall_go_to(index int) {
 	app.go_to.ignore_case = entry.ignore_case
 	app.go_to.dynamic_labels = entry.dynamic_labels
 	app.go_to.clear_results()
-	ui2.after(0.015, fn () { ui2.focus(go_to_input_id) })
+	ui.after(0.015, fn () { ui.focus(go_to_input_id) })
 }
 
 fn (mut app Workbench) remember_go_to() {
@@ -192,7 +192,7 @@ fn (mut app Workbench) receive_go_to(update Update) {
 	} else {
 		'Select one of ${update.jump_results.total} matching addresses.'
 	}
-	ui2.after(0.015, fn () { ui2.focus(go_to_input_id) })
+	ui.after(0.015, fn () { ui.focus(go_to_input_id) })
 }
 
 fn (mut app Workbench) jump_to_location(location JumpLocation) {
@@ -223,7 +223,7 @@ fn (mut app Workbench) handle_go_to_event(event string) bool {
 	if !app.go_to.open { return false }
 	match event {
 		go_to_input_id {
-			if !app.go_to.nearby || !app.go_to.pending { app.edit_go_to(ui2.text(go_to_input_id)) }
+			if !app.go_to.nearby || !app.go_to.pending { app.edit_go_to(ui.text(go_to_input_id)) }
 		}
 		'go-to-submit' { app.submit_go_to() }
 		'go-to-units' { app.set_go_to_mode(true) }
@@ -265,19 +265,19 @@ fn (mut app Workbench) handle_go_to_event(event string) bool {
 	return true
 }
 
-fn (mut app Workbench) handle_go_to_key(event ui2.KeyEvent) bool {
+fn (mut app Workbench) handle_go_to_key(event ui.KeyEvent) bool {
 	if event.alt || event.cmd || event.ctrl { return false }
 	match event.code {
 		.escape {
 			if app.go_to.show_recent { app.go_to.show_recent = false } else { app.close_go_to() }
 		}
-		.tab { ui2.focus(go_to_input_id) }
+		.tab { ui.focus(go_to_input_id) }
 		.up, .down {
 			count := app.go_to.results.matches.len
 			if count > 0 {
 				delta := if event.code == .down { 1 } else { -1 }
 				app.go_to.selected = (app.go_to.selected + delta + count) % count
-				ui2.scroll_to_rect('go-to-results', 0, f64(app.go_to.selected) * go_to_row_height,
+				ui.scroll_to_rect('go-to-results', 0, f64(app.go_to.selected) * go_to_row_height,
 					1, go_to_row_height)
 			}
 		}

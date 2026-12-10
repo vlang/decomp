@@ -1,11 +1,11 @@
 module main
 
-import ui2
+import ui
 
 fn test_function_list_renders_viewport_and_buffer_for_8000_functions() {
 	mut app := Workbench{
 		functions:           []Function{len: 8000, init: Function{ name: 'function_${index}' }}
-		function_list_frame: ui2.rect(1, 80, 268, 10 * row_height)
+		function_list_frame: ui.rect(1, 80, 268, 10 * row_height)
 	}
 	app.filter_functions('')
 	first := app.function_list()
@@ -49,6 +49,6 @@ fn test_function_list_renders_viewport_and_buffer_for_8000_functions() {
 	app.filter_functions('')
 	app.scroll = 6400 * row_height
 	assert app.function_list_needs_refresh()
-	app.function_list_frame = ui2.Rect{}
+	app.function_list_frame = ui.Rect{}
 	assert !app.function_list_needs_refresh()
 }

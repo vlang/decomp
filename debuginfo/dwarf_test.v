@@ -1,6 +1,7 @@
 module debuginfo
 
 import image
+import libid
 import os
 
 fn test_native_dwarf_versions_names_types_and_fixed_globals() {
@@ -8,6 +9,7 @@ fn test_native_dwarf_versions_names_types_and_fixed_globals() {
 	os.mkdir_all(dir)!
 	defer { os.rmdir_all(dir) or {} }
 	source := os.join_path(dir, 'names.c')
+	no_pdb := ''
 	os.write_file(source, '
 typedef const int *CountPtr;
 volatile int global_count = 17;
@@ -18,19 +20,42 @@ int main(void) { return internal(varargs(3, 5)) + (int)mix((const int *)&global_
 ')!
 	for version in [2, 4, 5] {
 		path := os.join_path(dir, 'dwarf${version}')
+		object := path + '.o'
 		compiled := os.exec(['cc', '-O0', '-gdwarf-${version}', '-fno-eliminate-unused-debug-types',
-			'-no-pie', source.clone(), '-o', path.clone()])
+			'-c', source.clone(), '-o', object.clone()])
 		assert compiled.exit_code == 0, compiled.output
+		linked := os.exec(['cc', object.clone(), '-o', path.clone()])
+		assert linked.exit_code == 0, linked.output
+		$if macos {
+			dsym := os.exec(['dsymutil', path.clone()])
+			assert dsym.exit_code == 0, dsym.output
+		}
 		img := image.open(path)!
-		inspect_sections := elf_sections(&img.data)!
+		info := load(&img, &path, &no_pdb)!
+		assert info.source == .dwarf
+		assert info.notes.len == 0, info.notes.str()
+		mut data := []u8{}
+		mut inspect_sections := []Section{}
+		if img.format == .macho {
+			data = os.read_bytes(info.file)!
+			for section in image.dsym_sections(&data, img.arch, &img.build_id)! {
+				inspect_sections << Section{
+					name: macho_debug_name(&section.name)
+					span: Span{int(section.file_offset), int(section.file_offset + section.file_size)}
+				}
+			}
+		} else {
+			data = img.data.clone()
+			inspect_sections = elf_sections(&data)!
+		}
 		inspect_spans := section_map(&inspect_sections)
 		inspect_span := inspect_spans['.debug_info']
 		mut inspect_reader := DwarfReader{ at: inspect_span.start, end: inspect_span.end }
-		mut inspect_unit := unit_header(&img.data, mut inspect_reader)!
-		parse_unit(&img.data, &inspect_spans, mut inspect_unit)!
+		mut inspect_unit := unit_header(&data, mut inspect_reader)!
+		parse_unit(&data, &inspect_spans, mut inspect_unit)!
 		for entry, die in inspect_unit.dies {
 			if die.tag != 0x2e { continue }
-			if named := name_of(&img.data, &inspect_spans, &inspect_unit, entry, 0) {
+			if named := name_of(&data, &inspect_spans, &inspect_unit, entry, 0) {
 				if named == 'mix' {
 					type_attr := inspect_unit.attr(entry, 0x49) or { panic('mix has no DW_AT_type') }
 					assert type_attr.kind == .reference, type_attr.str()
@@ -38,9 +63,6 @@ int main(void) { return internal(varargs(3, 5)) + (int)mix((const int *)&global_
 				}
 			}
 		}
-		info := read_dwarf(&img.data)!
-		assert info.source == .dwarf
-		assert info.notes.len == 0, info.notes.str()
 		mut found := map[string]bool{}
 		for f in info.functions {
 			found[f.name] = true
@@ -70,10 +92,11 @@ int main(void) { return internal(varargs(3, 5)) + (int)mix((const int *)&global_
 		}
 		mut global_address := u64(0)
 		for symbol in img.symbols {
-			if symbol.name == 'global_count' { global_address = symbol.address }
+			if symbol.name in ['global_count', '_global_count'] { global_address = symbol.address }
 		}
 		assert global_address != 0
 		assert info.data_at(global_address)? == 'global_count'
+		if img.format != .elf { continue }
 		assert has_dwarf(&img.data)
 		// Corrupt or truncate optional debug information without an unchecked read.
 		sections := elf_sections(&img.data)!
@@ -142,5 +165,77 @@ fn test_cross_unit_references_and_recursive_types_stay_unknown() {
 	typ := type_name(&file, &sections, &unit, 0, 0)
 	assert typ.text.starts_with('?') && typ.text.len <= 12
 	ret := type_text(&file, &sections, &unit, 1)
-	assert ret.text == 'void'
+	assert ret.text == '?'
+}
+
+fn test_dwarf_location_ranges_and_pieces() {
+	// DW_LLE_base_address, offset pairs, default location and terminator.
+	bytes := [u8(6), 0x00, 0x10, 0, 0, 0, 0, 0, 0, 4, 0x10, 0x18, 2, 0x91, 0x78, 4, 0x18, 0x20,
+		6, 0x51, 0x93, 4, 0x52, 0x93, 4, 5, 1, 0x50, 0]
+	spans := {
+		'.debug_loclists': Span{0, bytes.len}
+	}
+	unit := Unit{ version: 5, address_size: 8, offset_size: 4 }
+	attr := Attr{ kind: .section_offset }
+	locations := read_location_list(&bytes, &spans, &unit, attr, libid.DebugPiece{ kind: .cfa_relative })!
+	assert locations.len == 3
+	assert locations[0].start == 0x1010 && locations[0].end == 0x1018
+	assert locations[0].pieces[0].kind == .cfa_relative && locations[0].pieces[0].offset == -8
+	assert locations[1].start == 0x1018 && locations[1].end == 0x1020
+	assert locations[1].pieces == [
+		libid.DebugPiece{ kind: .register, register: 1, bits: 32 },
+		libid.DebugPiece{ kind: .register, register: 2, bits: 32 },
+	]
+	assert locations[2].end == 0 && locations[2].pieces[0].register == 0
+	for length in 0 .. bytes.len {
+		truncated := bytes[..length].clone()
+		if _ := read_location_list(&truncated, &spans, &unit, attr, libid.DebugPiece{}) {
+			assert false, 'truncated location list accepted'
+		}
+	}
+}
+
+fn test_elf_dwarf_zlib_formats_and_invalid_sizes() {
+	// zlib-compressed 'hello'.
+	zlib_bytes := [u8(0x78), 0x9c, 0xcb, 0x48, 0xcd, 0xc9, 0xc9, 0x07, 0x00, 0x06, 0x2c, 0x02,
+		0x15]
+	for legacy in [false, true] {
+		mut bytes := if legacy {
+			[u8(0x5a), 0x4c, 0x49, 0x42, 0, 0, 0, 0, 0, 0, 0, 5]
+		} else {
+			[u8(1), 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]
+		}
+		bytes << zlib_bytes
+		section := Section{ name: '.debug_info', span: Span{0, bytes.len} }
+		mut output := []u8{}
+		append_debug_section(&bytes, &section, legacy, mut output)!
+		assert output.clone().bytestr() == 'hello'
+		bytes[if legacy { 11 } else { 8 }] = 6
+		if _ := append_debug_section(&bytes, &section, legacy, mut output) {
+			assert false, 'wrong decompressed length accepted'
+		}
+	}
+}
+
+fn test_types_referenced_by_section_offset_and_type_signature() {
+	// Abbreviation 1 describes a signed, four-byte base type.
+	file := [u8(1), 0x24, 0, 3, 8, 0x3e, 0x0b, 0x0b, 0x0b, 0, 0, 0, 1, `s`, 0, 5, 4]
+	sections := {
+		'.debug_abbrev': Span{0, 12}
+	}
+	header := Unit{ start: 12, body: 12, end: file.len, version: 4, address_size: 8, offset_size: 4, unit_type: 2 }
+	mut refs := DwarfReferences{
+		headers:    [header.clone()]
+		type_units: [header.clone()]
+		signatures: {
+			u64(7): 0
+		}
+	}
+	unit := Unit{}
+	by_offset := referenced_type(&file, &sections, &unit, Attr{ kind: .section_reference, value: 12 }, 0, mut refs)
+	by_signature := referenced_type(&file, &sections, &unit, Attr{ kind: .type_signature, value: 7 }, 0, mut refs)
+	assert by_offset.scalar.kind == .integer && by_offset.scalar.bits == 32 && by_offset.scalar.signed
+	assert by_offset == by_signature
+	unresolved := referenced_type(&file, &sections, &unit, Attr{ kind: .type_signature, value: 8 }, 0, mut refs)
+	assert unresolved.scalar.kind == .unknown
 }

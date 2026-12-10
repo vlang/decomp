@@ -31,13 +31,13 @@ mut:
 
 pub struct Project {
 pub:
-	path       string
-	binary     string
-	sha256     string
-	quick_hash string
-	size       u64
-	verified   bool
-	generation string
+	path           string
+	binary         string
+	sha256         string
+	quick_hash     string
+	input_identity string
+	size           u64
+	verified       bool
 pub mut:
 	types            string
 	records          []Annotation
@@ -84,35 +84,56 @@ fn metadata(binary &string, bytes &[]u8) string {
 }
 
 pub fn init(binary &string, path &string, bytes &[]u8) ! {
+	identity := ''
+	init_with_input_identity(binary, path, bytes, &identity)!
+}
+
+// Non-default loaders bind interpretation as well as source bytes: the same raw
+// firmware at a different base/entry/ABI is a different analysis environment.
+pub fn init_with_input_identity(binary &string, path &string, bytes &[]u8, identity &string) ! {
+	if identity.len > 0 && !valid_revision(identity) {
+		return error('input identity must be a SHA-256 revision')
+	}
 	if os.exists(*path) { return error('project already exists: ${*path}') }
 	os.mkdir_all(*path)!
-	os.write_file(os.join_path(*path, 'project.toml'), metadata(binary, bytes))!
+	input_metadata := if identity.len > 0 { 'input_identity = "${*identity}"\n' } else { '' }
+	os.write_file(os.join_path(*path, 'project.toml'), metadata(binary, bytes) + input_metadata)!
 	os.write_file(os.join_path(*path, 'annotations.jsonl'), '')!
 	os.write_file(os.join_path(*path, 'types.h'), '// User-declared types are presentation assertions.\n')!
 	os.write_file(os.join_path(*path, 'AGENTS.md'), '# Binary analysis project\n\nUse `decomp functions BINARY`, `decomp decompile BINARY --address 0xADDRESS`, and `decomp xrefs BINARY --address 0xADDRESS`.\n\nRecord names and comments with `decomp annotate BINARY func 0xADDRESS --name NAME --comment TEXT`. Records are appended to annotations.jsonl; the last property wins. These annotations only change presentation, never the instruction semantics. Explicit analysis corrections use `decomp analysis BINARY --from corrections.json [--dry-run]` and a separate `analysis.jsonl` log. Analysis overrides require the matching binary, are validated and reanalyzed before saving, and retain provenance. Read `docs/analysis-overrides.md` in the decomp repository for their schema. A `delete` record retracts named properties, or all properties when none are named.\n\nThe project is bound to the SHA-256 of the binary. The --force option can allow unverified presentation annotations; it never enables analysis overrides on another binary.\n')!
 }
 
 pub fn load(path &string, bytes &[]u8, force bool) !Project {
-	ensure_no_transaction(path)!
-	generation := project_generation(path)!
+	epoch := program_read_epoch(path)!
 	text := read_bounded(os.join_path(*path, 'project.toml'), 1024 * 1024, false)!
 	doc := toml.parse_text(text)!
 	if doc.value('format').int() != 1 { return error('unsupported project format') }
 	expected := metadata_hash(&doc, 'sha256', 64, false)!
 	expected_quick := metadata_hash(&doc, 'quick_hash', 16, true)!
+	input_identity := metadata_hash(&doc, 'input_identity', 64, true)!
 	expected_size := doc.value('size').u64()
 	verified := expected_size == u64(bytes.len) && expected == sha256.sum(*bytes).hex() && (expected_quick.len == 0 || expected_quick == quick_hash(bytes))
 	if !verified && !force {
 		return error('project belongs to another binary (use --force to apply unverified assertions)')
 	}
-	mut p := Project{ path: path.clone(), binary: doc.value('binary').string(), sha256: expected, quick_hash: expected_quick, size: expected_size, verified: verified, generation: generation }
+	mut p := Project{ path: path.clone(), binary: doc.value('binary').string(), sha256: expected, quick_hash: expected_quick, input_identity: input_identity, size: expected_size, verified: verified }
 	// Transfers publish declarations before any records that refer to them.
 	// Reading the log first keeps readers compatible with either snapshot.
 	p.read_annotations()!
 	p.read_analysis()!
 	p.types = read_bounded(os.join_path(*path, 'types.h'), type_header_limit, true)!
-	p.ensure_current_generation()!
+	if program_read_epoch(path)! != epoch {
+		return error('program state changed while loading; retry the read')
+	}
 	return p
+}
+
+pub fn (p &Project) validate_input_identity(identity &string, required bool) ! {
+	if !valid_revision(identity) { return error('invalid input interpretation identity') }
+	if p.input_identity == '' && !required { return }
+	if p.input_identity != *identity {
+		return error('project input interpretation differs (loader, processor, base, entry, or ABI); use a separate project')
+	}
 }
 
 pub fn (p &Project) facts(kind &string, address u64) Facts {

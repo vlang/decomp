@@ -37,5 +37,8 @@ separate from that production dependency.
 
 The V compiler used to validate ownership support is
 `vlang/v` at `bcc7f9b287e07a8f2dbaaeed4b01c659445840a4`. The CI workflow pins
-that source revision and always enables the ownership checker for the
-application and its V tests.
+that source revision and applies the checked-in
+[map metadata compatibility patch](../tests/toolchain/v-prealloc-map.patch)
+before bootstrapping the compiler. The patch's digest, source fingerprints,
+regression, and rationale are documented in [OWNERSHIP.md](OWNERSHIP.md#compiler-compatibility-patch).
+CI always enables the ownership checker for the application and its core V tests.

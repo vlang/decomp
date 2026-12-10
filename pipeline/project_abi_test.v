@@ -106,3 +106,28 @@ fn test_void_result_and_enum_parameters_keep_scalar_width_class() {
 	assert placed.result == none
 	assert placed.params.map(it.loc.reg) == [7, 6, 2]
 }
+
+fn test_vector_storage_uses_one_register_per_vector_and_aligns_spills() {
+	regs := placed_fixture('', '__m256 f(__m128 a, int b, __m256 c)', false)
+	assert regs.params.map(it.loc.reg) == [70, 71, 7, 74, 75, 76, 77]
+	assert regs.result_regs == [70, 71, 72, 73]
+
+	spill := placed_fixture('', 'void f(double a, double b, double c, double d, double e, double f, double g, double h, double ninth, __m256 value)', false)
+	assert spill.params[8].loc.offset == 8
+	assert spill.params[9..].map(it.loc.offset) == [i64(40), 48, 56, 64]
+
+	windows := placed_fixture('', '__m128 f(__m128 x, double y)', true)
+	assert windows.params[0].loc.reg == 1 && windows.params[0].indirect
+	assert windows.params[1].loc.reg == 74
+	assert windows.result_regs == [70, 71]
+}
+
+fn test_signature_storage_and_calling_convention_override_default_placement() {
+	rc := placed_fixture('', 'uint64_t f(uint64_t a, uint64_t b);\n@storage r10, stack+0x8 -> r11', false)
+	assert rc.params[0].loc.reg == 10
+	assert rc.params[1].loc == analysis.Location{ kind: .stack, offset: 8 }
+	assert rc.result_regs == [11]
+	win := placed_fixture('', 'uint64_t f(uint64_t a, double b);\n@abi win64', false)
+	assert win.params.map(it.loc.reg) == [1, 74]
+	assert win.result?.reg == 0
+}

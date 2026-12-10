@@ -7,7 +7,7 @@ pub struct Presentation implements IClone {
 pub mut:
 	function_name   string
 	parameter_names map[int]string
-	debug_signature bool
+	debug_signature string
 	type_forwards   []string
 	addresses       bool
 	has_interface   bool
@@ -17,6 +17,7 @@ pub mut:
 	result_reg      int = -1
 	result_regs     []int
 	result_likely   bool
+	value_names     map[int]string
 	value_types     map[int]TypeHint
 	structures      []PresentedStruct
 	stack_inputs    map[int]int
@@ -26,6 +27,7 @@ pub mut:
 	globals         []PresentedGlobal
 	frame_aliases   []PresentedFrameAlias
 	frame_values    map[int]int
+	frame_accesses  map[int]int
 	enums           []PresentedEnum
 	enum_inputs     map[int]int
 	vcalls          map[int]PresentedVcall
@@ -117,7 +119,7 @@ pub fn emit_ast(ast &AstProgram, supplied &Presentation) string {
 			} else {
 				c_type(inst.bits)
 			}
-			out.writeln('    ${typ} v${id};')
+			out.writeln('    ${typ} ${variable_name(id, &presentation)};')
 		}
 	}
 	for reg, used in registers {
@@ -150,7 +152,7 @@ pub fn emit_ast(ast &AstProgram, supplied &Presentation) string {
 		} else {
 			''
 		}
-		out.writeln('    uint8_t *const ${alias.name} = (uint8_t *)(uintptr_t)(entry_${register_name(stack_register(f.abi))}${delta}); /* asserted frame name */')
+		out.writeln('    uint8_t *const ${alias.name} = (uint8_t *)(uintptr_t)(entry_${register_name(stack_register(f.abi))}${delta}); /* ${alias.source} frame name */')
 	}
 	if registers.any(it) || f.live_instructions() > 0 { out.writeln('') }
 	tree := &ast.regions
@@ -217,7 +219,7 @@ fn emit_body(mut out strings.Builder, f &Function, bid int, inline_value &[]bool
 				out.writeln('${indent}${register_name(inst.reg)} = ${truncate_expr(&a, inst.bits)};')
 			}
 			.store {
-				a := expression(f, inst.a, inline_value, 0, presentation)
+				a := store_address(f, id, inline_value, presentation)
 				b := enum_store(f, inst.a, inst.bits, inst.b, presentation) or { expression(f, inst.b, inline_value, 0, presentation) }
 				if field := presented_field(f, inst.a, inst.bits, inline_value, presentation) {
 					out.writeln('${indent}${field.value} = ${hint_from_bits(&field.typ, &b)};')
@@ -266,21 +268,33 @@ fn emit_body(mut out strings.Builder, f &Function, bid int, inline_value &[]bool
 					site.effective_result_register(f.abi)
 				}
 				call_text := '${callee}(${call_args.join(', ')})'
-				if shown.result.kind == .void_ {
+				call_result_name := 'call_result_${id}'
+				tuple := shown.result_regs.len > 1
+				if tuple {
+					out.writeln('${indent}${packed_result_type(shown.result_regs.len)} ${call_result_name} = ${call_text};${mark}')
+				} else if shown.result.kind == .void_ {
 					out.writeln('${indent}${call_text};${mark}')
 				} else {
-					out.writeln('${indent}uint64_t call_result_${id} = ${hint_to_bits(&shown.result, &call_text)};${mark}')
+					out.writeln('${indent}uint64_t ${call_result_name} = ${hint_to_bits(&shown.result, &call_text)};${mark}')
 				}
-				if result_reg == site.effective_result_register(f.abi) && shown.result.kind != .void_ {
-					out.writeln('${indent}v${id} = call_result_${id};')
+				primary := site.effective_result_register(f.abi)
+				lane := shown.result_regs.index(primary)
+				value := variable_name(id, presentation)
+				if tuple && lane >= 0 {
+					out.writeln('${indent}${value} = ${packed_result_part(&call_result_name, shown.result_regs.len, lane)};')
+				} else if !tuple && result_reg == primary && shown.result.kind != .void_ {
+					out.writeln('${indent}${value} = ${call_result_name};')
 				} else {
-					out.writeln('${indent}v${id} = __call_result("${register_name(site.effective_result_register(f.abi))}");')
+					out.writeln('${indent}${value} = __call_result("${register_name(primary)}");')
 				}
 				writes := site.written_registers(f.abi)
 				for reg in writes {
 					if !call_observed[reg] { continue }
-					if reg == result_reg && shown.result.kind != .void_ {
-						out.writeln('${indent}${register_name(reg)} = call_result_${id};')
+					part := shown.result_regs.index(reg)
+					if tuple && part >= 0 {
+						out.writeln('${indent}${register_name(reg)} = ${packed_result_part(&call_result_name, shown.result_regs.len, part)};')
+					} else if !tuple && reg == result_reg && shown.result.kind != .void_ {
+						out.writeln('${indent}${register_name(reg)} = ${call_result_name};')
 					} else {
 						suffix := if register_bits(reg) > 64 {
 							register_bits(reg).str()
@@ -330,7 +344,7 @@ fn emit_term(mut out strings.Builder, f &Function, bid int, inline_value &[]bool
 						register_name(reg)
 					}
 				}
-				out.writeln('${indent}return fd_make_result(${values[0]}, ${values[1]});')
+				out.writeln('${indent}return ${pack_result(&values)};')
 				return
 			}
 			if presentation.has_interface && presentation.result.kind == .void_ {
@@ -392,6 +406,42 @@ fn emit_known_tail(mut out strings.Builder, f &Function, bid int, inline_value &
 	callee := call_target_text(f, -1 - bid, site, term.value, inline_value, presentation)
 	call := '${callee}(${args.join(', ')})'
 	shown := presentation.calls[-1 - bid].clone()
+	if shown.result_regs.len > 1 {
+		if shown.result_regs == presentation.result_regs {
+			out.writeln('${indent}return ${call}; // tail call')
+			return
+		}
+		tail := 'tail_result_${bid}'
+		out.writeln('${indent}${packed_result_type(shown.result_regs.len)} ${tail} = ${call};')
+		if presentation.result_regs.len > 1 {
+			mut values := []string{}
+			for reg in presentation.result_regs {
+				part := shown.result_regs.index(reg)
+				values << if part >= 0 {
+					packed_result_part(&tail, shown.result_regs.len, part)
+				} else {
+					'__call_result("${register_name(reg)}")'
+				}
+			}
+			out.writeln('${indent}return ${pack_result(&values)}; // tail call')
+		} else if presentation.has_interface && presentation.result.kind == .void_ {
+			out.writeln('${indent}return; // tail call')
+		} else {
+			register := if presentation.result_reg >= 0 {
+				presentation.result_reg
+			} else {
+				result_register(f.abi)
+			}
+			part := shown.result_regs.index(register)
+			raw := if part >= 0 {
+				packed_result_part(&tail, shown.result_regs.len, part)
+			} else {
+				'__call_result("${register_name(register)}")'
+			}
+			out.writeln('${indent}return ${hint_from_bits(&presentation.result, &raw)}; // tail call')
+		}
+		return
+	}
 	if presentation.result_regs.len > 1 {
 		if shown.result.kind == .void_ {
 			out.writeln('${indent}${call};')
@@ -406,7 +456,7 @@ fn emit_known_tail(mut out strings.Builder, f &Function, bid int, inline_value &
 				'__call_result("${register_name(reg)}")'
 			}
 		}
-		out.writeln('${indent}return fd_make_result(${values[0]}, ${values[1]}); // tail call')
+		out.writeln('${indent}return ${pack_result(&values)}; // tail call')
 	} else if presentation.has_interface && presentation.result.kind == .void_ {
 		out.writeln('${indent}${call}; return; // tail call')
 	} else {
@@ -423,8 +473,24 @@ fn expression(f &Function, id int, inline_value &[]bool, depth int, presentation
 	return variable_raw(id, presentation)
 }
 
+fn store_address(f &Function, id int, inline_value &[]bool, presentation &Presentation) string {
+	if alias := presentation.frame_accesses[id] {
+		if alias >= 0 && alias < presentation.frame_aliases.len {
+			return '(uint64_t)(uintptr_t)${presentation.frame_aliases[alias].name}'
+		}
+	}
+	return expression(f, f.insts[id].a, inline_value, 0, presentation)
+}
+
 fn instruction_expr(f &Function, id int, inline_value &[]bool, depth int, presentation &Presentation) string {
 	inst := f.insts[id]
+	if inst.op == .load {
+		if alias := presentation.frame_accesses[id] {
+			if alias >= 0 && alias < presentation.frame_aliases.len {
+				return '__load${inst.bits}((uint64_t)(uintptr_t)${presentation.frame_aliases[alias].name})'
+			}
+		}
+	}
 	if alias := presentation.frame_values[id] {
 		if alias >= 0 && alias < presentation.frame_aliases.len {
 			return '(uint64_t)(uintptr_t)${presentation.frame_aliases[alias].name}'

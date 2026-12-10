@@ -1,7 +1,7 @@
 module main
 
 import math
-import ui2
+import ui
 
 const flow_taken_color = u32(0x77d4a5)
 const flow_not_taken_color = u32(0xebba85)
@@ -45,26 +45,26 @@ fn (link FlowLink) caption() string {
 	return if link.cases.len == 1 { 'Case ${ranges[0]}' } else { 'Cases ${ranges.join(', ')}' }
 }
 
-fn scaled_flow_rect(frame ui2.Rect, scale f64, inset f64) ui2.Rect {
-	return ui2.rect(inset + frame.x * scale, frame.y * scale, frame.width * scale, frame.height * scale)
+fn scaled_flow_rect(frame ui.Rect, scale f64, inset f64) ui.Rect {
+	return ui.rect(inset + frame.x * scale, frame.y * scale, frame.width * scale, frame.height * scale)
 }
 
-fn flow_rect_visible(frame ui2.Rect, viewport ui2.Rect) bool {
+fn flow_rect_visible(frame ui.Rect, viewport ui.Rect) bool {
 	return frame.x < viewport.x + viewport.width && frame.y < viewport.y + viewport.height
 		&& frame.x + frame.width > viewport.x && frame.y + frame.height > viewport.y
 }
 
-fn flow_node_label(text string, x f64, y f64, width f64, height f64, scale f64, color u32, mono bool, bold bool) ui2.Element {
-	return ui2.label('', text, ui2.rect(x * scale, y * scale, width * scale, height * scale),
-		ui2.TextStyle{
+fn flow_node_label(text string, x f64, y f64, width f64, height f64, scale f64, color u32, mono bool, bold bool) ui.Element {
+	return ui.label('', text, ui.rect(x * scale, y * scale, width * scale, height * scale),
+		ui.TextStyle{
 			size:        (if mono { 11.5 } else { 13.0 }) * scale
 			color:       color
 			bold:        bold
-			font_family: if mono { ui2.code_editor_font_family() } else { '' }
+			font_family: if mono { ui.code_editor_font_family() } else { '' }
 		})
 }
 
-fn (flow &ControlFlowView) flow_node(index int, frame ui2.Rect, scale f64) ui2.Element {
+fn (flow &ControlFlowView) flow_node(index int, frame ui.Rect, scale f64) ui.Element {
 	node := flow.layout.nodes[index]
 	selected := flow.selected == index
 	is_entry := flow.layout.entry == index
@@ -88,8 +88,8 @@ fn (flow &ControlFlowView) flow_node(index int, frame ui2.Rect, scale f64) ui2.E
 	}
 	items << flow_node_label(detail, 11, frame.height / scale - 26, flow_node_width - 22, 21,
 		scale, if warning { flow_not_taken_color } else { muted }, false, false)
-	return ui2.Element{
-		...ui2.button_view('flow-node:${index}', frame, ui2.BoxStyle{
+	return ui.Element{
+		...ui.button_view('flow-node:${index}', frame, ui.BoxStyle{
 			bg:            if selected { selected_bg } else { panel_bg }
 			border_color:  if selected {
 				accent
@@ -108,20 +108,20 @@ fn (flow &ControlFlowView) flow_node(index int, frame ui2.Rect, scale f64) ui2.E
 	}
 }
 
-fn draw_flow_link(link FlowLink, frame ui2.Rect, scale f64, selected int) []ui2.Element {
-	mut points := []ui2.PathPoint{cap: link.points.len}
+fn draw_flow_link(link FlowLink, frame ui.Rect, scale f64, selected int) []ui.Element {
+	mut points := []ui.PathPoint{cap: link.points.len}
 	for point in link.points {
-		points << ui2.path_point((point.x - link.frame.x) * scale, (point.y - link.frame.y) * scale)
+		points << ui.path_point((point.x - link.frame.x) * scale, (point.y - link.frame.y) * scale)
 	}
-	mut path := ui2.path_polyline(points, false)
+	mut path := ui.path_polyline(points, false)
 	tip := points.last()
 	wing := 5 * scale
-	path << [ui2.path_move_to(tip.x - wing, tip.y - 2 * wing), ui2.path_line_to(tip.x, tip.y),
-		ui2.path_line_to(tip.x + wing, tip.y - 2 * wing)]
+	path << [ui.path_move_to(tip.x - wing, tip.y - 2 * wing), ui.path_line_to(tip.x, tip.y),
+		ui.path_line_to(tip.x + wing, tip.y - 2 * wing)]
 	color := flow_edge_color(link.kind)
 	highlighted := link.source == selected || link.target == selected
 	mut elements := [
-		ui2.shape('', frame, path, ui2.ShapeStyle{
+		ui.shape('', frame, path, ui.ShapeStyle{
 			stroke:         color
 			stroke_width:   (if highlighted { 2.2 } else { 1.4 }) * scale
 			stroke_opacity: if highlighted { 1.0 } else { 0.65 }
@@ -137,18 +137,18 @@ fn draw_flow_link(link FlowLink, frame ui2.Rect, scale f64, selected int) []ui2.
 	return elements
 }
 
-fn (mut app Workbench) flow_canvas(frame ui2.Rect) ui2.Element {
+fn (mut app Workbench) flow_canvas(frame ui.Rect) ui.Element {
 	flow := &app.flow
 	scale := flow.scale()
 	inset := math.max(0, (frame.width - flow.layout.width * scale) / 2)
 	app.flow.viewport = frame
-	app.flow.drawn_x = ui2.scroll_horizontal_offset(flow_scroll_id)
-	app.flow.drawn_y = ui2.scroll_offset(flow_scroll_id)
-	visible := ui2.rect(flow.drawn_x - flow_overscan, flow.drawn_y - flow_overscan,
+	app.flow.drawn_x = ui.scroll_horizontal_offset(flow_scroll_id)
+	app.flow.drawn_y = ui.scroll_offset(flow_scroll_id)
+	visible := ui.rect(flow.drawn_x - flow_overscan, flow.drawn_y - flow_overscan,
 		frame.width + 2 * flow_overscan, frame.height + 2 * flow_overscan)
 	mut elements := [
-		ui2.view('', ui2.rect(0, 0, math.max(frame.width, flow.layout.width * scale),
-			math.max(frame.height, flow.layout.height * scale)), ui2.BoxStyle{ transparent: true }, []ui2.Element{}),
+		ui.view('', ui.rect(0, 0, math.max(frame.width, flow.layout.width * scale),
+			math.max(frame.height, flow.layout.height * scale)), ui.BoxStyle{ transparent: true }, []ui.Element{}),
 	]
 	for link in flow.layout.links {
 		bounds := scaled_flow_rect(link.frame, scale, inset)
@@ -163,14 +163,14 @@ fn (mut app Workbench) flow_canvas(frame ui2.Rect) ui2.Element {
 		}
 	}
 	app.schedule_flow_reveal()
-	return ui2.Element{
-		...ui2.scroll_persistent(flow_scroll_id, frame, workspace_bg, elements)
+	return ui.Element{
+		...ui.scroll_persistent(flow_scroll_id, frame, workspace_bg, elements)
 		accessibility_label: 'Control flow graph'
 	}
 }
 
-fn (flow &ControlFlowView) flow_neighbors(frame ui2.Rect) ui2.Element {
-	mut rows := []ui2.Element{}
+fn (flow &ControlFlowView) flow_neighbors(frame ui.Rect) ui.Element {
+	mut rows := []ui.Element{}
 	for i, link in flow.layout.links {
 		if link.source != flow.selected && link.target != flow.selected {
 			continue
@@ -182,9 +182,9 @@ fn (flow &ControlFlowView) flow_neighbors(frame ui2.Rect) ui2.Element {
 		title := '${direction} ${address}  ·  ${link.caption()}'
 		// The same neighbor can appear as an incoming and an outgoing edge.
 		y := f64(rows.len) * 30
-		rows << ui2.Element{
-			...ui2.button_view('flow-neighbor:${neighbor}/${i}', ui2.rect(0, y, frame.width, 28),
-				ui2.BoxStyle{ bg: header_bg, radius: 4 }, [
+		rows << ui.Element{
+			...ui.button_view('flow-neighbor:${neighbor}/${i}', ui.rect(0, y, frame.width, 28),
+				ui.BoxStyle{ bg: header_bg, radius: 4 }, [
 					label(title, 8, 0, frame.width - 16, 28, 12, flow_edge_color(link.kind), false),
 				])
 			key:                 '${link.source}:${link.target}:${link.kind}'
@@ -194,10 +194,10 @@ fn (flow &ControlFlowView) flow_neighbors(frame ui2.Rect) ui2.Element {
 	if rows.len == 0 {
 		rows << label('No recovered edges', 6, 0, frame.width - 12, 26, 12, muted, false)
 	}
-	return ui2.scroll_with_mode('flow-edges', frame, panel_bg, .vertical_only, rows)
+	return ui.scroll_with_mode('flow-edges', frame, panel_bg, .vertical_only, rows)
 }
 
-fn (flow &ControlFlowView) flow_inspector(frame ui2.Rect) ui2.Element {
+fn (flow &ControlFlowView) flow_inspector(frame ui.Rect) ui.Element {
 	node := flow.layout.nodes[flow.selected]
 	title := if node.block < 0 {
 		'External target ${node.address}'
@@ -217,14 +217,14 @@ fn (flow &ControlFlowView) flow_inspector(frame ui2.Rect) ui2.Element {
 	code_height := frame.height - edges_height - 30
 	return panel(frame, [
 		code_panel('flow-block-${flow.address}-${flow.selected}', title,
-			ui2.rect(1, 1, frame.width - 2, code_height), CodeDocument{ text: text.join('\n') },
+			ui.rect(1, 1, frame.width - 2, code_height), CodeDocument{ text: text.join('\n') },
 			if text.len == 0 { note } else { '' }, false),
 		label('Edges  ·  ${note}', 10, code_height + 3, frame.width - 20, 25, 12, muted, true),
-		flow.flow_neighbors(ui2.rect(9, code_height + 27, frame.width - 18, edges_height)),
+		flow.flow_neighbors(ui.rect(9, code_height + 27, frame.width - 18, edges_height)),
 	])
 }
 
-fn (mut app Workbench) control_flow_panel(frame ui2.Rect) ui2.Element {
+fn (mut app Workbench) control_flow_panel(frame ui.Rect) ui.Element {
 	address := app.selected_function_address()
 	if address == '' || app.flow.address != address || app.flow.layout.nodes.len == 0 {
 		note := if address == '' {
@@ -240,14 +240,14 @@ fn (mut app Workbench) control_flow_panel(frame ui2.Rect) ui2.Element {
 	}
 	minimum := if frame.width < 730 { 500.0 } else { 235.0 }
 	if frame.height < minimum {
-		return ui2.scroll_with_mode('flow-panel-scroll', frame, panel_bg, .vertical_only, [
-			app.control_flow_contents(ui2.rect(0, 0, frame.width, minimum)),
+		return ui.scroll_with_mode('flow-panel-scroll', frame, panel_bg, .vertical_only, [
+			app.control_flow_contents(ui.rect(0, 0, frame.width, minimum)),
 		])
 	}
 	return app.control_flow_contents(frame)
 }
 
-fn (mut app Workbench) control_flow_contents(frame ui2.Rect) ui2.Element {
+fn (mut app Workbench) control_flow_contents(frame ui.Rect) ui.Element {
 	flow := &app.flow
 	node := flow.layout.nodes[flow.selected]
 	wide := frame.width >= 730
@@ -257,9 +257,9 @@ fn (mut app Workbench) control_flow_contents(frame ui2.Rect) ui2.Element {
 	canvas_width := if wide { frame.width - inspector_width - 28 } else { inspector_width }
 	canvas_height := if wide { content_height } else { content_height * 0.52 }
 	inspector := if wide {
-		ui2.rect(canvas_width + 18, header_height, inspector_width, content_height)
+		ui.rect(canvas_width + 18, header_height, inspector_width, content_height)
 	} else {
-		ui2.rect(10, header_height + canvas_height + 8, inspector_width, content_height - canvas_height - 8)
+		ui.rect(10, header_height + canvas_height + 8, inspector_width, content_height - canvas_height - 8)
 	}
 	button_x := if wide { frame.width - 234 } else { 9.0 }
 	button_y := if wide { 9.0 } else { 41.0 }
@@ -269,17 +269,17 @@ fn (mut app Workbench) control_flow_contents(frame ui2.Rect) ui2.Element {
 	open_code := node.block >= 0 || app.function_index(node.address) >= 0
 	return panel(frame, [
 		label(title, 11, 7, title_width, 34, 14, text_fg, true),
-		ui2.checkbox('flow-calls', 'Calls', flow.show_calls, ui2.rect(calls_x, 9, 62, 28),
-			ui2.TextStyle{ size: 13, color: text_fg }),
-		workspace_button('flow-zoom-out', '−', ui2.rect(button_x, button_y, 25, 28), false, flow.zoom > 0),
-		workspace_button('flow-zoom-reset', '${flow_zoom_levels[flow.zoom]}%', ui2.rect(button_x + 28,
+		ui.checkbox('flow-calls', 'Calls', flow.show_calls, ui.rect(calls_x, 9, 62, 28),
+			ui.TextStyle{ size: 13, color: text_fg }),
+		workspace_button('flow-zoom-out', '−', ui.rect(button_x, button_y, 25, 28), false, flow.zoom > 0),
+		workspace_button('flow-zoom-reset', '${flow_zoom_levels[flow.zoom]}%', ui.rect(button_x + 28,
 			button_y, 47, 28), false, true),
-		workspace_button('flow-zoom-in', '+', ui2.rect(button_x + 78, button_y, 23, 28), false,
+		workspace_button('flow-zoom-in', '+', ui.rect(button_x + 78, button_y, 23, 28), false,
 			flow.zoom < flow_zoom_levels.len - 1),
-		workspace_button('flow-entry', 'Entry', ui2.rect(button_x + 104, button_y, 41, 28), false, true),
-		workspace_button('flow-open-code', 'Open Code', ui2.rect(button_x + 148, button_y, 77, 28),
+		workspace_button('flow-entry', 'Entry', ui.rect(button_x + 104, button_y, 41, 28), false, true),
+		workspace_button('flow-open-code', 'Open Code', ui.rect(button_x + 148, button_y, 77, 28),
 			true, open_code),
-		app.flow_canvas(ui2.rect(10, header_height, canvas_width, canvas_height)),
+		app.flow_canvas(ui.rect(10, header_height, canvas_width, canvas_height)),
 		flow.flow_inspector(inspector),
 	])
 }

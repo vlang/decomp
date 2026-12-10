@@ -272,7 +272,7 @@ struct ResultWalk {
 	block int
 }
 
-fn set_for_caller(f &ir.Function, cfg &ir.Cfg, marks &Relevance, reg int) CallerSet {
+fn set_for_caller(f &ir.Function, cfg &ir.Cfg, ctx &InterfaceContext, marks &Relevance, reg int) CallerSet {
 	mut pending := []ResultWalk{}
 	mut seen := []int{}
 	mut calls := false
@@ -300,6 +300,7 @@ fn set_for_caller(f &ir.Function, cfg &ir.Cfg, marks &Relevance, reg int) Caller
 		}
 		if id < 0 { continue }
 		i := f.insts[id]
+		call := projection_call(f, id)
 		if i.op != .constant && changes_between(f, walk.block, if f.instruction_block(id) == walk.block {
 			id
 		} else {
@@ -315,7 +316,14 @@ fn set_for_caller(f &ir.Function, cfg &ir.Cfg, marks &Relevance, reg int) Caller
 			return .yes
 		} else if i.op in [.entry_reg, .undef] {
 			continue
-		} else if projection_call(f, id) >= 0 {
+		} else if call >= 0 {
+			source := projection_register(f, id)
+			if source != reg {
+				callee := callee_view(ctx, f.insts[call].address, f.calls[int(f.insts[call].imm)].target)
+				if callee.contract.result.kind == .value && callee.contract.result.reg == source {
+					return .yes
+				}
+			}
 			calls = true
 		} else if i.op == .constant {
 			if unused { return .yes }
@@ -335,6 +343,21 @@ fn set_for_caller(f &ir.Function, cfg &ir.Cfg, marks &Relevance, reg int) Caller
 	return .no
 }
 
+fn declared_result(f &ir.Function, cfg &ir.Cfg, ctx &InterfaceContext) ?ResultShape {
+	if f.observed_returns.len == 0 { return none }
+	reg := f.observed_returns[0]
+	mut returns := false
+	for block in cfg.order {
+		kind := f.blocks[block].term.kind
+		if kind in [.tail_call, .indirect_jump, .invalid] { return none }
+		if kind != .ret { continue }
+		if snapshot_value(&f.blocks[block].register_out, reg) < 0 { return none }
+		returns = true
+	}
+	if !returns { return none }
+	return ResultShape{ kind: .value, reg: reg, bits: presented_result_bits(f, cfg, ctx, reg) }
+}
+
 fn decide_result(f &ir.Function, cfg &ir.Cfg, ctx &InterfaceContext, frame &FrameInfo, exits &ContractExits, marks &Relevance, mut out FunctionInterface) {
 	int_result := ir.result_register(f.abi)
 	vec_result := ir.vector_result_register(f.abi)
@@ -343,6 +366,9 @@ fn decide_result(f &ir.Function, cfg &ir.Cfg, ctx &InterfaceContext, frame &Fram
 	if ctx.has_own {
 		result.shape = ctx.own.result
 		result.shape.evidence = if ctx.own.asserted { .asserted } else { ctx.own.evidence }
+		result.from_prototype = true
+	} else if declared := declared_result(f, cfg, ctx) {
+		result.shape = declared
 		result.from_prototype = true
 	} else if exits.exits.len > 0 {
 		integer := exits.value_everywhere.contains(int_result)
@@ -369,7 +395,7 @@ fn decide_result(f &ir.Function, cfg &ir.Cfg, ctx &InterfaceContext, frame &Fram
 		if reg >= 0 {
 			result.shape = ResultShape{ kind: .value, reg: reg, bits: presented_result_bits(f, cfg, ctx, reg), evidence: .likely, forwarded: exits.forwarded.contains(reg) }
 			if reg == int_result {
-				set := set_for_caller(f, cfg, marks, reg)
+				set := set_for_caller(f, cfg, ctx, marks, reg)
 				result.shape.weak = set == .no
 				beside = set == .beside_call
 			}

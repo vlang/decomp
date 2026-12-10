@@ -64,9 +64,11 @@ pub mut:
 	size                      u64
 	name                      string
 	params                    []DebugParam
+	locals                    []DebugLocal
 	params_known              bool
 	return_type               string
 	result_type               DebugType
+	result_record             string
 	normal_calling_convention bool
 	variadic                  bool
 }
@@ -79,10 +81,12 @@ pub enum ParamClass {
 
 pub struct DebugParam implements IClone {
 pub mut:
-	name   string
-	typ    string
-	class  ParamClass
-	scalar DebugType
+	name      string
+	typ       string
+	class     ParamClass
+	record    string
+	scalar    DebugType
+	locations []DebugLocation
 }
 
 pub enum DebugTypeKind {
@@ -91,6 +95,7 @@ pub enum DebugTypeKind {
 	boolean
 	floating
 	pointer
+	vector
 }
 
 pub struct DebugType implements IClone {

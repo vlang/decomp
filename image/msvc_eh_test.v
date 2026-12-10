@@ -129,3 +129,57 @@ fn test_compiler_family_evidence_requires_a_real_rich_header() {
 	needle := 'GCC: ('
 	assert contains_bytes(&data, 0, data.len, &needle)
 }
+
+fn arm64_eh_records(malformed bool) Image {
+	base := u64(0x140000000)
+	mut bytes := []u8{len: 0x500}
+	// A parent and its catch both refer to the same FH3 function info. A
+	// different language handler owns an SEH filter for the third function.
+	for i, start in [u32(0x1000), 0x1040, 0x1080] {
+		eh_put(mut bytes, 0x200 + i * 8, start)
+		eh_put(mut bytes, 0x204 + i * 8, 0x2100 + u32(i * 16))
+		at := 0x300 + i * 16
+		eh_put(mut bytes, at, 16 | (1 << 20) | (1 << 21) | (1 << 27))
+		eh_put(mut bytes, at + 4, 0xe4)
+		eh_put(mut bytes, at + 8, if i == 2 { u32(0x1150) } else { u32(0x1140) })
+		eh_put(mut bytes, at + 12, if i == 2 { u32(1) } else { u32(0x2140) })
+	}
+	for i, word in [u32(0x1080), 0x1090, 0x1120, 0x1098] {
+		eh_put(mut bytes, 0x330 + i * 4, word)
+	}
+	for i, word in [u32(0x19930522), 2, 0x2160, 1, 0x2170] {
+		eh_put(mut bytes, 0x340 + i * 4, word)
+	}
+	eh_put(mut bytes, 0x364, 0x1100)
+	eh_put(mut bytes, 0x37c, 1)
+	eh_put(mut bytes, 0x380, 0x2190)
+	eh_put(mut bytes, 0x39c, if malformed { u32(0x1041) } else { u32(0x1040) })
+	mut img := Image{
+		data:       bytes
+		format:     .pe
+		arch:       .aarch64
+		abi:        .windows_arm64
+		image_base: base
+		mappings:   [
+			Mapping{ va: base + 0x1000, size: 0x200, file_size: 0x200, readable: true, executable: true },
+			Mapping{ va: base + 0x2000, size: 0x300, file_offset: 0x200, file_size: 0x300, readable: true },
+		]
+	}
+	pe_pdata(mut img, PeDirectory{ address: base + 0x2000, size: 24 }) or { panic(err) }
+	return img
+}
+
+fn test_arm64_fh3_shared_records_and_seh_recover_distinct_parents() {
+	img := arm64_eh_records(false)
+	assert img.exception_handlers.len == 2
+	assert img.exception_handlers[0].kind == .cxx_fh3
+	assert img.exception_handlers[1].kind == .seh
+	assert img.funclets == [
+		Funclet{ address: img.image_base + 0x1040, parent: img.image_base + 0x1000, kind: .catch_block },
+		Funclet{ address: img.image_base + 0x1100, parent: img.image_base + 0x1000, kind: .unwind },
+		Funclet{ address: img.image_base + 0x1120, parent: img.image_base + 0x1080, kind: .seh_filter },
+	]
+	broken := arm64_eh_records(true)
+	assert broken.exception_handlers.len == 1 && broken.exception_handlers[0].kind == .seh
+	assert broken.funclets.len == 1
+}

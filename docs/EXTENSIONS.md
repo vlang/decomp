@@ -1,9 +1,9 @@
 # Extension interfaces
 
-This release provides a versioned Python client, a local analyzer protocol, and
-a validated source-level loader callback. These are usable extension points;
-they do not constitute a processor-specification language, dynamically loaded
-native plugins, or a UI-component plugin system.
+The resident service also supports a versioned Python client and a local
+analyzer proposal protocol. For compiled V loader and analyzer extensions, see
+[Native extensions](platform-inputs.md). Neither interface is a sandbox or a
+dynamic native/UI plugin system.
 
 ## Python resident client
 
@@ -24,14 +24,15 @@ with Session('application', executable='./bin/decomp') as program:
 ```
 
 Pass `writable=True` to use the existing validated annotation and analysis-edit
-operations. `project_revision` returns a content digest of the current project.
-Supply that digest as `expect_project` on `annotate` to reject stale edits under
-the project's edit lock. Analysis overrides retain their separate
-`expect_analysis` guard. `refresh_stats` reports whether the last refresh reused
-machine facts and how many functions were prepared/decompiled/reused.
+operations. `project_revision` requires a writable session; it reloads under
+the project's edit lock and returns the workspace content revision and binary
+SHA-256. Supply that revision as `expect_project` on `annotate` to reject stale
+edits under the same lock. Analysis overrides retain their separate
+`expect_analysis` guard. `resident_stats` reports the last refresh mode and
+number of functions recomputed.
 
 The resident `help` request is the operation catalogue. See
-[analysis-overrides.md](analysis-overrides.md) for analysis-changing requests.
+[the platform guide](platform.md) for resident refresh and emulation.
 
 ## Local analyzer protocol, version 1
 
@@ -53,7 +54,8 @@ executable name uses `PATH`. Other arguments are passed literally.
 ```
 
 The process receives one `decomp-analyzer-input/1` JSON document on stdin with
-the binary path/SHA-256, image information, recovered functions, and memory map.
+the binary path/SHA-256, image information, the first page of recovered functions,
+and memory map.
 It returns one `decomp-analyzer-result/1` document containing `annotations` and
 optional diagnostic strings. The runner stamps `by: extension:ID` on each record.
 The current runner accepts one atomic annotation batch. The underlying SDK also
@@ -76,15 +78,7 @@ The runner limits manifest size, annotation/diagnostic counts, stdout, stderr,
 and execution time. Its deadline includes input delivery and completion of
 both output streams, including pipes inherited by child processes. Supply
 repeated `--loader-option=...` arguments for firmware,
-for example `--loader-option=--loader --loader-option=raw` followed by the
+for example `--loader-option=--format --loader-option=raw` followed by the
 architecture and base flags. See `tests/extensions/test_sdk.py` and
 `tests/extension_cli.py` for protocol, timeout, preview/apply and validation checks.
 
-## Loader callback
-
-`image.loader_catalogue()` advertises the built-in loader API version and target
-architectures. `image.parse_using(data, options, decoder)` accepts a V callback
-that returns an `Image`, then validates mappings, extents, entries and supported
-architecture/ABI before finalization. See [LOADERS.md](LOADERS.md) for the API and
-its checked boundary. Processor semantics remain in the existing x86-64 and
-ARM64 modules; merely returning a new processor name is not supported.

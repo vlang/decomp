@@ -64,6 +64,15 @@ pub:
 	result      ?DescribedResult @[json_null]
 }
 
+pub struct DescribedUnwind implements IClone {
+pub:
+	format         string
+	prologue_bytes u32
+	epilogues      []string
+	parent         ?string @[omitempty]
+	handler        ?string @[omitempty]
+}
+
 pub struct DescribedCall implements IClone {
 pub:
 	site    ?string
@@ -128,25 +137,38 @@ pub:
 
 pub struct DecompileDescription implements IClone {
 pub mut:
-	address      string
-	name         string
-	c_name       string
-	demangled    ?string @[json_null]
-	name_source  ?string @[json_null]
-	replaces     ?NameReplacement
-	state        string = 'ok'
-	size         u64
-	instructions int
-	signature    DescribedSignature
-	frame_slots  []DescribedFrameSlot @[omitempty]
-	callees      []DescribedCall
-	callers      []DescribedCall
-	strings      []DescribedString
-	globals      []DescribedGlobal
-	classes      []DescribedClass
-	project      DescribedProject
-	diagnostics  []DescribedDiagnostic
-	assumptions  []string @[omitempty]
+	address         string
+	name            string
+	c_name          string
+	demangled       ?string @[json_null]
+	name_source     ?string @[json_null]
+	replaces        ?NameReplacement
+	state           string = 'ok'
+	size            u64
+	instructions    int
+	signature       DescribedSignature
+	frame_slots     []DescribedFrameSlot     @[omitempty]
+	debug_variables []DescribedDebugVariable @[omitempty]
+	unwind          ?DescribedUnwind         @[omitempty]
+	callees         []DescribedCall
+	callers         []DescribedCall
+	strings         []DescribedString
+	globals         []DescribedGlobal
+	classes         []DescribedClass
+	project         DescribedProject
+	diagnostics     []DescribedDiagnostic
+	assumptions     []string @[omitempty]
+}
+
+fn (s &Session) describe_unwind(address u64) ?DescribedUnwind {
+	record := s.img.arm64_unwind_summary(address)?
+	return DescribedUnwind{
+		format:         record.format.clone()
+		prologue_bytes: record.prologue_bytes
+		epilogues:      record.epilogues.map('0x${it:x}')
+		parent:         if record.parent == 0 { none } else { ?string('0x${record.parent:x}') }
+		handler:        if record.handler == 0 { none } else { ?string('0x${record.handler:x}') }
+	}
 }
 
 fn described_text(text &string) ?string {
@@ -191,7 +213,11 @@ fn described_result(shown &ir.Presentation, asserted bool) ?DescribedResult {
 		} else {
 			'proven'
 		}
-		typ:       if shown.result_regs.len > 1 { 'fd_result' } else { shown.result.declaration() }
+		typ:       if shown.result_regs.len > 1 {
+			ir.packed_result_type(shown.result_regs.len)
+		} else {
+			shown.result.declaration()
+		}
 	}
 }
 
@@ -237,8 +263,8 @@ fn (s &Session) describe_signature(f &ir.Function, iface &analysis.FunctionInter
 			'analysis override'
 		} else if asserted {
 			'project'
-		} else if shown.debug_signature {
-			'dwarf'
+		} else if shown.debug_signature.len > 0 {
+			shown.debug_signature.clone()
 		} else {
 			'analysis'
 		}
@@ -256,7 +282,14 @@ fn (s &Session) describe_frame_slots(f &ir.Function, frame &analysis.FrameInfo, 
 		if frame_alias_address(&f.insts[id], value) { addresses[value.offset] = true }
 	}
 	mut aliases := map[i64]string{}
-	for alias in shown.frame_aliases { aliases[alias.offset] = alias.name.clone() }
+	for alias in shown.frame_aliases {
+		if alias.offset in aliases && aliases[alias.offset] != alias.name {
+			// Several lexical lifetimes can occupy the same physical bytes.
+			aliases[alias.offset] = ''
+		} else {
+			aliases[alias.offset] = alias.name.clone()
+		}
+	}
 	mut rows := []DescribedFrameSlot{cap: frame.slots.len}
 	for slot in frame.slots {
 		offset := project.signed_hex(slot.offset)
@@ -473,20 +506,22 @@ fn (s &Session) describe(index int, analyzed &Analyzed, prepared &Prepared, supp
 	graph := &s.program.functions[index]
 	f := &analyzed.function
 	mut description := DecompileDescription{
-		address:      '0x${graph.address:x}'
-		name:         graph.name.clone()
-		c_name:       if shown.function_name.len > 0 {
+		address:         '0x${graph.address:x}'
+		name:            graph.name.clone()
+		c_name:          if shown.function_name.len > 0 {
 			ir.identifier(&shown.function_name)
 		} else {
 			ir.identifier(&f.name)
 		}
-		name_source:  described_source(&graph.source)
-		size:         graph.size
-		instructions: graph.instructions.len
-		signature:    s.describe_signature(f, &analyzed.facts.interface, shown)
-		frame_slots:  s.describe_frame_slots(f, &analyzed.facts.frame, shown)
-		project:      s.describe_project(index, f, prepared)
-		assumptions:  s.analysis_assumptions()
+		name_source:     described_source(&graph.source)
+		size:            graph.size
+		instructions:    graph.instructions.len
+		signature:       s.describe_signature(f, &analyzed.facts.interface, shown)
+		frame_slots:     s.describe_frame_slots(f, &analyzed.facts.frame, shown)
+		debug_variables: s.describe_debug_variables(f.address)
+		unwind:          s.describe_unwind(f.address)
+		project:         s.describe_project(index, f, prepared)
+		assumptions:     s.analysis_assumptions()
 	}
 	if description.name_source != none { description.demangled = described_text(&graph.demangled) }
 	if old := s.name_replacements[graph.address] { description.replaces = old.clone() }

@@ -270,29 +270,68 @@ fn analyze_msvc_eh(mut img Image, records &[]HandlerRecord) {
 	for funclet in img.funclets { img.add_function(funclet.address, 0, '', 'funclet') }
 }
 
+// ARM64 catch funclets can point at exactly the same FH3 FuncInfo as their
+// owning function. Parse it once and exclude references from those funclets
+// when assigning the parent. Other records in the handler group stay separate.
+fn (mut r EhReader) arm64_fh3_group(img &Image, records &[]HandlerRecord, mut found []Funclet) ! {
+	mut owners := map[u32][]u64{}
+	mut tables := []u32{}
+	for record in records {
+		rva := r.u32(img, record.data)!
+		if rva !in owners { tables << rva }
+		owners[rva] << record.start
+	}
+	for rva in tables {
+		info := r.table(img, rva)!
+		mut entries := []Funclet{}
+		r.fh3(img, info, 0, mut entries)!
+		mut children := map[u64]bool{}
+		for entry in entries {
+			if entry.address & 3 != 0 { return error('unaligned ARM64 FH3 funclet') }
+			children[entry.address] = true
+		}
+		for parent in owners[rva] {
+			if parent in children { continue }
+			for entry in entries {
+				r.spend()!
+				found << Funclet{ address: entry.address, parent: parent, kind: entry.kind }
+			}
+		}
+	}
+}
+
+fn (mut r EhReader) handler_group(img &Image, kind HandlerKind, records &[]HandlerRecord, mut found []Funclet) ! {
+	if img.arch == .aarch64 && kind == .cxx_fh3 {
+		r.arm64_fh3_group(img, records, mut found)!
+		return
+	}
+	for record in records { r.parse(img, kind, record, mut found)! }
+	if img.arch == .aarch64 && found.any(it.address & 3 != 0) {
+		return error('unaligned ARM64 exception funclet')
+	}
+}
+
 fn collect_msvc_eh(img &Image, records &[]HandlerRecord, mut handlers []ExceptionHandler, mut funclets []Funclet) {
 	mut sorted := (*records).clone()
 	sorted.sort_with_compare(handler_record_compare)
 	ordered := sorted
 	mut reader := EhReader{ budget: u64(img.data.len) * 4 + 4096 }
+	kinds := if img.arch == .aarch64 {
+		[HandlerKind.cxx_fh3, .seh]
+	} else {
+		[HandlerKind.cxx_fh3, .cxx_fh4, .seh]
+	}
 	mut at := 0
 	for at < ordered.len {
 		mut end := at + 1
 		for end < ordered.len && ordered[end].handler == ordered[at].handler { end++ }
-		for kind in [HandlerKind.cxx_fh3, .cxx_fh4, .seh] {
+		group := ordered[at..end].clone()
+		for kind in kinds {
 			mut found := []Funclet{}
-			mut valid := true
-			for i in at .. end {
-				reader.parse(img, kind, &ordered[i], mut found) or {
-					valid = false
-					break
-				}
-			}
-			if valid {
-				handlers << ExceptionHandler{ address: ordered[at].handler, kind: kind, functions: u32(end - at) }
-				funclets << found
-				break
-			}
+			reader.handler_group(img, kind, &group, mut found) or { continue }
+			handlers << ExceptionHandler{ address: ordered[at].handler, kind: kind, functions: u32(end - at) }
+			funclets << found
+			break
 		}
 		at = end
 	}

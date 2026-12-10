@@ -60,6 +60,7 @@ pub fn (abi Abi) call_clobbers() RegSet {
 	out.insert(root_fpsw)
 	out.insert(root_fptw)
 	out.insert(root_avx512)
+	for root in root_zmm0_upper .. num_roots { out.insert(root) }
 	return out
 }
 

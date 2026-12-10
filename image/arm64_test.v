@@ -121,8 +121,8 @@ fn arm64_pe_bytes() []u8 {
 	arm64_put(mut data, 0x304, 1 | (3 << 2) | (1 << 23), 4)
 	arm64_put(mut data, 0x308, 0x1040, 4)
 	arm64_put(mut data, 0x30c, 0x1180, 4)
-	arm64_put(mut data, 0x380, 3 | (1 << 21) | (1 << 27), 4)
-	arm64_put(mut data, 0x384, 0xe4, 4)
+	arm64_put(mut data, 0x380, 5 | (1 << 21) | (1 << 27), 4)
+	arm64_put(mut data, 0x384, 0xe4e181, 4)
 	return data
 }
 
@@ -134,17 +134,22 @@ fn test_arm64_pe_packed_and_xdata_ranges() {
 	mut xdata := false
 	for hint in img.functions {
 		if hint.source != 'pdata' { continue }
-		assert hint.size == 12
 		if hint.address == 0x140001000 {
 			packed = true
-			assert hint.frame_depth == 16
+			assert hint.size == 12 && hint.frame_depth == 16 && hint.prologue_offset == 4
 		}
 		if hint.address == 0x140001040 {
 			xdata = true
+			assert hint.size == 20
 			assert hint.unwind_record == 0x140001180
+			assert hint.frame_depth == 16 && hint.prologue_offset == 8
 		}
 	}
 	assert packed && xdata
+	summary := img.arm64_unwind_summary(0x140001040)?
+	assert summary.prologue_bytes == 8 && summary.epilogues == [u64(0x140001048)]
+	packed_plan := img.arm64_unwind_plan(0x140001000, 0x140001004)!
+	assert packed_plan.phase == .epilogue && packed_plan.steps[0].advance == 16
 }
 
 fn test_arm64_pe_bad_exception_records_are_diagnostics() {
@@ -156,4 +161,20 @@ fn test_arm64_pe_bad_exception_records_are_diagnostics() {
 	arm64_put(mut cyclic, 0x304, 0x1103, 4)
 	other := parse(cyclic)!
 	assert other.warnings.any(it.contains('cyclic ARM64 PE unwind'))
+}
+
+fn test_arm64_xdata_depth_with_phantom_prologue_and_invalid_codes() {
+	scopes := []u32{}
+	code := [u8(0xe5), 0xe1, 0x91, 0x22, 0xe4]
+	fragment := arm64_xdata_unwind(&code, &scopes, none, 16)?
+	assert fragment.fragment && fragment.prologue == 0 && fragment.frame_depth()? == 160
+	add := [u8(0xe0), 0, 1, 0, 0xe4]
+	ordinary := arm64_xdata_unwind(&add, &scopes, none, 16)?
+	assert !ordinary.fragment && ordinary.prologue == 4 && ordinary.frame_depth()? == 4096
+	for invalid in [[u8(0xe0), 0], [u8(0xe6), 0xe4], [u8(0xdf), 1, 0xe4], [u8(0xe5), 0xe5, 0xe4],
+		[u8(0x01)]] {
+		if invalid_record := arm64_xdata_unwind(&invalid, &scopes, none, 16) {
+			assert invalid_record.frame_depth() == none
+		}
+	}
 }

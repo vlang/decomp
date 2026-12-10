@@ -1,7 +1,7 @@
 module main
 
 import json2
-import ui2
+import ui
 
 const function_tag_name_id = 'function-tag-name'
 const function_tag_comment_id = 'function-tag-comment'
@@ -21,7 +21,7 @@ struct TagListScroll {
 mut:
 	offset   f64
 	viewport f64
-	visible  ui2.VirtualListRange
+	visible  ui.VirtualListRange
 }
 
 struct FunctionTagResult {
@@ -73,7 +73,7 @@ fn (mut app Workbench) select_tag(index int) {
 		name:    names[it]
 	})
 	app.function_tags.functions.offset = 0
-	ui2.scroll_to_offset(tag_members_id, 0)
+	ui.scroll_to_offset(tag_members_id, 0)
 }
 
 fn (mut app Workbench) load_function_tags() {
@@ -133,7 +133,7 @@ fn function_tag_worker(cli string, args []string, action string, preferred strin
 		FunctionTagResult{ err: err.msg() }
 	}
 	results <- result
-	ui2.request_refresh()
+	ui.request_refresh()
 }
 
 fn read_function_tag_job(cli string, args []string, action string, preferred string) !FunctionTagResult {
@@ -187,7 +187,7 @@ fn (mut app Workbench) finish_tag_deletion(confirm bool) {
 
 fn (mut app Workbench) handle_function_tag_event(event string) bool {
 	if app.function_tags.deleting {
-		if choice := ui2.alert_dialog_choice_from_action(app.tag_delete_alert(ui2.bounds()), event) {
+		if choice := ui.alert_dialog_choice_from_action(app.tag_delete_alert(ui.bounds()), event) {
 			app.finish_tag_deletion(choice == .confirm)
 		}
 		return true
@@ -203,10 +203,10 @@ fn (mut app Workbench) handle_function_tag_event(event string) bool {
 		'function-tag-new' {
 			app.select_tag(-1)
 			app.function_tags.note = ''
-			ui2.after(0.015, fn () { ui2.focus(function_tag_name_id) })
+			ui.after(0.015, fn () { ui.focus(function_tag_name_id) })
 		}
-		function_tag_name_id { app.function_tags.name = ui2.text(function_tag_name_id) }
-		function_tag_comment_id { app.function_tags.comment = ui2.text(function_tag_comment_id) }
+		function_tag_name_id { app.function_tags.name = ui.text(function_tag_name_id) }
+		function_tag_comment_id { app.function_tags.comment = ui.text(function_tag_comment_id) }
 		'function-tag-init' { app.start_tag_job('init') }
 		'function-tag-reload' { app.start_tag_job('list') }
 		'function-tag-save' {
@@ -217,8 +217,8 @@ fn (mut app Workbench) handle_function_tag_event(event string) bool {
 		'function-tag-delete' {
 			if app.function_tags.selected >= 0 {
 				app.function_tags.deleting = true
-				app.account_picker = ui2.SelectState{}
-				app.model_picker = ui2.SelectState{}
+				app.account_picker = ui.SelectState{}
+				app.model_picker = ui.SelectState{}
 			}
 		}
 		else {

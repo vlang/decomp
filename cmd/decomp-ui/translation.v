@@ -3,7 +3,7 @@ module main
 import os
 import rand
 import time
-import ui2
+import ui
 
 const translation_output_limit = 2 * 1024 * 1024
 const translation_error_limit = 4096
@@ -133,7 +133,7 @@ fn publish_translation(updates chan TranslationResult, cancel chan bool, result 
 		mut stale := TranslationResult{}
 		updates.try_pop(mut stale)
 		updates <- result
-		ui2.request_refresh()
+		ui.request_refresh()
 	}
 }
 

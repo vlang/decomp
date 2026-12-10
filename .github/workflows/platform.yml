@@ -1,0 +1,89 @@
+name: Platform and desktop
+
+on:
+  push:
+    branches-ignore:
+    - main
+    tags:
+    - "**"
+
+permissions:
+  contents: read
+
+jobs:
+  unix:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Linux desktop dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpcre2-dev pkg-config libsqlite3-dev libx11-dev libxi-dev libxcursor-dev libxrandr-dev libgl1-mesa-dev
+      - name: macOS dependencies
+        if: runner.os == 'macOS'
+        run: brew install pcre2 pkgconf
+      - name: Pinned compiler and UI module
+        shell: bash
+        run: |
+          git init .tools/v
+          git -C .tools/v remote add origin https://github.com/vlang/v.git
+          git -C .tools/v fetch --depth 1 origin bcc7f9b287e07a8f2dbaaeed4b01c659445840a4
+          git -C .tools/v checkout --detach FETCH_HEAD
+          python3 tests/toolchain/prepare_v.py .tools/v
+          make -C .tools/v -j2
+          mkdir -p build/toolchain
+          .tools/v/v -prealloc -cc cc -o build/toolchain/map_growth tests/toolchain/map_growth.v
+          ./build/toolchain/map_growth
+          git init .tools/vmodules/ui
+          git -C .tools/vmodules/ui remote add origin https://github.com/vlang/ui.git
+          git -C .tools/vmodules/ui fetch --depth 1 origin e48e1a328f4a82eb617dde71e12e0aefd5292ecb
+          git -C .tools/vmodules/ui checkout --detach FETCH_HEAD
+      - name: Platform regressions and desktop build
+        shell: bash
+        run: VMODULES="$PWD/.tools/vmodules" python3 tests/platform_checks.py --v "$PWD/.tools/v/v" --cc cc --ui
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2
+        id: msys2
+        with:
+          msystem: UCRT64
+          update: true
+          install: git make
+          pacboy: gcc:p pcre2:p pkgconf:p sqlite3:p python:p
+      - name: Pinned compiler, UI module, and native regressions
+        shell: pwsh
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:Path = "$env:MSYS2_LOCATION\ucrt64\bin;$env:MSYS2_LOCATION\usr\bin;$env:Path"
+          git init .tools/v
+          git -C .tools/v remote add origin https://github.com/vlang/v.git
+          git -C .tools/v fetch --depth 1 origin bcc7f9b287e07a8f2dbaaeed4b01c659445840a4
+          git -C .tools/v checkout --detach FETCH_HEAD
+          python tests/toolchain/prepare_v.py .tools/v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\.tools\v\makev.bat -gcc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force build/toolchain | Out-Null
+          & .\.tools\v\v.exe -prealloc -cc gcc -o build/toolchain/map_growth.exe tests/toolchain/map_growth.v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\build\toolchain\map_growth.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git init .tools/vmodules/ui
+          git -C .tools/vmodules/ui remote add origin https://github.com/vlang/ui.git
+          git -C .tools/vmodules/ui fetch --depth 1 origin e48e1a328f4a82eb617dde71e12e0aefd5292ecb
+          git -C .tools/vmodules/ui checkout --detach FETCH_HEAD
+          $env:VMODULES = "$pwd\.tools\vmodules"
+          python tests/platform_checks.py --v "$pwd\.tools\v\v.exe" --cc gcc --ui
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

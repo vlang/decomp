@@ -2,57 +2,77 @@
 module pipeline
 
 import ir
-import image
 
-pub fn (s &Session) emulation_abi() ir.Abi { return image_abi(&s.img) }
-
-// Start from the loaded image, not a live process. Writable image bytes and BSS
-// are an explicit initial snapshot; callers may add stack/heap regions and edits.
-pub fn (s &Session) emulator(index int, registers &map[int]u64, extra &[]ir.EmulationRegion) !ir.Emulator {
+// The image is a detached initial memory image, never live process memory.
+// Loader-resolved pointers are installed; unresolved imports remain inaccessible
+// rather than being mistaken for concrete zero or stale file values.
+pub fn (s &Session) emulator(index int, extra &[]ir.EmulationRegion) !ir.Emulator {
 	f := s.lifted(index, false)!
-	mut regions := emulation_image_regions(&s.img)!
-	regions << extra.clone()
-	return ir.new_emulator(&f, registers, &regions)
-}
-
-fn emulation_image_regions(img &image.Image) ![]ir.EmulationRegion {
-	// Every resolved pointer must fit mapped memory, including zero-fill tails.
-	for pointer in img.pointers {
-		if pointer.ifunc { continue }
-		if pointer.slot > ~u64(0) - 7 { return error('emulation relocation slot overflows') }
-		for byte in 0 .. 8 {
-			img.mapping_at(pointer.slot + u64(byte)) or {
-				return error('emulation relocation slot at 0x${pointer.slot:x} is not fully mapped')
-			}
-		}
-	}
 	mut regions := []ir.EmulationRegion{}
 	mut total := u64(0)
-	for mapping in img.mappings {
+	for mapping in s.img.mappings {
+		if mapping.size == 0 { continue }
+		if mapping.file_size > 128 * 1024 * 1024 - total {
+			return error('emulation image exceeds 128 MiB of initialized memory')
+		}
 		total += mapping.file_size
-		if total > 256 * 1024 * 1024 { return error('emulation image exceeds 256 MiB') }
-		mut data := img.bytes_at(mapping.va, mapping.file_size)!
-		mut patches := map[u64]u8{}
-		// Apply resolved loader relocations, leaving runtime imports unresolved.
-		for pointer in img.pointers {
-			if pointer.ifunc { continue }
-			for byte in 0 .. 8 {
-				address := pointer.slot + u64(byte)
-				if address < mapping.va || address - mapping.va >= mapping.size { continue }
-				offset := address - mapping.va
-				value := u8(pointer.target >> (8 * byte))
-				if offset < u64(data.len) {
-					data[int(offset)] = value
+		if mapping.file_offset > u64(s.img.data.len) || mapping.file_size > u64(s.img.data.len) - mapping.file_offset {
+			return error('emulation image mapping exceeds file bytes')
+		}
+		mut bytes := s.img.data[int(mapping.file_offset)..int(mapping.file_offset + mapping.file_size)].clone()
+		mut undefined := []ir.EmulationRange{}
+		for imported in s.img.imports {
+			if imported.slot >= mapping.va && imported.slot - mapping.va < mapping.size {
+				count := if mapping.size - (imported.slot - mapping.va) < 8 {
+					mapping.size - (imported.slot - mapping.va)
 				} else {
-					patches[offset] = value
+					u64(8)
 				}
+				undefined << ir.EmulationRange{ address: imported.slot, size: count }
 			}
 		}
-		total += u64(patches.len) * 64
-		if total > 256 * 1024 * 1024 {
-			return error('emulation image and relocations exceed 256 MiB')
+		for relocation in s.img.relocations {
+			if relocation.slot < mapping.va || relocation.slot - mapping.va >= mapping.size {
+				continue
+			}
+			width := if relocation.width > 0 { relocation.width } else { u64(8) }
+			count := if width < mapping.size - (relocation.slot - mapping.va) {
+				width
+			} else {
+				mapping.size - (relocation.slot - mapping.va)
+			}
+			// Eight-byte resolved pointers are installed below. Other encodings
+			// remain unknown until a width-correct loader application is available.
+			mut installed := false
+			if relocation.status == .resolved && width == 8 && relocation.slot - mapping.va <= u64(bytes.len) && u64(bytes.len) - (relocation.slot - mapping.va) >= 8 {
+				if target := relocation.target {
+					at := int(relocation.slot - mapping.va)
+					for i in 0 .. 8 { bytes[at + i] = u8(target >> (8 * i)) }
+					installed = true
+				}
+			}
+			if !installed {
+				undefined << ir.EmulationRange{ address: relocation.slot, size: count }
+			}
 		}
-		regions << ir.EmulationRegion{ address: mapping.va, size: mapping.size, data: data, patches: patches, readable: mapping.readable, writable: mapping.writable }
+		for pointer in s.img.pointers {
+			if pointer.slot < mapping.va || pointer.slot - mapping.va >= mapping.size { continue }
+			if pointer.ifunc || pointer.slot - mapping.va > u64(bytes.len) || u64(bytes.len) - (pointer.slot - mapping.va) < 8 {
+				count := if mapping.size - (pointer.slot - mapping.va) < 8 {
+					mapping.size - (pointer.slot - mapping.va)
+				} else {
+					u64(8)
+				}
+				undefined << ir.EmulationRange{ address: pointer.slot, size: count }
+				continue
+			}
+			at := int(pointer.slot - mapping.va)
+			for i in 0 .. 8 { bytes[at + i] = u8(pointer.target >> (8 * i)) }
+		}
+		regions << ir.EmulationRegion{ name: 'image:0x${mapping.va:x}', address: mapping.va, size: mapping.size, data: bytes, readable: mapping.readable, writable: mapping.writable && !mapping.relro, zero_fill: true, undefined: undefined }
 	}
-	return regions
+	regions << (*extra).clone()
+	mut emulator := ir.new_emulator(&f, &regions)!
+	if !f.abi.is_arm64() { emulator.set_register(22, 0)! }
+	return emulator
 }

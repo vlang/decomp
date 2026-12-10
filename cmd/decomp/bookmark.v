@@ -20,16 +20,17 @@ fn run_bookmark(a &Args) ! {
 	category := a.option('category')
 	path := project_path(a)
 	if path.len == 0 { return error('project directory cannot be empty') }
-	loader_options := load_options(a)!
-	img := image.open_with_options(a.file.clone(), &loader_options)!
+	input := input_options(a)!
+	img := image.open_with_options(a.file.clone(), &input)!
 	if action == 'set' && img.mapping_at(address) == none {
 		return error('bookmark address 0x${address:x} is unmapped')
 	}
 	mut guard := project.lock_edits(&path, list)!
 	defer { guard.release() }
-	bytes := img.source_bytes()
-	image.verify_project_loader(path.clone(), &img)!
-	p := project.load(&path, &bytes, false)!
+	source_bytes := img.source_bytes()
+	p := project.load(&path, &source_bytes, false)!
+	identity := img.input_identity()
+	p.validate_input_identity(&identity, img.requires_input_identity())!
 	if list {
 		list_bookmarks(&p, a, address, &kind, &category)!
 		return

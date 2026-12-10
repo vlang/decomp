@@ -79,6 +79,13 @@ fn pdb_sample(info_age u32) []u8 {
 		local << name.bytes()
 		local << u8(0)
 		symbols_module << pdb_record(0x113e, &local)
+		if i == 2 {
+			// Register-relative variable, with a four-byte gap in its lifetime.
+			mut range := [u8(0x14), 1, 0, 0]
+			range << pdb_words([u32(0xfffffff8), 0x10])
+			range << [u8(1), 0, 0x20, 0, 8, 0, 4, 0]
+			symbols_module << pdb_record(0x1145, &range)
+		}
 	}
 	empty := []u8{}
 	symbols_module << pdb_record(0x114d, &empty)
@@ -146,8 +153,17 @@ fn test_pdb_names_types_parameters_modules_and_identity() {
 	assert f.address == u64(0x140001010) && f.name == 'add' && f.size == 0x20
 	assert f.return_type == 'int' && f.params_known && !f.variadic
 	assert f.params.len == 2
-	assert f.params[0] == DebugParam{ name: 'a', typ: 'int', class: .integer }
-	assert f.params[1] == DebugParam{ name: 's', typ: 'char*', class: .integer }
+	assert f.normal_calling_convention && f.result_type == pdb_integer(32, true)
+	assert f.params[0].name == 'a' && f.params[0].typ == 'int'
+	assert f.params[0].class == .integer && f.params[0].scalar == pdb_integer(32, true)
+	assert f.params[1].name == 's' && f.params[1].typ == 'char*'
+	assert f.params[1].class == .integer && f.params[1].scalar.kind == .pointer
+	assert f.locals.len == 1 && f.locals[0].name == 'temporary'
+	assert f.locals[0].scalar == pdb_integer(32, true)
+	assert f.locals[0].locations.len == 2
+	assert f.locals[0].locations[0].start == 0x140001010 && f.locals[0].locations[0].end == 0x140001018
+	assert f.locals[0].locations[1].start == 0x14000101c && f.locals[0].locations[1].end == 0x140001030
+	assert f.locals[0].locations[1].pieces == [DebugPiece{ kind: .register_relative, register: 0x114, offset: -8 }]
 	assert facts.data.len == 2 && facts.data[0].name == 'counter' && facts.data[1].name == 'table'
 	assert facts.modules.modules.len == 1
 	assert facts.modules.modules[0].compiler == [u16(19), 38, 33030, 0]!
@@ -171,6 +187,24 @@ fn test_pdb_truncations_and_mutations_are_bounded() {
 			for function in facts.functions {
 				assert function.name.len < changed.len
 			}
+		}
+	}
+}
+
+fn test_codeview_vector_sizes_agree_with_the_element_type() {
+	for size in [u8(16), 32, 64, 12] {
+		mut body := pdb_words([u32(0x40), if size == 12 { 4 } else { u32(size / 4) }])
+		body << [size, 0, 0] // Immediate CodeView numeric size, followed by the name.
+		record := pdb_record(0x151b, &body)
+		types := PdbTypes{ data: record, first: 0x1000, offsets: [0] }
+		typ := type_name(&types, 0x1000, 0)
+		assert typ.scalar.kind == if size == 12 {
+			DebugTypeKind.unknown
+		} else {
+			DebugTypeKind.vector
+		}
+		if size != 12 {
+			assert typ.scalar.bits == int(size) * 8
 		}
 	}
 }

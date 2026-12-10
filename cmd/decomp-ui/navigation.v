@@ -1,6 +1,6 @@
 module main
 
-import ui2
+import ui
 
 const navigation_limit = 100
 
@@ -441,7 +441,7 @@ fn (mut app Workbench) restore_result_selection(page WorkbenchPage) {
 				y := f64(index) * comment_row_height
 				if y < app.comments.scroll || y + comment_row_height > app.comments.scroll + app.comments.viewport {
 					app.comments.scroll = y
-					ui2.scroll_to_offset(comments_list_id, y)
+					ui.scroll_to_offset(comments_list_id, y)
 				}
 				break
 			}
@@ -453,7 +453,7 @@ fn (mut app Workbench) restore_result_selection(page WorkbenchPage) {
 				y := f64(index) * relocation_row_height
 				if y < app.relocations.scroll || y + relocation_row_height > app.relocations.scroll + app.relocations.viewport {
 					app.relocations.scroll = y
-					ui2.scroll_to_offset(relocations_list_id, y)
+					ui.scroll_to_offset(relocations_list_id, y)
 				}
 			}
 		}
@@ -464,7 +464,7 @@ fn (mut app Workbench) restore_result_selection(page WorkbenchPage) {
 				y := f64(index) * section_row_height
 				if y < app.sections.scroll || y + section_row_height > app.sections.scroll + app.sections.viewport {
 					app.sections.scroll = y
-					ui2.scroll_to_offset(section_list_id, y)
+					ui.scroll_to_offset(section_list_id, y)
 				}
 			}
 		}
@@ -475,7 +475,7 @@ fn (mut app Workbench) restore_result_selection(page WorkbenchPage) {
 				y := f64(index) * defined_data_row_height
 				if y < app.defined_data.scroll || y + defined_data_row_height > app.defined_data.scroll + app.defined_data.viewport {
 					app.defined_data.scroll = y
-					ui2.scroll_to_offset(defined_data_list_id, y)
+					ui.scroll_to_offset(defined_data_list_id, y)
 				}
 			}
 		}
@@ -495,11 +495,11 @@ fn (mut app Workbench) restore_result_selection(page WorkbenchPage) {
 	}
 }
 
-fn navigation_button(app &Workbench, frame ui2.Rect, forward bool) ui2.Element {
+fn navigation_button(app &Workbench, frame ui.Rect, forward bool) ui.Element {
 	id := if forward { 'navigation-forward' } else { 'navigation-back' }
 	title := if forward { 'Forward' } else { 'Back' }
 	shortcut := if forward { ']' } else { '[' }
-	return ui2.Element{
+	return ui.Element{
 		...workspace_button(id, if forward { '→' } else { '←' }, frame, false, app.can_navigate(forward))
 		accessibility_label: title
 		tooltip:             '${title} (Command or Control + ${shortcut})'

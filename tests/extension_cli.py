@@ -2,13 +2,16 @@
 """Exercise a local analyzer through the real validated resident edit surface."""
 from pathlib import Path
 import json
+import os
 import subprocess
 import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-EXE = ROOT / 'bin' / 'decomp'
-FLAGS = ['--loader', 'raw', '--arch', 'x86_64', '--base', '0x1000', '--no-debug', '--no-libsig']
+EXE = ROOT / 'bin' / ('decomp.exe' if os.name == 'nt' else 'decomp')
+FLAGS = ['--format', 'raw', '--arch', 'x86_64', '--base', '0x1000', '--no-debug', '--no-libsig']
+sys.path.insert(0, str(ROOT / 'sdk'))
+from decomp_sdk import DecompError, Session
 
 
 with tempfile.TemporaryDirectory(prefix='extension-', dir=ROOT / 'build') as directory:
@@ -52,4 +55,20 @@ print(json.dumps(dict(schema='decomp-analyzer-result/1',annotations=[dict(func='
     assert rejected.returncode == 2, rejected.stdout
     assert log.read_bytes() == previous
 
-print('PASS extension preview/apply, provenance and atomic server-side validation')
+    # Both a stale preview and a stale apply must fail under the project edit lock.
+    with Session(binary, executable=EXE, writable=True, options=FLAGS) as first:
+        revision = first.request('project_revision')['revision']
+        with Session(binary, executable=EXE, writable=True, options=FLAGS) as second:
+            second.request('annotate', record=dict(func='0x1000', comment='concurrent edit'))
+        concurrent = log.read_bytes()
+        for dry_run in (True, False):
+            try:
+                first.request('annotate', record=dict(func='0x1000', comment='stale edit'),
+                              expect_project=revision, dry_run=dry_run)
+            except DecompError as error:
+                assert 'project changed since the preview' in str(error), str(error)
+            else:
+                raise AssertionError('stale analyzer proposal was accepted')
+            assert log.read_bytes() == concurrent
+
+print('PASS extension preview/apply, provenance, stale-state rejection and atomic server-side validation')

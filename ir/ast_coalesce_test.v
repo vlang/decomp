@@ -34,3 +34,24 @@ fn test_copy_storage_coalesces_only_noninterfering_ranges() {
 		check_ast_equivalent(&before, &ast, &EquivOptions{ runs: 32 }, &memory) or { panic(err) }
 	}
 }
+
+fn test_disjoint_storage_reuse_keeps_the_old_ssa_value() {
+	mut f := new_function('reuse', 0, .sysv)
+	f.form = .unthreaded
+	f.local_bits = [64, 64, 32]
+	b := f.add_block(0)
+	seven := f.append(b, Inst{ op: .constant, imm: 7 })
+	f.append(b, Inst{ op: .copy_out, a: seven, imm: 0 })
+	old := f.append(b, Inst{ op: .copy_in, imm: 0 })
+	eight := f.append(b, Inst{ op: .constant, imm: 8 })
+	f.append(b, Inst{ op: .copy_out, a: eight, imm: 1 })
+	current := f.append(b, Inst{ op: .copy_in, imm: 1 })
+	result := f.append(b, Inst{ op: .add, a: old, b: current })
+	f.set_term(b, Term{ kind: .ret, value: result })
+	before := f.clone()
+	assert coalesce_locals(mut f).merged == 1
+	assert f.local_bits == [64, 32]
+	memory := ConstMemory(EmptyConstMemory{})
+	ast := lower_ast(&f) or { panic(err) }
+	check_ast_equivalent(&before, &ast, &EquivOptions{ runs: 8 }, &memory) or { panic(err) }
+}

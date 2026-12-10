@@ -76,7 +76,10 @@ def run(args: argparse.Namespace) -> dict:
         digest = hashlib.file_digest(stream, 'sha256').hexdigest()
     with Session(binary, executable=args.decomp.resolve(), project=args.project,
                  writable=True, options=args.loader_option, timeout=args.timeout) as session:
-        revision = session.request('project_revision')['revision']
+        snapshot = session.request('project_revision')
+        if snapshot['binary_sha256'] != digest:
+            raise DecompError('binary changed while opening the analyzer session')
+        revision = snapshot['revision']
         context = dict(schema='decomp-analyzer-input/1', binary=dict(path=str(binary), sha256=digest),
                        info=session.request('info'), functions=session.request('functions'),
                        memory_map=session.request('memory_map'))

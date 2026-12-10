@@ -302,7 +302,8 @@ fn inline_virtual_loads(f &Function, shown &Presentation, mut inlined []bool) {
 		for pos > 0 {
 			pos--
 			id := block.instructions[pos]
-			if !candidates[id] || inlined[id] || id in shown.stack_inputs || id in shown.frame_values {
+			if !candidates[id] || inlined[id] || id in shown.stack_inputs || id in shown.frame_values
+				|| id in shown.value_names {
 				continue
 			}
 			sink := vtable_inline_sink(f, shown, &users, &positions, &blocks, &inlined, id, bid) or { continue }

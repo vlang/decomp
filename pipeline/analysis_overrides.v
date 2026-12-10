@@ -287,7 +287,19 @@ fn (s &Session) analysis_lift_options(address u64, inputs &AnalysisInputs, immut
 			}
 		}
 	}
-	return lift.Options{ immutable_tables: immutable, result_reg: s.debug_result_register(address) }
+	// Project and debug signatures may describe a result split across registers.
+	parts := s.declared_return_parts(address)
+	first := parts[0] or { -1 }
+	return lift.Options{
+		immutable_tables: immutable
+		// Unlike analyst assertions, unusable debug storage falls back to inference.
+		result_reg:       if ir.valid_storage_register(first, s.img.arch == .aarch64) {
+			first
+		} else {
+			-1
+		}
+		result_parts:     parts
+	}
 }
 
 pub fn (s &Session) analysis_assumptions() []string {

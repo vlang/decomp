@@ -12,6 +12,8 @@ pub enum TargetAbi {
 
 pub fn (abi TargetAbi) is_windows() bool { return abi in [.win64, .windows_arm64] }
 
+fn (abi TargetAbi) is_arm64() bool { return abi in [.aapcs64, .darwin_arm64, .windows_arm64] }
+
 fn legacy_type_abi(windows bool) TargetAbi {
 	return if windows { TargetAbi.win64 } else { TargetAbi.sysv_amd64 }
 }
@@ -21,6 +23,7 @@ pub enum CTypeKind {
 	boolean
 	integer
 	floating
+	vector
 	pointer
 	array
 	record
@@ -108,11 +111,15 @@ pub:
 
 pub struct Signature {
 pub:
-	name           string
-	return_type    string
-	return_type_id int
-	params         []CParameter
-	variadic       bool
+	name               string
+	return_type        string
+	return_type_id     int
+	params             []CParameter
+	variadic           bool
+	calling_convention ?TargetAbi
+	has_storage        bool
+	parameter_storage  []ParameterStorage
+	result_register    int = -1
 	// Signature parsing can add pointer/function types; these IDs refer to
 	// this owned library snapshot, leaving the supplied library unchanged.
 	types TypeLibrary
@@ -175,6 +182,24 @@ fn new_type_library_for_target(abi TargetAbi) TypeLibrary {
 	lib.add_builtin('wchar_t', .integer, if windows { 16 } else { 32 }, !windows)
 	lib.add_builtin('float', .floating, 32, true)
 	lib.add_builtin('double', .floating, 64, true)
+	if !abi.is_arm64() {
+		lib.add_builtin('__m64', .vector, 64, false)
+		for bits in [128, 256, 512] {
+			for suffix in ['', 'd', 'i'] {
+				lib.add_builtin('__m${bits}${suffix}', .vector, bits, false)
+			}
+		}
+	} else {
+		for bits in [8, 16, 32, 64] {
+			for width in [64, 128] {
+				count := width / bits
+				for prefix in ['int', 'uint', 'poly'] {
+					lib.add_builtin('${prefix}${bits}x${count}_t', .vector, width, false)
+				}
+				if bits >= 16 { lib.add_builtin('float${bits}x${count}_t', .vector, width, false) }
+			}
+		}
+	}
 	extended_bits := match abi {
 		.sysv_amd64 { 80 }
 		.aapcs64 { 128 }
@@ -226,6 +251,10 @@ fn (lib &TypeLibrary) size_align_depth(id int, depth int) !(u64, u64) {
 		}
 		.floating {
 			size := if typ.bits == 80 { u64(16) } else { u64(typ.bits / 8) }
+			return size, size
+		}
+		.vector {
+			size := u64(typ.bits / 8)
 			return size, size
 		}
 		.pointer { return 8, 8 }

@@ -1,6 +1,6 @@
 module main
 
-import ui2
+import ui
 
 fn test_memory_search_visibility_preserves_query_results_and_selection() {
 	mut app := Workbench{
@@ -15,16 +15,16 @@ fn test_memory_search_visibility_preserves_query_results_and_selection() {
 	}
 	app.memory_search.selected_matches['0x402000'] = true
 	app.memory_search.remember_search()
-	full := app.memory_search_panel(ui2.rect(0, 0, 1000, 720)).children.last()
+	full := app.memory_search_panel(ui.rect(0, 0, 1000, 720)).children.last()
 	assert full.children.any(it.id == memory_search_pattern_id)
 	assert full.children.any(it.id == memory_search_alignment_id)
 
 	assert app.handle_memory_search_event('memory-search-toggle-options')
-	without_options := app.memory_search_panel(ui2.rect(0, 0, 1000, 720)).children.last()
+	without_options := app.memory_search_panel(ui.rect(0, 0, 1000, 720)).children.last()
 	assert without_options.children.any(it.id == memory_search_pattern_id)
 	assert !without_options.children.any(it.id == memory_search_alignment_id)
 	assert app.handle_memory_search_event('memory-search-toggle-search')
-	compact := app.memory_search_panel(ui2.rect(0, 0, 1000, 720)).children.last()
+	compact := app.memory_search_panel(ui.rect(0, 0, 1000, 720)).children.last()
 	assert !compact.children.any(it.id == memory_search_pattern_id)
 	assert compact.children.any(it.id == 'memory-search-next' && it.enabled)
 	assert compact.children.any(it.id == 'memory-search-remove-selected' && it.enabled)
@@ -32,7 +32,7 @@ fn test_memory_search_visibility_preserves_query_results_and_selection() {
 	assert app.memory_search.result.next == '0x402010'
 
 	assert app.handle_memory_search_event('memory-search-toggle-options')
-	options_only := app.memory_search_panel(ui2.rect(0, 0, 1000, 720)).children.last()
+	options_only := app.memory_search_panel(ui.rect(0, 0, 1000, 720)).children.last()
 	assert options_only.children.any(it.id == memory_search_alignment_id)
 	assert !options_only.children.any(it.id == memory_search_pattern_id)
 	assert app.handle_memory_search_event('memory-search-recent')

@@ -3,7 +3,7 @@ module main
 import math
 import os
 import time
-import ui2
+import ui
 
 const translation_account_id = 'translation-account'
 const translation_model_id = 'translation-model'
@@ -11,7 +11,7 @@ const compact_toolbar_width = 800.0
 const narrow_toolbar_width = 450.0
 const translation_model_width = 116.0
 const translation_picker_gap = 8.0
-const translation_picker_theme = ui2.ComponentTheme{
+const translation_picker_theme = ui.ComponentTheme{
 	background:       panel_bg
 	foreground:       text_fg
 	muted:            header_bg
@@ -66,21 +66,21 @@ fn (mut app Workbench) refresh_accounts() {
 	}
 }
 
-fn translation_account_frame(bounds ui2.Rect) ui2.Rect {
+fn translation_account_frame(bounds ui.Rect) ui.Rect {
 	width := math.max(bounds.width, 310)
 	if width < compact_toolbar_width {
 		account_width := math.min(182.0, width - 28 - translation_model_width - translation_picker_gap)
-		return ui2.rect(14, if width < narrow_toolbar_width { 108 } else { 62 }, account_width, 33)
+		return ui.rect(14, if width < narrow_toolbar_width { 108 } else { 62 }, account_width, 33)
 	}
-	return ui2.rect(width - 196 - translation_model_width - translation_picker_gap, 17, 182, 33)
+	return ui.rect(width - 196 - translation_model_width - translation_picker_gap, 17, 182, 33)
 }
 
-fn (app &Workbench) translation_account_picker(bounds ui2.Rect) ui2.SelectConfig {
-	return ui2.SelectConfig{
+fn (app &Workbench) translation_account_picker(bounds ui.Rect) ui.SelectConfig {
+	return ui.SelectConfig{
 		id:                  translation_account_id
 		frame:               translation_account_frame(bounds)
 		window:              bounds
-		options:             app.accounts.map(ui2.picker_option(it.id(), it.label()))
+		options:             app.accounts.map(ui.picker_option(it.id(), it.label()))
 		selected:            if app.selected_account() == none {
 			[]string{}
 		} else {
@@ -94,18 +94,18 @@ fn (app &Workbench) translation_account_picker(bounds ui2.Rect) ui2.SelectConfig
 	}
 }
 
-fn (app &Workbench) translation_model_picker(bounds ui2.Rect) ui2.SelectConfig {
+fn (app &Workbench) translation_model_picker(bounds ui.Rect) ui.SelectConfig {
 	frame := translation_account_frame(bounds)
 	account := app.selected_account()
-	mut options := []ui2.PickerOption{}
+	mut options := []ui.PickerOption{}
 	mut selected := []string{}
 	if current := account {
-		options = current.provider.translation_models().map(ui2.picker_option(it.id, it.label))
+		options = current.provider.translation_models().map(ui.picker_option(it.id, it.label))
 		selected = [app.selected_translation_model(current.provider).id]
 	}
-	return ui2.SelectConfig{
+	return ui.SelectConfig{
 		id:                  translation_model_id
-		frame:               ui2.rect(frame.x + frame.width + translation_picker_gap, frame.y,
+		frame:               ui.rect(frame.x + frame.width + translation_picker_gap, frame.y,
 			translation_model_width, frame.height)
 		window:              bounds
 		options:             options
@@ -118,10 +118,10 @@ fn (app &Workbench) translation_model_picker(bounds ui2.Rect) ui2.SelectConfig {
 	}
 }
 
-fn (mut app Workbench) apply_account_step(step ui2.SelectStep) {
+fn (mut app Workbench) apply_account_step(step ui.SelectStep) {
 	app.account_picker = step.state
 	if step.state.open {
-		app.model_picker = ui2.SelectState{}
+		app.model_picker = ui.SelectState{}
 	}
 	if step.changed && step.selected.len > 0 {
 		app.clear_translation()
@@ -130,10 +130,10 @@ fn (mut app Workbench) apply_account_step(step ui2.SelectStep) {
 	}
 }
 
-fn (mut app Workbench) apply_model_step(step ui2.SelectStep) {
+fn (mut app Workbench) apply_model_step(step ui.SelectStep) {
 	app.model_picker = step.state
 	if step.state.open {
-		app.account_picker = ui2.SelectState{}
+		app.account_picker = ui.SelectState{}
 	}
 	if step.changed && step.selected.len > 0 {
 		account := app.selected_account() or { return }
@@ -144,7 +144,7 @@ fn (mut app Workbench) apply_model_step(step ui2.SelectStep) {
 }
 
 fn (mut app Workbench) clear_translation() {
-	ui2.cancel_timer(app.translation.timer)
+	ui.cancel_timer(app.translation.timer)
 	if app.translation.running {
 		app.translation.cancel.close()
 		app.translation.worker.wait()
@@ -166,8 +166,8 @@ fn (mut app Workbench) translation_action() {
 	}
 	account := app.selected_account() or {
 		app.refresh_accounts()
-		if step := ui2.select_update(app.translation_account_picker(ui2.bounds()),
-			ui2.select_toggle_action(translation_account_id)) {
+		if step := ui.select_update(app.translation_account_picker(ui.bounds()),
+			ui.select_toggle_action(translation_account_id)) {
 			app.apply_account_step(step)
 		}
 		return
@@ -196,7 +196,7 @@ fn (mut app Workbench) collect_translation() {
 		if result.done {
 			app.translation.worker.wait()
 			app.translation.running = false
-			ui2.cancel_timer(app.translation.timer)
+			ui.cancel_timer(app.translation.timer)
 		}
 		app.translation.document = result.document
 		app.translation.thinking = result.thinking
@@ -206,13 +206,13 @@ fn (mut app Workbench) collect_translation() {
 
 fn (mut app Workbench) schedule_translation_clock() {
 	if app.translation.running && app.translation.document.text == ''
-		&& !ui2.timer_pending(app.translation.timer) {
+		&& !ui.timer_pending(app.translation.timer) {
 		// The timer requests a new frame so elapsed time stays live while the CLI is quiet.
-		app.translation.timer = ui2.after(1, fn () {})
+		app.translation.timer = ui.after(1, fn () {})
 	}
 }
 
-fn (app &Workbench) decompiler_panel(id string, frame ui2.Rect) ui2.Element {
+fn (app &Workbench) decompiler_panel(id string, frame ui.Rect) ui.Element {
 	caption := if app.translation.running {
 		'Cancel'
 	} else if app.translation.showing {
@@ -223,11 +223,11 @@ fn (app &Workbench) decompiler_panel(id string, frame ui2.Rect) ui2.Element {
 		'Translate'
 	}
 	enabled := app.pseudocode.text != ''
-	action := ui2.Element{
-		...ui2.button('translate', caption, ui2.rect(frame.width - 85, 4, 78, 25), ui2.BoxStyle{
+	action := ui.Element{
+		...ui.button('translate', caption, ui.rect(frame.width - 85, 4, 78, 25), ui.BoxStyle{
 			bg:     if enabled { selected_bg } else { header_bg }
 			radius: 4
-		}, ui2.TextStyle{ color: if enabled { text_fg } else { muted }, size: 12, align: .center })
+		}, ui.TextStyle{ color: if enabled { text_fg } else { muted }, size: 12, align: .center })
 		enabled: enabled
 	}
 	if app.translation.showing {

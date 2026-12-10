@@ -11,9 +11,13 @@ enum AttrKind {
 	string_index
 	address_index
 	reference
+	section_reference
+	type_signature
 	external_reference
 	block
 	range_index
+	location_index
+	section_offset
 	unsupported
 }
 
@@ -33,7 +37,7 @@ struct Die {
 	count  int
 }
 
-struct Unit {
+struct Unit implements IClone {
 mut:
 	start         int
 	end           int
@@ -43,16 +47,23 @@ mut:
 	offset_size   int
 	abbrev_offset u64
 	unit_type     u64
+	signature     u64
+	type_offset   u64
 	attrs         []Attr
 	dies          []Die
 	by_offset     map[u64]int
 	string_base   u64
 	address_base  u64
 	range_base    u64
+	location_base u64
 	low_pc        u64
 }
 
 fn unit_header(file &[]u8, mut r DwarfReader) !Unit {
+	return unit_header_kind(file, mut r, false)
+}
+
+fn unit_header_kind(file &[]u8, mut r DwarfReader, type_section bool) !Unit {
 	start := r.at
 	mut length := r.unsigned(file, 4)!
 	mut offset_size := 4
@@ -71,22 +82,33 @@ fn unit_header(file &[]u8, mut r DwarfReader) !Unit {
 	mut unit_type := u64(1)
 	mut address_size := 0
 	mut abbrev_offset := u64(0)
+	mut signature := u64(0)
+	mut type_offset := u64(0)
 	if version == 5 {
 		unit_type = h.unsigned(file, 1)!
 		address_size = int(h.unsigned(file, 1)!)
 		abbrev_offset = h.unsigned(file, offset_size)!
 		match unit_type {
 			1, 3 {}
-			2, 6 { h.skip(u64(8 + offset_size))! }
-			4, 5 { h.skip(8)! }
+			2, 6 {
+				signature = h.unsigned(file, 8)!
+				type_offset = h.unsigned(file, offset_size)!
+			}
+			4, 5 { signature = h.unsigned(file, 8)! }
 			else { return error('unknown DWARF unit type ${unit_type}') }
 		}
 	} else {
 		abbrev_offset = h.unsigned(file, offset_size)!
 		address_size = int(h.unsigned(file, 1)!)
+		if type_section {
+			if version != 4 { return error('unsupported DWARF type section version') }
+			unit_type = 2
+			signature = h.unsigned(file, 8)!
+			type_offset = h.unsigned(file, offset_size)!
+		}
 	}
 	if address_size !in [4, 8] { return error('unsupported DWARF address size ${address_size}') }
-	return Unit{ start: start, end: end, body: h.at, version: version, unit_type: unit_type, address_size: address_size, offset_size: offset_size, abbrev_offset: abbrev_offset }
+	return Unit{ start: start, end: end, body: h.at, version: version, unit_type: unit_type, address_size: address_size, offset_size: offset_size, abbrev_offset: abbrev_offset, signature: signature, type_offset: type_offset }
 }
 
 fn read_attr(file &[]u8, unit &Unit, spec AttrSpec, mut r DwarfReader, depth int) !Attr {
@@ -127,7 +149,7 @@ fn read_attr(file &[]u8, unit &Unit, spec AttrSpec, mut r DwarfReader, depth int
 		}
 		0x0f { value = r.uleb(file)! }
 		0x10 {
-			kind = .external_reference
+			kind = .section_reference
 			value = r.unsigned(file, if unit.version == 2 {
 				unit.address_size
 			} else {
@@ -147,7 +169,10 @@ fn read_attr(file &[]u8, unit &Unit, spec AttrSpec, mut r DwarfReader, depth int
 			if form == 0x21 { return error('implicit constant cannot use indirect form') }
 			return read_attr(file, unit, AttrSpec{ name: spec.name, form: form }, mut r, depth + 1)
 		}
-		0x17 { value = r.unsigned(file, unit.offset_size)! }
+		0x17 {
+			kind = .section_offset
+			value = r.unsigned(file, unit.offset_size)!
+		}
 		0x19 { value = 1 }
 		0x1a, 0x1f02 {
 			kind = .string_index
@@ -173,7 +198,11 @@ fn read_attr(file &[]u8, unit &Unit, spec AttrSpec, mut r DwarfReader, depth int
 			kind = .line_string
 			value = r.unsigned(file, unit.offset_size)!
 		}
-		0x20, 0x24 {
+		0x20 {
+			kind = .type_signature
+			value = r.unsigned(file, 8)!
+		}
+		0x24 {
 			kind = .external_reference
 			value = r.unsigned(file, 8)!
 		}
@@ -182,7 +211,7 @@ fn read_attr(file &[]u8, unit &Unit, spec AttrSpec, mut r DwarfReader, depth int
 			value = u64(spec.implicit)
 		}
 		0x22 {
-			kind = .unsupported
+			kind = .location_index
 			value = r.uleb(file)!
 		}
 		0x23 {
@@ -240,9 +269,10 @@ fn parse_unit(file &[]u8, sections &map[string]Span, mut unit Unit) ! {
 		}
 	}
 	if unit.dies.len > 0 {
-		unit.string_base = unit.attr(0, 0x72) or { Attr{} }.value
-		unit.address_base = unit.attr(0, 0x73) or { unit.attr(0, 0x2133) or { Attr{} } }.value
-		unit.range_base = unit.attr(0, 0x74) or { Attr{} }.value
+		unit.string_base = unit.attr(0, 0x72) or { Attr{ value: unit.string_base } }.value
+		unit.address_base = unit.attr(0, 0x73) or { unit.attr(0, 0x2133) or { Attr{ value: unit.address_base } } }.value
+		unit.range_base = unit.attr(0, 0x74) or { Attr{ value: unit.range_base } }.value
+		unit.location_base = unit.attr(0, 0x8c) or { Attr{ value: unit.location_base } }.value
 		if low := unit.attr(0, 0x11) {
 			unit.low_pc = attr_address(file, sections, unit, low) or { 0 }
 		}

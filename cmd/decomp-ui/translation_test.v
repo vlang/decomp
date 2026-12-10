@@ -3,7 +3,7 @@ module main
 import os
 import rand
 import time
-import ui2
+import ui
 
 fn test_discovers_fusecode_accounts_and_uses_the_selected_credentials() {
 	home := os.join_path(os.temp_dir(), 'decomp-accounts-test-${rand.uuid_v4()}')
@@ -173,7 +173,7 @@ EVENTS
 			}
 			app.translation_action()
 			path := os.join_path(bin, provider.str())
-			bounds := ui2.rect(0, 0, 500, 500)
+			bounds := ui.rect(0, 0, 500, 500)
 			wait_for_translation_preview(mut app, '', '')
 			thinking_panel := app.decompiler_panel('test', bounds)
 			assert thinking_panel.children[0].children[0].text == 'Thinking…'

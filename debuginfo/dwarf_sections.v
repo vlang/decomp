@@ -43,7 +43,9 @@ fn elf_sections(file &[]u8) ![]Section {
 
 pub fn has_dwarf(file &[]u8) bool {
 	sections := elf_sections(file) or { return false }
-	for s in sections { if s.name == '.debug_info' && s.span.end > s.span.start { return true } }
+	for s in sections {
+		if s.name in ['.debug_info', '.zdebug_info'] && s.span.end > s.span.start { return true }
+	}
 	return false
 }
 

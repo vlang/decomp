@@ -1,6 +1,6 @@
 module main
 
-import ui2
+import ui
 
 const memory_search_filter_id = 'memory-search-filter'
 
@@ -117,7 +117,7 @@ fn (mut app Workbench) update_memory_match_table() {
 	mut view := &app.memory_search
 	view.note = ''
 	view.scan.note = ''
-	ui2.scroll_to_offset(memory_search_list_id, 0)
+	ui.scroll_to_offset(memory_search_list_id, 0)
 	if view.table.loading { return }
 	if !view.table.active() {
 		view.table.filter_error = ''

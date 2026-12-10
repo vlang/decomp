@@ -269,7 +269,7 @@ fn classify_contract_exits(f &ir.Function, cfg &ir.Cfg, ctx &InterfaceContext, f
 		if all_entry.contains(reg) { continue }
 		if saved.contains(reg) {
 			if any_value.contains(reg) || any_clobber.contains(reg) { out.writes.insert(reg) }
-		} else if dflt_writes.contains(reg) {
+		} else if dflt_writes.contains(reg) || reg in f.observed_returns {
 			if any_value.contains(reg) || any_unknown.contains(reg) {
 				out.writes.insert(reg)
 			} else {

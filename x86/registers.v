@@ -1,7 +1,11 @@
 // Register roots and calling-convention state are ported from fast-decomp fd-x86.
 module x86
 
-pub const num_roots = 236
+pub const root_zmm0_upper = 236
+pub const root_zmm16 = root_zmm0_upper + 16 * 4
+pub const root_k0 = root_zmm16 + 16 * 8
+pub const num_roots = root_k0 + 8
+pub const register_set_words = (num_roots + 63) / 64
 // AArch64 has a separate bank from x86 roots and the scalarized x86 SIMD lanes.
 pub const arm_x0 = 134
 pub const arm_sp = 165
@@ -49,54 +53,74 @@ pub const flag_of = u32(1 << 11)
 // RegSet is a copyable, allocation-free set of disjoint machine-state roots.
 pub struct RegSet {
 pub mut:
-	lo       u64
-	hi       u64
-	upper_lo u64
-	upper_hi u64
+	lo u64
+mut:
+	upper [register_set_words - 1]u64
 }
 
 pub fn (s RegSet) contains(root int) bool {
 	if root < 0 || root >= num_roots { return false }
-	word := match root / 64 {
-		0 { s.lo }
-		1 { s.hi }
-		2 { s.upper_lo }
-		else { s.upper_hi }
-	}
-	return word & (u64(1) << (root % 64)) != 0
+	if root < 64 { return s.lo & (u64(1) << root) != 0 }
+	return s.upper[root / 64 - 1] & (u64(1) << (root % 64)) != 0
 }
 
 pub fn (mut s RegSet) insert(root int) {
 	if root < 0 || root >= num_roots { return }
-	mask := u64(1) << (root % 64)
-	match root / 64 {
-		0 { s.lo |= mask }
-		1 { s.hi |= mask }
-		2 { s.upper_lo |= mask }
-		else { s.upper_hi |= mask }
+	if root < 64 {
+		s.lo |= u64(1) << root
+	} else {
+		s.upper[root / 64 - 1] |= u64(1) << (root % 64)
 	}
 }
 
 pub fn (s RegSet) union(other RegSet) RegSet {
-	return RegSet{ lo: s.lo | other.lo, hi: s.hi | other.hi, upper_lo: s.upper_lo | other.upper_lo, upper_hi: s.upper_hi | other.upper_hi }
+	mut result := s
+	result.lo |= other.lo
+	for i in 0 .. s.upper.len { result.upper[i] |= other.upper[i] }
+	return result
 }
 
 pub fn (s RegSet) intersection(other RegSet) RegSet {
-	return RegSet{ lo: s.lo & other.lo, hi: s.hi & other.hi, upper_lo: s.upper_lo & other.upper_lo, upper_hi: s.upper_hi & other.upper_hi }
+	mut result := s
+	result.lo &= other.lo
+	for i in 0 .. s.upper.len { result.upper[i] &= other.upper[i] }
+	return result
 }
 
 pub fn (s RegSet) difference(other RegSet) RegSet {
-	return RegSet{ lo: s.lo & ~other.lo, hi: s.hi & ~other.hi, upper_lo: s.upper_lo & ~other.upper_lo, upper_hi: s.upper_hi & ~other.upper_hi }
+	mut result := s
+	result.lo &= ~other.lo
+	for i in 0 .. s.upper.len { result.upper[i] &= ~other.upper[i] }
+	return result
 }
 
 pub fn (s RegSet) is_empty() bool {
-	return s.lo == 0 && s.hi == 0 && s.upper_lo == 0 && s.upper_hi == 0
+	if s.lo != 0 { return false }
+	for word in s.upper { if word != 0 { return false } }
+	return true
 }
 
 pub fn (s RegSet) roots() []int {
 	mut out := []int{}
 	for root in 0 .. num_roots { if s.contains(root) { out << root } }
 	return out
+}
+
+pub fn (reg Register) vector_number() int {
+	r := int(reg)
+	if r < int(Register.xmm0) || r > int(Register.zmm31) { return -1 }
+	return (r - int(Register.xmm0)) % 32
+}
+
+// Preserve the existing XMM/YMM lane numbering used by the ABI and IR.
+pub fn vector_lane(number int, lane int) int {
+	if number >= 16 { return root_zmm16 + (number - 16) * 8 + lane }
+	if lane < 4 { return 70 + number * 4 + lane }
+	return root_zmm0_upper + number * 4 + lane - 4
+}
+
+pub fn (reg Register) is_mask() bool {
+	return int(reg) >= int(Register.k0) && int(reg) <= int(Register.k7)
 }
 
 pub fn (reg Register) is_gpr() bool {
@@ -152,18 +176,9 @@ pub fn (reg Register) root() int {
 	if r >= int(Register.al) && r <= int(Register.bl) { return r - int(Register.al) }
 	if r >= int(Register.ah) && r <= int(Register.bh) { return r - int(Register.ah) }
 	if r >= int(Register.spl) && r <= int(Register.r15b) { return r - int(Register.spl) + 4 }
-	if r >= int(Register.xmm0) && r <= int(Register.xmm15) {
-		return root_xmm0 + r - int(Register.xmm0)
-	}
-	if r >= int(Register.ymm0) && r <= int(Register.ymm15) {
-		return root_xmm0 + r - int(Register.ymm0)
-	}
-	if r >= int(Register.zmm0) && r <= int(Register.zmm15) {
-		return root_xmm0 + r - int(Register.zmm0)
-	}
-	if (r >= int(Register.xmm16) && r <= int(Register.zmm31)) || (r >= int(Register.k0) && r <= int(Register.k7)) {
-		return root_avx512
-	}
+	number := reg.vector_number()
+	if number >= 0 { return if number < 16 { root_xmm0 + number } else { vector_lane(number, 0) } }
+	if reg.is_mask() { return root_k0 + r - int(Register.k0) }
 	if r >= int(Register.mm0) && r <= int(Register.mm7) { return root_fpr0 + r - int(Register.mm0) }
 	if r >= int(Register.st0) && r <= int(Register.st7) { return root_fpr0 }
 	return match reg {
@@ -188,13 +203,21 @@ pub fn (mut s RegSet) add_register(reg Register) {
 		for n in 0 .. 8 { s.insert(root_fpr0 + n) }
 		return
 	}
-	s.insert(reg.root())
-	if r >= int(Register.ymm0) && r <= int(Register.ymm15) {
-		s.insert(root_ymm0h + r - int(Register.ymm0))
+	number := reg.vector_number()
+	if number >= 0 {
+		s.add_vector_lanes(number, 0, reg.width() / 64)
+	} else {
+		s.insert(reg.root())
 	}
-	if r >= int(Register.zmm0) && r <= int(Register.zmm15) {
-		s.insert(root_ymm0h + r - int(Register.zmm0))
-		s.insert(root_avx512)
+}
+
+pub fn (mut s RegSet) add_vector_lanes(number int, first int, end int) {
+	for lane in first .. end {
+		if number < 16 && lane < 4 {
+			s.insert((if lane < 2 { root_xmm0 } else { root_ymm0h }) + number)
+		} else {
+			s.insert(vector_lane(number, lane))
+		}
 	}
 }
 
@@ -220,6 +243,15 @@ pub fn root_name(root int) string {
 	if root == arm_v { return 'v' }
 	if root == arm_fpcr { return 'fpcr' }
 	if root == arm_fpsr { return 'fpsr' }
+	if root >= root_zmm0_upper && root < root_zmm16 {
+		offset := root - root_zmm0_upper
+		return 'zmm${offset / 4}_lane${4 + offset % 4}'
+	}
+	if root >= root_zmm16 && root < root_k0 {
+		offset := root - root_zmm16
+		return 'zmm${16 + offset / 8}_lane${offset % 8}'
+	}
+	if root >= root_k0 && root < num_roots { return 'k${root - root_k0}' }
 	if root >= 0 && root < 16 {
 		return ['rax', 'rcx', 'rdx', 'rbx', 'rsp', 'rbp', 'rsi', 'rdi', 'r8', 'r9', 'r10', 'r11',
 			'r12', 'r13', 'r14', 'r15'][root]

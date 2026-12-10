@@ -1,7 +1,7 @@
 module main
 
 import math
-import ui2
+import ui
 
 struct FlowInstruction {
 	address string
@@ -50,7 +50,7 @@ mut:
 	show_calls bool
 	zoom       int = 2
 	reveal     bool
-	viewport   ui2.Rect
+	viewport   ui.Rect
 	drawn_x    f64
 	drawn_y    f64
 }
@@ -59,7 +59,7 @@ struct FlowNode {
 	address string
 	block   int = -1
 mut:
-	frame ui2.Rect
+	frame ui.Rect
 	rank  int = -1
 }
 
@@ -69,8 +69,8 @@ struct FlowLink {
 	kind   string
 mut:
 	cases  []int
-	points []ui2.PathPoint
-	frame  ui2.Rect
+	points []ui.PathPoint
+	frame  ui.Rect
 }
 
 struct FlowLayout {
@@ -173,11 +173,11 @@ fn (flow &ControlFlowView) scale() f64 {
 }
 
 fn (app &Workbench) scroll_control_flow() {
-	x := ui2.scroll_horizontal_offset(flow_scroll_id)
-	y := ui2.scroll_offset(flow_scroll_id)
+	x := ui.scroll_horizontal_offset(flow_scroll_id)
+	y := ui.scroll_offset(flow_scroll_id)
 	if math.abs(x - app.flow.drawn_x) > flow_overscan / 2
 		|| math.abs(y - app.flow.drawn_y) > flow_overscan / 2 {
-		ui2.request_refresh()
+		ui.request_refresh()
 	}
 }
 
@@ -193,11 +193,11 @@ fn (mut app Workbench) schedule_flow_reveal() {
 	y := math.max(0, (node.frame.y + node.frame.height / 2) * scale - view.height / 2)
 	generation := app.generation
 	address := app.flow.address
-	ui2.after(0.015, fn [x, y, generation, address] () {
+	ui.after(0.015, fn [x, y, generation, address] () {
 		current := workbench
 		if current.generation == generation && current.page == .control_flow && current.flow.address == address {
-			ui2.scroll_to_horizontal_offset(flow_scroll_id, x)
-			ui2.scroll_to_offset(flow_scroll_id, y)
+			ui.scroll_to_horizontal_offset(flow_scroll_id, x)
+			ui.scroll_to_offset(flow_scroll_id, y)
 		}
 	})
 }
@@ -269,7 +269,7 @@ fn layout_control_flow(graph ControlFlowGraph, show_calls bool) FlowLayout {
 		row_width := f64(row.len) * (flow_node_width + flow_column_gap) - flow_column_gap
 		x := flow_margin + (content_width - row_width) / 2
 		for position, index in row {
-			nodes[index].frame = ui2.rect(x + f64(position) * (flow_node_width + flow_column_gap),
+			nodes[index].frame = ui.rect(x + f64(position) * (flow_node_width + flow_column_gap),
 				y, flow_node_width, height)
 		}
 		y += height + flow_row_gap
@@ -313,7 +313,7 @@ fn append_flow_ranks(mut nodes []FlowNode, successors [][]int, root int, mut ran
 	}
 }
 
-fn flow_link_points(from FlowNode, to FlowNode, right f64, lane int) []ui2.PathPoint {
+fn flow_link_points(from FlowNode, to FlowNode, right f64, lane int) []ui.PathPoint {
 	a := from.frame
 	b := to.frame
 	sx := a.x + a.width / 2
@@ -321,19 +321,19 @@ fn flow_link_points(from FlowNode, to FlowNode, right f64, lane int) []ui2.PathP
 	bottom := a.y + a.height
 	if to.rank == from.rank + 1 {
 		mid := (bottom + b.y) / 2 + f64(lane % 3 - 1) * 10
-		return [ui2.path_point(sx, bottom), ui2.path_point(sx, mid), ui2.path_point(dx, mid),
-			ui2.path_point(dx, b.y)]
+		return [ui.path_point(sx, bottom), ui.path_point(sx, mid), ui.path_point(dx, mid),
+			ui.path_point(dx, b.y)]
 	}
 	// Skip-layer and loop edges use the side of the graph and enter through
 	// the gaps between layers so their strokes stay clear of other blocks.
 	gutter := right + 16 + f64(lane % 5) * 10
 	exit_y := bottom + 18 + f64(lane % 3) * 7
 	entry_y := b.y - 15
-	return [ui2.path_point(sx, bottom), ui2.path_point(sx, exit_y), ui2.path_point(gutter, exit_y),
-		ui2.path_point(gutter, entry_y), ui2.path_point(dx, entry_y), ui2.path_point(dx, b.y)]
+	return [ui.path_point(sx, bottom), ui.path_point(sx, exit_y), ui.path_point(gutter, exit_y),
+		ui.path_point(gutter, entry_y), ui.path_point(dx, entry_y), ui.path_point(dx, b.y)]
 }
 
-fn flow_path_frame(points []ui2.PathPoint) ui2.Rect {
+fn flow_path_frame(points []ui.PathPoint) ui.Rect {
 	mut min_x := points[0].x
 	mut max_x := min_x
 	mut min_y := points[0].y
@@ -344,5 +344,5 @@ fn flow_path_frame(points []ui2.PathPoint) ui2.Rect {
 		min_y = math.min(min_y, point.y)
 		max_y = math.max(max_y, point.y)
 	}
-	return ui2.rect(min_x - 8, min_y - 8, max_x - min_x + 16, max_y - min_y + 16)
+	return ui.rect(min_x - 8, min_y - 8, max_x - min_x + 16, max_y - min_y + 16)
 }

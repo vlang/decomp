@@ -1,6 +1,6 @@
 module main
 
-import ui2
+import ui
 
 const frame_name_id = 'frame-slot-name'
 const frame_list_id = 'stack-frame-slots'
@@ -25,7 +25,7 @@ mut:
 	edited   bool
 	scroll   f64
 	viewport f64
-	visible  ui2.VirtualListRange
+	visible  ui.VirtualListRange
 }
 
 fn (slot ServiceFrameSlot) key() string {
@@ -47,11 +47,11 @@ fn (mut app Workbench) select_frame_slot(slot ServiceFrameSlot) {
 
 fn (mut app Workbench) scroll_frame_slots() {
 	state := &app.annotations.frame
-	offset := ui2.scroll_offset(frame_list_id)
+	offset := ui.scroll_offset(frame_list_id)
 	app.annotations.frame.scroll = offset
-	layout := ui2.virtual_list_fixed(app.frame_slots.len, frame_row_height, 0) or { return }
+	layout := ui.virtual_list_fixed(app.frame_slots.len, frame_row_height, 0) or { return }
 	next := layout.range(state.viewport, offset, 3)
-	if next.start != state.visible.start || next.end != state.visible.end { ui2.request_refresh() }
+	if next.start != state.visible.start || next.end != state.visible.end { ui.request_refresh() }
 }
 
 fn (mut app Workbench) update_frame_rows(rows []ServiceFrameSlot) {
@@ -92,7 +92,7 @@ fn (mut app Workbench) handle_frame_event(event string) bool {
 		frame_name_id, 'annotation-frame-save' {
 			slot := app.selected_frame_slot() or { return true }
 			if !app.frame_name_ready(slot) { return true }
-			name := ui2.text(frame_name_id)
+			name := ui.text(frame_name_id)
 			changes := annotation_field_args('name', slot.name_override, name.trim_space())
 			app.annotations.frame.name = name
 			app.annotations.frame.edited = changes.len > 0

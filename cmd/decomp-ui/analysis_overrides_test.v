@@ -1,11 +1,11 @@
 module main
 
-import ui2
+import ui
 
 fn test_analysis_overrides_navigation_is_available_without_discovered_functions() {
 	mut app := Workbench{ path: '/missing/binary', format: 'elf' }
 	app.analysis_overrides.loaded = true
-	view := app.annotation_contents(ui2.rect(0, 0, 600, 400))
+	view := app.annotation_contents(ui.rect(0, 0, 600, 400))
 	assert view.children.any(it.id == 'workspace-analysis-overrides' && it.enabled)
 	assert app.handle_analysis_overrides_event('workspace-analysis-overrides')
 	assert app.page == .analysis_overrides && app.analysis_overrides.active == ''
@@ -15,7 +15,7 @@ fn test_analysis_overrides_navigation_is_available_without_discovered_functions(
 	assert app.analysis_overrides.draft.contains('0x401234')
 	assert app.handle_analysis_overrides_event('analysis-overrides-example:signature')
 	assert app.analysis_overrides.note.contains('editable signature example with one scalar parameter')
-	examples := app.analysis_overrides_contents(ui2.rect(0, 0, 1000, 900))
+	examples := app.analysis_overrides_contents(ui.rect(0, 0, 1000, 900))
 	assert examples.children.any(it.id == 'analysis-overrides-example:signature' && it.text == 'Signature Example')
 	assert app.handle_annotation_event('workspace-annotations')
 	assert app.page == .annotations
@@ -29,7 +29,7 @@ fn test_analysis_editor_busy_guards_and_layout_preserve_a_failed_draft() {
 	app.analysis_overrides.draft = '{unfinished'
 	app.analysis_overrides.error = 'Invalid JSON'
 	for width in [284.0, 650.0, 1000.0] {
-		panel := app.analysis_overrides_contents(ui2.rect(0, 0, width, 900))
+		panel := app.analysis_overrides_contents(ui.rect(0, 0, width, 900))
 		assert panel.children.any(it.id == analysis_overrides_draft_id && it.text == '{unfinished' && it.enabled)
 		assert panel.children.any(it.id == 'analysis-overrides-validate' && it.enabled)
 		assert panel.children.any(it.id == 'analysis-overrides-apply' && it.enabled)
@@ -41,7 +41,7 @@ fn test_analysis_editor_busy_guards_and_layout_preserve_a_failed_draft() {
 	}
 	app.analysis_overrides.active = 'validate'
 	assert !app.analysis_overrides_available()
-	view := app.analysis_overrides_contents(ui2.rect(0, 0, 1000, 900))
+	view := app.analysis_overrides_contents(ui.rect(0, 0, 1000, 900))
 	assert view.children.any(it.id == analysis_overrides_draft_id && !it.enabled)
 	assert view.children.any(it.id == 'analysis-overrides-apply' && !it.enabled)
 	app.analysis_overrides.active = ''

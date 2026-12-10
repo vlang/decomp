@@ -1,6 +1,6 @@
 module main
 
-import ui2
+import ui
 
 const recovered_strings_query_id = 'recovered-strings-query'
 const recovered_strings_page_size = 200
@@ -50,7 +50,7 @@ mut:
 	details_error   string
 	scroll          f64
 	viewport        f64
-	visible         ui2.VirtualListRange
+	visible         ui.VirtualListRange
 }
 
 fn (row RecoveredString) encoding_label() string {
@@ -101,7 +101,7 @@ fn (mut app Workbench) receive_strings_page(update Update) {
 	app.string_browser.cursor = update.cursor
 	app.string_browser.selected = -1
 	app.string_browser.scroll = 0
-	ui2.scroll_to_offset(recovered_strings_list_id, 0)
+	ui.scroll_to_offset(recovered_strings_list_id, 0)
 	app.restore_result_selection(.strings)
 	if app.string_browser.rows.len > 0 && app.string_browser.selected < 0 {
 		app.select_recovered_string(0)
@@ -147,7 +147,7 @@ fn (mut app Workbench) handle_string_event(event string) bool {
 			}
 		}
 		recovered_strings_query_id {
-			app.string_browser.query = ui2.text(recovered_strings_query_id)
+			app.string_browser.query = ui.text(recovered_strings_query_id)
 		}
 		'strings-search' { app.request_strings_page(0) }
 		'strings-all', 'strings-utf8', 'strings-utf16', 'strings-referenced' {

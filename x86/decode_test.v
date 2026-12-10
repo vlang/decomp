@@ -90,7 +90,11 @@ fn test_vector_encodings_and_upper_lane_writes() {
 	assert evex.mnemonic == 'vaddps'
 	assert evex.length == 6
 	assert evex.operands[0].width == 512
-	assert evex.write_regs.contains(root_avx512)
+	assert evex.write_regs.contains(root_xmm0)
+	assert evex.write_regs.contains(root_ymm0h)
+	assert evex.write_regs.contains(vector_lane(0, 7))
+	assert !evex.read_regs.contains(root_k0)
+	assert ins.write_regs.contains(vector_lane(0, 7))
 }
 
 fn test_implicit_memory_and_segment_effects() {
@@ -170,4 +174,22 @@ fn test_register_roots_and_slices() {
 	assert regs.contains(root_fpr0 + 7)
 	assert root_name(root_fpsw) == 'fpsw'
 	assert root_width(root_fpr0) == 80
+}
+
+fn test_state_restore_access_sets_cover_vector_aliases() {
+	legacy := decode(&[u8(0x48), 0x0f, 0xae, 0x08], 0)!
+	assert legacy.mnemonic == 'fxrstor64' && legacy.reads_memory
+	assert legacy.write_regs.contains(root_xmm0) && legacy.write_regs.contains(root_mxcsr)
+	assert !legacy.write_regs.contains(root_ymm0h) && !legacy.write_regs.contains(root_k0)
+	assert !legacy.write_regs.contains(vector_lane(0, 4))
+
+	restore := decode(&[u8(0x0f), 0xae, 0x28], 0)!
+	assert restore.mnemonic == 'xrstor' && restore.reads_memory
+	for root in [root_xmm0, root_ymm0h, vector_lane(0, 7), vector_lane(31, 3), root_k0 + 7] {
+		assert restore.read_regs.contains(root) && restore.write_regs.contains(root)
+	}
+	save := decode(&[u8(0x0f), 0xae, 0x20], 0)!
+	assert save.mnemonic == 'xsave' && save.writes_memory
+	assert save.read_regs.contains(vector_lane(31, 7)) && save.read_regs.contains(root_k0 + 7)
+	assert save.write_regs.is_empty()
 }

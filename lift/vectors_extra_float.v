@@ -160,7 +160,10 @@ fn extra_float(mut f ir.Function, block int, ins &x86.Instruction, name &string)
 }
 
 fn extra_fma(mut f ir.Function, block int, ins &x86.Instruction, name &string) bool {
-	if ins.encoding != .vex || ins.visible_count != 3 || name.len < 10 { return false }
+	first, second := vector_sources(ins)
+	if ins.encoding !in [.vex, .evex] || ins.visible_count != second + 1 || name.len < 10 {
+		return false
+	}
 	suffix := name[name.len - 2..]
 	if suffix !in ['ps', 'pd', 'ss', 'sd'] { return false }
 	order := name[name.len - 5..name.len - 2]
@@ -173,17 +176,21 @@ fn extra_fma(mut f ir.Function, block int, ins &x86.Instruction, name &string) b
 	if scalar && kind in ['fmaddsub', 'fmsubadd'] { return false }
 	bits := extra_bits(ins)
 	element_bits := if suffix in ['ps', 'ss'] { 32 } else { 64 }
-	if bits == 0 || (scalar && bits != 128) || !vector_operand(&ins.operands[1], if scalar {
-		element_bits
-	} else {
-		bits
-	}) || !vector_operand(&ins.operands[2], if scalar { element_bits } else { bits }) {
+	source_bits := if scalar { element_bits } else { bits }
+	right := &ins.operands[second]
+	broadcast := !scalar && evex_broadcast(ins, right, element_bits)
+	if bits == 0 || (scalar && bits != 128) || !vector_operand(&ins.operands[first], source_bits)
+		|| (!broadcast && !vector_operand(right, source_bits)) {
 		return false
 	}
 	address := ins.address
 	mut a := read_vector(mut f, block, &ins.operands[0], bits, address)
-	b := extra_read_low(mut f, block, &ins.operands[1], if scalar { element_bits } else { bits }, address)
-	c := extra_read_low(mut f, block, &ins.operands[2], if scalar { element_bits } else { bits }, address)
+	b := extra_read_low(mut f, block, &ins.operands[first], source_bits, address)
+	c := if broadcast {
+		read_vector_with_broadcast(mut f, block, right, bits, element_bits, true, address)
+	} else {
+		extra_read_low(mut f, block, right, source_bits, address)
+	}
 	mut values := []int{cap: bits / element_bits}
 	for i in 0 .. if scalar { 1 } else { bits / element_bits } {
 		x1 := vector_element(mut f, block, &a, i, element_bits, address)

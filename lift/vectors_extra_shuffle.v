@@ -162,11 +162,14 @@ fn extra_insertps(mut f ir.Function, block int, ins &x86.Instruction) bool {
 
 fn extra_broadcast(mut f ir.Function, block int, ins &x86.Instruction, name &string) bool {
 	bits := extra_bits(ins)
-	if ins.encoding != .vex || bits == 0 || ins.visible_count != 2 { return false }
+	src_index := 1 + vector_mask_operands(ins)
+	if ins.encoding !in [.vex, .evex] || bits == 0 || ins.visible_count != src_index + 1 {
+		return false
+	}
 	address := ins.address
 	if name.ends_with('128') {
-		if bits != 256 || !vector_operand(&ins.operands[1], 128) { return false }
-		input := read_vector(mut f, block, &ins.operands[1], 128, address)
+		if bits != 256 || !vector_operand(&ins.operands[src_index], 128) { return false }
+		input := read_vector(mut f, block, &ins.operands[src_index], 128, address)
 		values := [input[0], input[1], input[0], input[1]]
 		write_vector(mut f, block, &ins.operands[0], &values, 256, true, address)
 		return true
@@ -180,8 +183,8 @@ fn extra_broadcast(mut f ir.Function, block int, ins &x86.Instruction, name &str
 	} else {
 		64
 	}
-	if !scalar_vector_operand(&ins.operands[1], element_bits) { return false }
-	value := read_vector_scalar(mut f, block, &ins.operands[1], element_bits, address)
+	if !scalar_vector_operand(&ins.operands[src_index], element_bits) { return false }
+	value := read_vector_scalar(mut f, block, &ins.operands[src_index], element_bits, address)
 	values := []int{len: bits / element_bits, init: value}
 	extra_write(mut f, block, ins, &values, element_bits)
 	return true

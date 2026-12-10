@@ -164,7 +164,10 @@ fn transfer_reason(target &TransferTarget, property &TransferProperty, typing &T
 	if (property.source.fp.len > 0 && property.source.fp.to_lower() != *fingerprint) || (property.source.size or { size }) != size {
 		return 'source fingerprint or size is stale'
 	}
-	if target.pair.code != 'identical_bytes' && (target.subject.kind != .func || property.key == 'sig' || target.pair.evidence != 'symbol') {
+	if target.pair.code != 'identical_bytes' && (target.subject.kind != .func || property.key == 'sig' || target.pair.evidence !in [
+		'symbol',
+		'user_accepted',
+	]) {
 		return 'property needs identical code'
 	}
 	if !typing.compatible(property) {
@@ -179,7 +182,12 @@ pub fn transfer_annotations(before &Session, after &Session, source &project.Pro
 	if !source.verified || !destination.verified {
 		return error('transfer requires verified projects')
 	}
-	comparison := compare(before, after)!
+	decisions := destination.match_decisions()!
+	comparison := if decisions.len == 0 {
+		compare(before, after)!
+	} else {
+		compare_reviewed(before, after, &decisions)!
+	}
 	target_abi := image_project_abi(&after.img)
 	types := source.bound_types_for_target(target_abi)!
 	destination.validate_for_target(target_abi)!
