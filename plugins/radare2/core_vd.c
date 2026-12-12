@@ -8,6 +8,35 @@ extern void *decomp_r2_cache_new(void);
 extern void decomp_r2_cache_free(void *cache);
 extern VdCode *decomp_r2_render(void *cache, VdTarget *target);
 
+// The V runtime collects with a threaded Boehm GC that aborts when it runs on
+// a thread it does not know ("Collecting from unknown thread"), and radare2
+// hosts like anycode call plugins from their own worker threads
+struct GC_stack_base {
+	void *mem_base;
+};
+extern void GC_allow_register_threads(void);
+extern int GC_thread_is_registered(void);
+extern int GC_get_stack_base(struct GC_stack_base *sb);
+extern int GC_register_my_thread(const struct GC_stack_base *sb);
+extern int GC_unregister_my_thread(void);
+
+static VdCode *vd_render(void *cache, VdTarget *target) {
+	static R_TH_LOCAL bool allowed = false;
+	bool registered = false;
+	if (!GC_thread_is_registered ()) {
+		struct GC_stack_base sb;
+		registered = GC_get_stack_base (&sb) == 0 && GC_register_my_thread (&sb) == 0;
+	} else if (!allowed) {
+		GC_allow_register_threads ();
+		allowed = true;
+	}
+	VdCode *code = decomp_r2_render (cache, target);
+	if (registered) {
+		GC_unregister_my_thread ();
+	}
+	return code;
+}
+
 static RCoreHelpMessage vd_help = {
 	"Usage:", "pd:vd[ajo*]", "decompile the function at the current seek",
 	"pd:vd", "", "show C-like pseudocode",
@@ -188,7 +217,7 @@ static bool vd_call(RCorePluginSession *session, const char *input) {
 		return true;
 	}
 	VdTarget target = {0};
-	RCodeMeta *code = vd_target (core, &target)? decomp_r2_render (session->data, &target): NULL;
+	RCodeMeta *code = vd_target (core, &target)? vd_render (session->data, &target): NULL;
 	free (target.entries);
 	if (!code) {
 		r_core_return_code (core, 1);
